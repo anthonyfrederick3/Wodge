@@ -1,0 +1,23 @@
+# Run from the repository root:
+#   docker compose -f deploy/docker-compose.yml up --build
+#
+# The server speaks plain HTTP. Terminate TLS in front of it (a reverse proxy
+# or a load balancer): browsers only allow the crypto the app uses on HTTPS or
+# localhost. The proxy must pass WebSocket upgrades for /v1/ws.
+
+services:
+  airlock:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "8787:8787"
+    volumes:
+      - airlock-data:/data
+    environment:
+      # Days a sent file or share link stays available.
+      AIRLOCK_TRANSFER_DAYS: "30"
+    restart: unless-stopped
+
+volumes:
+  airlock-data:

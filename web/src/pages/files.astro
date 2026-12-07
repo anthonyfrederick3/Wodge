@@ -1,0 +1,13 @@
+---
+import RowSkeleton from '../components/RowSkeleton.astro';
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Files" page="files">
+  <div class="page">
+    <div class="inner">
+      <div class="page-head"><h1>Files</h1></div>
+      <section class="pane"><RowSkeleton rows={5} /></section>
+    </div>
+  </div>
+</Base>

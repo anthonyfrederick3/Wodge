@@ -1,0 +1,14 @@
+---
+import RowSkeleton from '../components/RowSkeleton.astro';
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Messages" page="messages">
+  <div class="split" data-view="list">
+    <section class="pane list-pane" aria-label="Conversations">
+      <div class="pane-head"><span class="skel" style="height:2.5rem;width:100%"></span></div>
+      <div class="pane-body"><RowSkeleton rows={5} /></div>
+    </section>
+    <section class="pane detail-pane" aria-label="Conversation"></section>
+  </div>
+</Base>

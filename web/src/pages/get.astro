@@ -1,0 +1,17 @@
+---
+// A shared file link opens here. It works without an account: the key is in
+// the part of the address after "#", which browsers never send to a server.
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Shared file" page="get" open>
+  <div class="page">
+    <div class="inner narrow">
+      <section class="gate-card wide" style="margin:0 auto" aria-busy="true">
+        <span class="skel" style="width:50%;height:1.5rem"></span>
+        <span class="skel" style="width:80%"></span>
+        <span class="skel" style="height:2.5rem;width:10rem"></span>
+      </section>
+    </div>
+  </div>
+</Base>

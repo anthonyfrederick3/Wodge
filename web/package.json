@@ -1,0 +1,30 @@
+{
+  "name": "airlock-web",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && node scripts/precompress.mjs",
+    "preview": "astro preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@astrouxds/astro-web-components": "^8.0.1",
+    "@fontsource/roboto": "^5.3.1",
+    "@fontsource/roboto-mono": "^5.3.1",
+    "@hpcc-js/wasm-zstd": "^1.19.0",
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "astro": "^7.4.14",
+    "hash-wasm": "^4.13.0",
+    "lit-html": "^3.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.7"
+  }
+}

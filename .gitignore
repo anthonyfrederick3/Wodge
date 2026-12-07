@@ -1,0 +1,15 @@
+# Rust build output
+/target/
+
+# Runtime data: databases, file blobs and development unseal keys. Never commit.
+/data/
+/.devdata/
+
+# Web dependencies and build output
+node_modules/
+/web/dist/
+/web/.astro/
+
+# Tool caches and machine-specific files
+.impeccable/
+.DS_Store
