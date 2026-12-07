@@ -148,7 +148,7 @@ export function mount(root: HTMLElement): () => void {
             <div class="keybox big">${key}</div>
             <div class="row-actions">
               <rux-button secondary icon="file-copy" @click=${() => copy(key, 'Recovery key', true)}>Copy</rux-button>
-              <rux-button secondary icon="get-app" @click=${() => saveText('airlock-recovery-key.txt', `Airlock recovery key for ${s.u.me.username}\n\n${key}\n`)}
+              <rux-button secondary icon="get-app" @click=${() => saveText('astronote-recovery-key.txt', `AstroNote recovery key for ${s.u.me.username}\n\n${key}\n`)}
                 >Download</rux-button
               >
             </div>
@@ -168,7 +168,7 @@ export function mount(root: HTMLElement): () => void {
     if (d.current) {
       const sure = await confirm({
         title: 'Sign out and remove this browser?',
-        message: 'Everything Airlock stored in this browser is erased, including message history. Your account and its data stay on the server.',
+        message: 'Everything AstroNote stored in this browser is erased, including message history. Your account and its data stay on the server.',
         confirm: 'Sign out and erase',
       });
       if (sure) await forgetThisBrowser().catch((e) => fail(explain(e)));

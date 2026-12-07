@@ -176,6 +176,8 @@ export function openStorage(): Promise<Storage> {
     if (typeof indexedDB === 'undefined') return resolve(memoryStorage());
     let request: IDBOpenDBRequest;
     try {
+      // The database keeps the app's first name: a browser cannot rename one,
+      // and this is where each device's keys live.
       request = indexedDB.open('airlock', 1);
     } catch {
       return resolve(memoryStorage());

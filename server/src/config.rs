@@ -3,14 +3,14 @@
 //!
 //! | Variable                  | Default          | Meaning                                             |
 //! |---------------------------|------------------|-----------------------------------------------------|
-//! | `AIRLOCK_ADDR`            | `127.0.0.1:8787` | Listen address                                      |
-//! | `AIRLOCK_DATA`            | `./data`         | Database and chunk directory                        |
-//! | `AIRLOCK_WEB`             | `./web/dist`     | Built front end to serve                            |
-//! | `AIRLOCK_DEV`             | off              | Initialise and unseal automatically (never in prod) |
-//! | `AIRLOCK_MAX_CHUNK_MB`    | `16`             | Largest accepted file chunk                         |
-//! | `AIRLOCK_TOKEN_TTL_HOURS` | `336`            | Lifetime of a sign-in token                         |
-//! | `AIRLOCK_FSYNC`           | on               | Flush each chunk to disk before acknowledging it    |
-//! | `AIRLOCK_TRANSFER_DAYS`   | `30`             | How long a sent file or share link stays available  |
+//! | `ASTRONOTE_ADDR`            | `127.0.0.1:8787` | Listen address                                      |
+//! | `ASTRONOTE_DATA`            | `./data`         | Database and chunk directory                        |
+//! | `ASTRONOTE_WEB`             | `./web/dist`     | Built front end to serve                            |
+//! | `ASTRONOTE_DEV`             | off              | Initialise and unseal automatically (never in prod) |
+//! | `ASTRONOTE_MAX_CHUNK_MB`    | `16`             | Largest accepted file chunk                         |
+//! | `ASTRONOTE_TOKEN_TTL_HOURS` | `336`            | Lifetime of a sign-in token                         |
+//! | `ASTRONOTE_FSYNC`           | on               | Flush each chunk to disk before acknowledging it    |
+//! | `ASTRONOTE_TRANSFER_DAYS`   | `30`             | How long a sent file or share link stays available  |
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -40,26 +40,26 @@ fn flag(name: &str, default: bool) -> bool {
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         Ok(Config {
-            addr: var("AIRLOCK_ADDR")
+            addr: var("ASTRONOTE_ADDR")
                 .unwrap_or_else(|| "127.0.0.1:8787".into())
                 .parse()?,
-            data_dir: var("AIRLOCK_DATA").unwrap_or_else(|| "data".into()).into(),
-            web_dir: var("AIRLOCK_WEB")
+            data_dir: var("ASTRONOTE_DATA").unwrap_or_else(|| "data".into()).into(),
+            web_dir: var("ASTRONOTE_WEB")
                 .unwrap_or_else(|| "web/dist".into())
                 .into(),
-            dev: flag("AIRLOCK_DEV", false),
-            max_chunk: var("AIRLOCK_MAX_CHUNK_MB")
+            dev: flag("ASTRONOTE_DEV", false),
+            max_chunk: var("ASTRONOTE_MAX_CHUNK_MB")
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(16)
                 * 1024
                 * 1024
                 + 1024,
-            token_ttl_ms: var("AIRLOCK_TOKEN_TTL_HOURS")
+            token_ttl_ms: var("ASTRONOTE_TOKEN_TTL_HOURS")
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(336)
                 * 3_600_000,
-            fsync_chunks: flag("AIRLOCK_FSYNC", true),
-            transfer_ttl_ms: var("AIRLOCK_TRANSFER_DAYS")
+            fsync_chunks: flag("ASTRONOTE_FSYNC", true),
+            transfer_ttl_ms: var("ASTRONOTE_TRANSFER_DAYS")
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(30)
                 * 86_400_000,

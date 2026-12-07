@@ -56,8 +56,8 @@ function sync(): void {
     const app = showApp();
     applyRoot(app ? 'app' : 'gate');
     try {
-      if (app) localStorage.setItem('airlock-unlocked', '1');
-      else localStorage.removeItem('airlock-unlocked');
+      if (app) localStorage.setItem('astronote-unlocked', '1');
+      else localStorage.removeItem('astronote-unlocked');
     } catch {
       // Only a hint for the next load.
     }

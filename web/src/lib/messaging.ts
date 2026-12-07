@@ -222,7 +222,7 @@ export class Messenger {
       window.addEventListener('focus', this.onFocus);
     }
     if (typeof BroadcastChannel !== 'undefined' && typeof navigator !== 'undefined' && navigator.locks) {
-      this.channel = new BroadcastChannel(`airlock-live-${this.me.uid}`);
+      this.channel = new BroadcastChannel(`astronote-live-${this.me.uid}`);
       this.channel.onmessage = (e) => {
         if (e.data?.t === 'yield' && e.data.from !== this.tabId) void this.yieldToOtherTab();
       };
@@ -241,7 +241,7 @@ export class Messenger {
       try {
         this.channel.postMessage({ t: 'yield', from: this.tabId });
         await new Promise<void>((granted) => {
-          void navigator.locks.request(`airlock-live-${this.me.uid}`, () => {
+          void navigator.locks.request(`astronote-live-${this.me.uid}`, () => {
             granted();
             return new Promise<void>((release) => (this.releaseLock = release));
           });

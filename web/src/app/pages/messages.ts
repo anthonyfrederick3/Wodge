@@ -370,7 +370,7 @@ export function mount(root: HTMLElement): () => void {
     } else if (hash && chat.contacts.has(hash)) void open(hash);
     else if (hash && chat.loaded) setHash('');
   }
-  window.addEventListener('airlock:intent', intent);
+  window.addEventListener('astronote:intent', intent);
   window.addEventListener('hashchange', intent);
 
   const keys = (e: KeyboardEvent) => {
@@ -400,7 +400,7 @@ export function mount(root: HTMLElement): () => void {
     chat.attentive = () => false;
     chat.closeThread();
     window.removeEventListener('focus', seen);
-    window.removeEventListener('airlock:intent', intent);
+    window.removeEventListener('astronote:intent', intent);
     window.removeEventListener('hashchange', intent);
     window.removeEventListener('keydown', keys);
     render(nothing, listPane);

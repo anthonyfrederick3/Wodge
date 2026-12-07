@@ -177,7 +177,7 @@ pub async fn status(State(st): State<AppState>, _op: Operator) -> ApiResult<Json
             "tokens": tx.count("auth/token/")?,
         }))
     })?;
-    let db_bytes = std::fs::metadata(st.cfg.data_dir.join("airlock.db"))
+    let db_bytes = std::fs::metadata(st.cfg.data_dir.join("astronote.db"))
         .map(|m| m.len())
         .unwrap_or(0);
     Ok(Json(json!({

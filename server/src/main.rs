@@ -1,4 +1,4 @@
-//! Airlock server: one binary that serves the API, the WebSocket and the built
+//! AstroNote server: one binary that serves the API, the WebSocket and the built
 //! front end.
 
 mod audit;
@@ -260,7 +260,7 @@ async fn main() -> anyhow::Result<()> {
         sealed = st.barrier.is_sealed(),
         web = %st.cfg.web_dir.display(),
         startup_ms = started.elapsed().as_millis() as u64,
-        "airlock listening"
+        "astronote listening"
     );
     axum::serve(
         listener,

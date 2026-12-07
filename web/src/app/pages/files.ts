@@ -310,7 +310,7 @@ export function mount(root: HTMLElement): () => void {
       setTimeout(() => page.querySelector(`[data-id="${CSS.escape(st.flash)}"]`)?.scrollIntoView({ block: 'center' }), 0);
     }
   }
-  window.addEventListener('airlock:intent', intent);
+  window.addEventListener('astronote:intent', intent);
 
   const stop = [files.watch(draw), watchTransfers(draw)];
   void files.refresh().catch(() => {});
@@ -319,7 +319,7 @@ export function mount(root: HTMLElement): () => void {
 
   return () => {
     for (const fn of stop) fn();
-    window.removeEventListener('airlock:intent', intent);
+    window.removeEventListener('astronote:intent', intent);
     root.removeEventListener('dragover', over);
     root.removeEventListener('dragenter', enter);
     root.removeEventListener('dragleave', leave);

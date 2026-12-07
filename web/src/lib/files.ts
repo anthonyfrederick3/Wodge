@@ -55,7 +55,7 @@ class Pool {
   }
 
   private spawn(): Worker {
-    const worker = new Worker(new URL('./files.worker.ts', import.meta.url), { type: 'module', name: 'airlock-files' });
+    const worker = new Worker(new URL('./files.worker.ts', import.meta.url), { type: 'module', name: 'astronote-files' });
     worker.onmessage = (e) => this.finish(worker, e.data);
     this.workers.push(worker);
     this.free.push(worker);
@@ -306,7 +306,7 @@ export async function fetchManifest(ref: FileRef, token: string | null = getToke
   const keys = fileKeys(ref.key);
   const r = await api<Remote>('GET', `/files/${ref.id}`, undefined, {
     token,
-    headers: ref.own ? {} : { 'x-airlock-cap': keys.cap },
+    headers: ref.own ? {} : { 'x-astronote-cap': keys.cap },
   });
   if (r.state !== 'ready') throw new ApiError(404, 'not_found', 'This file is not complete.');
   return { ...openManifest(keys.metaKey, r.meta), stored: r.stored, expires: r.expires };

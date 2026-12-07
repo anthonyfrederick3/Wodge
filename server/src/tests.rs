@@ -549,7 +549,7 @@ async fn files_upload_in_any_order_and_download_by_capability() {
     let as_bob = |cap: Option<&[u8]>| {
         let mut b = Harness::request("GET", &chunk(1), Some(&bob.token));
         if let Some(c) = cap {
-            b = b.header("x-airlock-cap", b64(c));
+            b = b.header("x-astronote-cap", b64(c));
         }
         b.body(Body::empty()).unwrap()
     };
@@ -560,7 +560,7 @@ async fn files_upload_in_any_order_and_download_by_capability() {
     // And without signing in at all, nothing.
     let anon = |cap: &[u8]| {
         Harness::request("GET", &chunk(1), None)
-            .header("x-airlock-cap", b64(cap))
+            .header("x-astronote-cap", b64(cap))
             .body(Body::empty())
             .unwrap()
     };
@@ -575,7 +575,7 @@ async fn files_upload_in_any_order_and_download_by_capability() {
     assert_eq!((status, got), (StatusCode::OK, second.clone()));
     assert_eq!(h.send(anon(&[0u8; 32])).await.0, 401);
     let meta_req = Harness::request("GET", &format!("/v1/files/{id}"), None)
-        .header("x-airlock-cap", b64(cap))
+        .header("x-astronote-cap", b64(cap))
         .body(Body::empty())
         .unwrap();
     let (status, raw) = h.send(meta_req).await;
@@ -613,7 +613,7 @@ async fn files_upload_in_any_order_and_download_by_capability() {
     assert!(done["expires"].as_u64().unwrap() > crate::util::now_ms());
     let anon_sent = || {
         Harness::request("GET", &sent_chunk, None)
-            .header("x-airlock-cap", b64(cap))
+            .header("x-astronote-cap", b64(cap))
             .body(Body::empty())
             .unwrap()
     };

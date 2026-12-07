@@ -36,8 +36,8 @@ const sections = [
     <meta name="color-scheme" content="dark light" />
     <meta name="referrer" content="no-referrer" />
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="description" content="Airlock keeps passwords, files and messages encrypted end to end." />
-    <title>{title} · Airlock</title>
+    <meta name="description" content="AstroNote keeps passwords, files and messages encrypted end to end." />
+    <title>{title} · AstroNote</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" as="font" type="font/woff2" href={roboto400} crossorigin />
     <link rel="preload" as="font" type="font/woff2" href={roboto500} crossorigin />
@@ -46,7 +46,7 @@ const sections = [
   </head>
   <body class:list={{ 'is-public': open }}>
     <header id="shell" transition:persist="shell">
-      <rux-global-status-bar compact app-domain="Airlock">
+      <rux-global-status-bar compact app-domain="AstroNote">
         <nav class="nav" aria-label="Sections">
           {
             sections.map((s) => (

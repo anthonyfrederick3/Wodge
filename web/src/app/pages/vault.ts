@@ -900,7 +900,7 @@ export function mount(root: HTMLElement): () => void {
     if (st.draft?.dirty) e.preventDefault();
   };
   window.addEventListener('keydown', pageKeys);
-  window.addEventListener('airlock:intent', intent);
+  window.addEventListener('astronote:intent', intent);
   window.addEventListener('hashchange', intent);
   window.addEventListener('beforeunload', guard);
 
@@ -911,7 +911,7 @@ export function mount(root: HTMLElement): () => void {
     unwatch();
     sized.disconnect();
     window.removeEventListener('keydown', pageKeys);
-    window.removeEventListener('airlock:intent', intent);
+    window.removeEventListener('astronote:intent', intent);
     window.removeEventListener('hashchange', intent);
     window.removeEventListener('beforeunload', guard);
     render(nothing, listPane);

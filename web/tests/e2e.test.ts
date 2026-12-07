@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const root = resolve(__dirname, '../..');
-const binary = ['release', 'debug'].map((p) => join(root, 'target', p, 'airlock-server')).find(existsSync);
+const binary = ['release', 'debug'].map((p) => join(root, 'target', p, 'astronote-server')).find(existsSync);
 
 let server: ChildProcess;
 let base = '';
@@ -61,11 +61,11 @@ const PASS = 'correct horse battery staple';
 
 beforeAll(async () => {
   if (!binary) throw new Error('server binary not found: run `cargo build --release` first');
-  dataDir = mkdtempSync(join(tmpdir(), 'airlock-e2e-'));
+  dataDir = mkdtempSync(join(tmpdir(), 'astronote-e2e-'));
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   server = spawn(binary, [], {
-    env: { ...process.env, AIRLOCK_ADDR: `127.0.0.1:${port}`, AIRLOCK_DATA: dataDir, AIRLOCK_DEV: '1', AIRLOCK_WEB: join(dataDir, 'none') },
+    env: { ...process.env, ASTRONOTE_ADDR: `127.0.0.1:${port}`, ASTRONOTE_DATA: dataDir, ASTRONOTE_DEV: '1', ASTRONOTE_WEB: join(dataDir, 'none') },
     stdio: 'ignore',
   });
   for (let i = 0; i < 200; i++) {
@@ -249,8 +249,8 @@ describe('files', () => {
     expect((await a.files.downloadBlob(drive.ref(empty), await a.files.fetchManifest(drive.ref(empty)))).size).toBe(0);
 
     // A stranger with the link: no account, no token.
-    const link = drive.shareLink(entry, 'https://airlock.example');
-    expect(link).toMatch(/^https:\/\/airlock\.example\/get\/#[0-9a-f]{32}\.[\w-]{43}$/);
+    const link = drive.shareLink(entry, 'https://astronote.example');
+    expect(link).toMatch(/^https:\/\/astronote\.example\/get\/#[0-9a-f]{32}\.[\w-]{43}$/);
     const stranger = await browser();
     const share = stranger.filecrypt.decodeShare(link.split('#')[1])!;
     const ref = { id: share.id, key: share.fileKey, own: false };
@@ -440,7 +440,7 @@ describe('server at rest', () => {
     await new Promise((r) => setTimeout(r, 50));
     const raw = Buffer.concat(
       readdirSync(dataDir)
-        .filter((f) => f.startsWith('airlock.db'))
+        .filter((f) => f.startsWith('astronote.db'))
         .map((f) => readFileSync(join(dataDir, f))),
     );
     expect(raw.length).toBeGreaterThan(1000);

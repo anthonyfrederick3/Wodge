@@ -104,6 +104,9 @@ export function unlockKeys(master: Bytes): UnlockKeys {
   };
 }
 
+// The "airlock/..." and "airlock-..." labels in this folder keep the project's
+// first name. They are mixed into every derived key and signature, so renaming
+// them would lock every existing account out. Treat them as protocol constants.
 const AK_AAD = utf8('airlock/v1/account-key');
 
 export const wrapAccountKey = (kek: Bytes, ak: Bytes): string => b64(seal(kek, ak, AK_AAD));

@@ -31,7 +31,7 @@ const SCHEMA: &str = "
 impl Store {
     pub fn open(dir: &Path) -> anyhow::Result<Self> {
         std::fs::create_dir_all(dir)?;
-        Self::with_connection(Connection::open(dir.join("airlock.db"))?)
+        Self::with_connection(Connection::open(dir.join("astronote.db"))?)
     }
 
     #[cfg(test)]

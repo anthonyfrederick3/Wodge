@@ -172,7 +172,7 @@ export function boot(custom?: Storage): Promise<void> {
     session.remembered = remembered ?? null;
 
     if (typeof BroadcastChannel !== 'undefined' && !custom) {
-      tabs = new BroadcastChannel('airlock-session');
+      tabs = new BroadcastChannel('astronote-session');
       tabs.onmessage = (e) => {
         if (e.data === 'locked' && session.unlocked) void drop('This browser was locked in another tab.');
         if (e.data === 'unlocked' && !session.unlocked) {

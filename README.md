@@ -1,6 +1,6 @@
-# Airlock
+# AstroNote
 
-Airlock is a web app for three things: an encrypted vault for passwords, notes
+AstroNote is a web app for three things: an encrypted vault for passwords, notes
 and keys; encrypted file storage and transfer with Zstandard compression; and
 end-to-end encrypted messaging. The front end is Astro with the Astro UXDS
 design system. The back end is one Rust binary. The storage side follows
@@ -27,7 +27,7 @@ cargo build --release
 ```
 
 ```bash
-AIRLOCK_DEV=1 ./target/release/airlock-server
+ASTRONOTE_DEV=1 ./target/release/astronote-server
 ```
 
 Run the last two from the project root, then open http://localhost:8787 and
@@ -39,7 +39,7 @@ its own storage.
 
 ### Development mode and production
 
-With `AIRLOCK_DEV=1` the server creates its root key on first start, keeps a
+With `ASTRONOTE_DEV=1` the server creates its root key on first start, keeps a
 single unseal key in `data/dev-unseal.json`, and unseals itself on every
 start. That is convenient and not safe: anyone who can read the data folder
 can read the key. Rate limits are also relaxed. Do not keep real secrets on a
@@ -74,19 +74,19 @@ the project folder. `192.168.1.50` stands for the server PC's real address.
 
 ### 1. Check that the other PC can reach the server
 
-On the server PC, stop Airlock if it is running, then start it listening on
+On the server PC, stop AstroNote if it is running, then start it listening on
 every network interface:
 
 ```powershell
-$env:AIRLOCK_ADDR = "0.0.0.0:8787"
+$env:ASTRONOTE_ADDR = "0.0.0.0:8787"
 ```
 
 ```powershell
-.\target\release\airlock-server.exe
+.\target\release\astronote-server.exe
 ```
 
 The variable lasts for that PowerShell window. If you run in development
-mode, set `$env:AIRLOCK_DEV = "1"` as well, and remember what that mode is:
+mode, set `$env:ASTRONOTE_DEV = "1"` as well, and remember what that mode is:
 anyone on the network who can reach the port can reach a server that unseals
 itself.
 
@@ -94,7 +94,7 @@ Allow inbound TCP 8787 from the local network. This one needs PowerShell
 opened as Administrator:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Airlock 8787" -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Action Allow
+New-NetFirewallRule -DisplayName "AstroNote 8787" -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Action Allow
 ```
 
 Find the server PC's address. It is the "IPv4 Address" of the adapter that is
@@ -104,7 +104,7 @@ connected to the network:
 ipconfig
 ```
 
-On the other PC, open `http://192.168.1.50:8787`. If the Airlock page loads,
+On the other PC, open `http://192.168.1.50:8787`. If the AstroNote page loads,
 the network path works. Stop there: signing in needs the HTTPS address from
 the next step.
 
@@ -112,7 +112,7 @@ the next step.
 
 [Caddy](https://caddyserver.com/docs/install) is a web server that issues its
 own certificates. `deploy/Caddyfile` runs it on the server PC, in front of
-Airlock.
+AstroNote.
 
 1. Install Caddy on the server PC: `scoop install caddy`,
    `choco install caddy`, or download `caddy.exe` and put it on the `PATH`.
@@ -121,15 +121,15 @@ Airlock.
    Administrator):
 
    ```powershell
-   New-NetFirewallRule -DisplayName "Airlock HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -RemoteAddress LocalSubnet -Action Allow
+   New-NetFirewallRule -DisplayName "AstroNote HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -RemoteAddress LocalSubnet -Action Allow
    ```
 
-3. Leave Airlock running and open a second PowerShell window in the project
+3. Leave AstroNote running and open a second PowerShell window in the project
    folder. Give Caddy the server PC's address, check the configuration, then
    start it:
 
    ```powershell
-   $env:AIRLOCK_SITE = "192.168.1.50"
+   $env:ASTRONOTE_SITE = "192.168.1.50"
    ```
 
    ```powershell
@@ -175,12 +175,12 @@ Airlock.
 
 6. On the other PC, open `https://192.168.1.50` and sign in.
 
-Once HTTPS works, close the plain port again. Caddy reaches Airlock on
-`127.0.0.1`, so restart Airlock without `AIRLOCK_ADDR` and remove the first
+Once HTTPS works, close the plain port again. Caddy reaches AstroNote on
+`127.0.0.1`, so restart AstroNote without `ASTRONOTE_ADDR` and remove the first
 firewall rule:
 
 ```powershell
-Remove-NetFirewallRule -DisplayName "Airlock 8787"
+Remove-NetFirewallRule -DisplayName "AstroNote 8787"
 ```
 
 Things to know:
@@ -188,7 +188,7 @@ Things to know:
 - The browser treats `https://192.168.1.50` and `http://localhost:8787` as
   different sites with separate storage, so an account that signs in at one
   is a new device at the other.
-- If the server PC's address changes, set `AIRLOCK_SITE` to the new one and
+- If the server PC's address changes, set `ASTRONOTE_SITE` to the new one and
   restart Caddy. The other PCs keep trusting the same root certificate, but
   the new address is again a different site to their browsers. Reserving the
   address in the router avoids this.
@@ -201,14 +201,14 @@ Set with environment variables.
 
 | Variable                  | Default          | Meaning                                             |
 |---------------------------|------------------|-----------------------------------------------------|
-| `AIRLOCK_ADDR`            | `127.0.0.1:8787` | Listen address                                      |
-| `AIRLOCK_DATA`            | `./data`         | Database and chunk directory                        |
-| `AIRLOCK_WEB`             | `./web/dist`     | Built front end to serve                            |
-| `AIRLOCK_DEV`             | off              | Initialise and unseal automatically (never in prod) |
-| `AIRLOCK_MAX_CHUNK_MB`    | `16`             | Largest accepted file chunk                         |
-| `AIRLOCK_TOKEN_TTL_HOURS` | `336`            | Lifetime of a sign-in token                         |
-| `AIRLOCK_FSYNC`           | on               | Flush each chunk to disk before acknowledging it    |
-| `AIRLOCK_TRANSFER_DAYS`   | `30`             | How long a sent file or share link stays available  |
+| `ASTRONOTE_ADDR`            | `127.0.0.1:8787` | Listen address                                      |
+| `ASTRONOTE_DATA`            | `./data`         | Database and chunk directory                        |
+| `ASTRONOTE_WEB`             | `./web/dist`     | Built front end to serve                            |
+| `ASTRONOTE_DEV`             | off              | Initialise and unseal automatically (never in prod) |
+| `ASTRONOTE_MAX_CHUNK_MB`    | `16`             | Largest accepted file chunk                         |
+| `ASTRONOTE_TOKEN_TTL_HOURS` | `336`            | Lifetime of a sign-in token                         |
+| `ASTRONOTE_FSYNC`           | on               | Flush each chunk to disk before acknowledging it    |
+| `ASTRONOTE_TRANSFER_DAYS`   | `30`             | How long a sent file or share link stays available  |
 
 Flags accept `1`, `true`, `yes` or `on`.
 
@@ -219,7 +219,7 @@ docker compose -f deploy/docker-compose.yml up --build
 ```
 
 The image runs without development mode, so the first visit shows the setup
-screen. Data lives in the `airlock-data` volume. Put a TLS-terminating proxy
+screen. Data lives in the `astronote-data` volume. Put a TLS-terminating proxy
 in front of port 8787; `deploy/Caddyfile` is one for a local network (see
 [Use from another PC](#use-from-another-pc)).
 
@@ -240,7 +240,7 @@ cd web && npm run typecheck
 `cargo test` drives the real API router in-process. `npm test` runs the crypto
 and ratchet unit tests, then end-to-end tests that start the server binary and
 act as several browsers. Build the server first; the tests use
-`target/release/airlock-server` and fall back to the debug build.
+`target/release/astronote-server` and fall back to the debug build.
 
 ## Working on the front end
 

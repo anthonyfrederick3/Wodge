@@ -213,7 +213,7 @@ function signInView(): TemplateResult {
   const known = session.remembered;
   return html`<div class="gate-card">
     <header>
-      <h1>${known ? `Welcome back, ${known.displayName}` : 'Sign in to Airlock'}</h1>
+      <h1>${known ? `Welcome back, ${known.displayName}` : 'Sign in to AstroNote'}</h1>
       <p class="muted">Your passphrase stays in this browser. It unlocks the keys that decrypt your data here.</p>
     </header>
     ${session.notice ? html`<div class="callout"><rux-status status="standby"></rux-status><span>${session.notice}</span></div>` : nothing}
@@ -314,8 +314,8 @@ function newKeyView(key: string): TemplateResult {
         icon="get-app"
         @click=${() =>
           saveText(
-            'airlock-recovery-key.txt',
-            `Airlock recovery key for ${session.unlocked?.me.username ?? 'your account'}\n\n${key}\n\nWith your username, this key opens your account and lets its holder set a new passphrase.\nKeep it offline.\n`,
+            'astronote-recovery-key.txt',
+            `AstroNote recovery key for ${session.unlocked?.me.username ?? 'your account'}\n\n${key}\n\nWith your username, this key opens your account and lets its holder set a new passphrase.\nKeep it offline.\n`,
           )}
         >Download</rux-button
       >
@@ -441,7 +441,7 @@ function setupView(): TemplateResult {
 
 function initResultView(r: InitResult): TemplateResult {
   const text = [
-    'Airlock server keys',
+    'AstroNote server keys',
     '',
     `Unseal key shares (${r.threshold} of ${r.shares.length} needed):`,
     ...r.shares.map((s, i) => `  ${i + 1}. ${s}`),
@@ -488,7 +488,7 @@ function initResultView(r: InitResult): TemplateResult {
       <p class="small muted">Needed in Settings to seal the server or rotate its encryption key.</p>
     </div>
     <div class="row-actions">
-      <rux-button secondary icon="get-app" @click=${() => saveText('airlock-server-keys.txt', text)}>Download as a file</rux-button>
+      <rux-button secondary icon="get-app" @click=${() => saveText('astronote-server-keys.txt', text)}>Download as a file</rux-button>
     </div>
     ${errorBox(state.error)}
     <rux-checkbox

@@ -89,7 +89,7 @@ async function request(url: string, init: RequestInit, signal?: AbortSignal): Pr
 function headers(task: ChunkTask): Record<string, string> {
   const h: Record<string, string> = {};
   if (task.token) h.authorization = `Bearer ${task.token}`;
-  if (task.cap) h['x-airlock-cap'] = task.cap;
+  if (task.cap) h['x-astronote-cap'] = task.cap;
   return h;
 }
 

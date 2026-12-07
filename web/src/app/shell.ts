@@ -11,7 +11,7 @@ import { type Status, focusField, isMac, mod, typing, valueOf } from './ui';
 // ----------------------------------------------------------------- theme
 
 export type ThemeChoice = 'system' | 'dark' | 'light';
-const THEME_KEY = 'airlock-theme';
+const THEME_KEY = 'astronote-theme';
 
 export function themeChoice(): ThemeChoice {
   try {
@@ -65,7 +65,7 @@ export function applyRoot(next?: 'app' | 'gate'): void {
 export function go(path: string, hash = ''): void {
   if (location.pathname === path) {
     if (hash) history.replaceState(history.state, '', `${path}#${hash}`);
-    window.dispatchEvent(new Event('airlock:intent'));
+    window.dispatchEvent(new Event('astronote:intent'));
   } else {
     void navigate(hash ? `${path}#${hash}` : path);
   }
@@ -297,7 +297,7 @@ function paletteKeys(e: KeyboardEvent): void {
 
 // ------------------------------------------------------------- idle lock
 
-const ACTIVITY_KEY = 'airlock-activity';
+const ACTIVITY_KEY = 'astronote-activity';
 let lastActivity = Date.now();
 let lastShared = 0;
 

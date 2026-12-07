@@ -1,21 +1,21 @@
-# HTTPS in front of Airlock, for use from other PCs on a local network.
+# HTTPS in front of AstroNote, for use from other PCs on a local network.
 #
-# Browsers only allow the crypto Airlock uses on HTTPS or localhost, so another
-# PC cannot sign in over plain http://. Caddy creates its own certificate
-# authority, issues a certificate for the address below, and forwards requests
-# (including the /v1/ws WebSocket) to Airlock on this PC. Every other PC has to
-# trust that authority's root certificate once: see "Use from another PC" in
-# the README.
+# Browsers only allow the crypto AstroNote uses on HTTPS or localhost, so
+# another PC cannot sign in over plain http://. Caddy creates its own
+# certificate authority, issues a certificate for the address below, and
+# forwards requests (including the /v1/ws WebSocket) to AstroNote on this PC.
+# Every other PC has to trust that authority's root certificate once: see
+# "Use from another PC" in the README.
 #
-# Set AIRLOCK_SITE to this PC's LAN address, then from the project root:
+# Set ASTRONOTE_SITE to this PC's LAN address, then from the project root:
 #
 #   caddy validate --config deploy/Caddyfile
 #   caddy run --config deploy/Caddyfile
 #
-# Airlock can stay on its default address, 127.0.0.1:8787. Caddy runs on the
+# AstroNote can stay on its default address, 127.0.0.1:8787. Caddy runs on the
 # same PC and is the only thing that has to reach it.
 
-{$AIRLOCK_SITE:localhost} {
+{$ASTRONOTE_SITE:localhost} {
 	tls internal
 	reverse_proxy 127.0.0.1:8787
 }

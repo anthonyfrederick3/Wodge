@@ -20,7 +20,7 @@ const ICONS = [
 /** @returns {import('vite').Plugin} */
 function astroUxIcons() {
   return {
-    name: 'airlock:astro-ux-icons',
+    name: 'astronote:astro-ux-icons',
     enforce: 'pre',
     transform(code, id) {
       if (!id.replace(/\\/g, '/').includes('/astro-web-components/dist/components/rux-icon2.js')) return null;
@@ -53,7 +53,7 @@ export default defineConfig({
     },
     worker: { format: 'es' },
     server: {
-      // `npm run dev` talks to a locally running airlock-server.
+      // `npm run dev` talks to a locally running astronote-server.
       proxy: { '/v1': { target: 'http://127.0.0.1:8787', ws: true } },
     },
   },

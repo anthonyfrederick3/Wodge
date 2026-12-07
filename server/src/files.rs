@@ -83,7 +83,7 @@ fn expired(rec: &FileRec) -> bool {
 
 fn has_capability(rec: &FileRec, headers: &HeaderMap) -> bool {
     headers
-        .get("x-airlock-cap")
+        .get("x-astronote-cap")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| unb64(v).ok())
         .is_some_and(|cap| {

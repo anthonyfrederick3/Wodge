@@ -20,6 +20,9 @@ use crate::state::{AppState, Tx};
 use crate::util::{hmac_sha256, now_ms, sha256};
 
 pub const SYSTEM: &str = "_sys";
+// Labels such as this one ("airlock-...", "airlock/...") keep the project's first
+// name. They are bound into stored ciphertext, signatures and the audit chain,
+// so renaming them would make existing data unreadable.
 const GENESIS: &str = "airlock-audit-v1";
 
 #[derive(Serialize, Deserialize)]

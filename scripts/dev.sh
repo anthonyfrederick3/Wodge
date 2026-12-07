@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build what is missing and run Airlock in development mode.
+# Build what is missing and run AstroNote in development mode.
 #
 # Development mode creates the server's key on first start and unseals with it
 # automatically. Do not use it for real secrets.
@@ -8,9 +8,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Starting a second copy would only fail on the port, so say what is true.
-addr="${AIRLOCK_ADDR:-127.0.0.1:8787}"
+addr="${ASTRONOTE_ADDR:-127.0.0.1:8787}"
 if curl -fsS -m 2 "http://$addr/v1/sys/health" >/dev/null 2>&1; then
-  echo "Airlock is already running at http://localhost:${addr##*:}"
+  echo "AstroNote is already running at http://localhost:${addr##*:}"
   echo "To restart it, press Ctrl-C in the terminal where it was started, then run this again."
   exit 0
 fi
@@ -25,5 +25,5 @@ fi
 
 cargo build --release
 
-echo "Airlock is starting on http://localhost:${addr##*:} (development mode)"
-exec env AIRLOCK_DEV=1 ./target/release/airlock-server "$@"
+echo "AstroNote is starting on http://localhost:${addr##*:} (development mode)"
+exec env ASTRONOTE_DEV=1 ./target/release/astronote-server "$@"
