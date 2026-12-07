@@ -60,6 +60,141 @@ seal the server or rotate its encryption key.
 Serve it over HTTPS in production. The browser crypto APIs the app relies on
 only work on HTTPS or localhost.
 
+## Use from another PC
+
+By default the server only accepts connections from the machine it runs on.
+Opening it up to other PCs on the same network takes two steps: check that the
+other PC can reach the server at all, then put HTTPS in front of it. Over
+plain `http://` from another PC the page loads, but sign-in and encryption do
+not work, because browsers only allow the crypto the app uses on HTTPS or
+localhost.
+
+The commands are for a server PC running Windows. Run them in PowerShell from
+the project folder. `192.168.1.50` stands for the server PC's real address.
+
+### 1. Check that the other PC can reach the server
+
+On the server PC, stop Airlock if it is running, then start it listening on
+every network interface:
+
+```powershell
+$env:AIRLOCK_ADDR = "0.0.0.0:8787"
+```
+
+```powershell
+.\target\release\airlock-server.exe
+```
+
+The variable lasts for that PowerShell window. If you run in development
+mode, set `$env:AIRLOCK_DEV = "1"` as well, and remember what that mode is:
+anyone on the network who can reach the port can reach a server that unseals
+itself.
+
+Allow inbound TCP 8787 from the local network. This one needs PowerShell
+opened as Administrator:
+
+```powershell
+New-NetFirewallRule -DisplayName "Airlock 8787" -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Action Allow
+```
+
+Find the server PC's address. It is the "IPv4 Address" of the adapter that is
+connected to the network:
+
+```powershell
+ipconfig
+```
+
+On the other PC, open `http://192.168.1.50:8787`. If the Airlock page loads,
+the network path works. Stop there: signing in needs the HTTPS address from
+the next step.
+
+### 2. Add HTTPS with Caddy
+
+[Caddy](https://caddyserver.com/docs/install) is a web server that issues its
+own certificates. `deploy/Caddyfile` runs it on the server PC, in front of
+Airlock.
+
+1. Install Caddy on the server PC: `scoop install caddy`,
+   `choco install caddy`, or download `caddy.exe` and put it on the `PATH`.
+
+2. Allow inbound TCP 443 from the local network (PowerShell as
+   Administrator):
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "Airlock HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -RemoteAddress LocalSubnet -Action Allow
+   ```
+
+3. Leave Airlock running and open a second PowerShell window in the project
+   folder. Give Caddy the server PC's address, check the configuration, then
+   start it:
+
+   ```powershell
+   $env:AIRLOCK_SITE = "192.168.1.50"
+   ```
+
+   ```powershell
+   caddy validate --config deploy\Caddyfile
+   ```
+
+   ```powershell
+   caddy run --config deploy\Caddyfile
+   ```
+
+   On its first run Caddy creates a certificate authority and may ask for
+   permission to add it to the server PC's trusted certificates.
+
+4. Copy the authority's root certificate, `root.crt`, to the other PC. This
+   opens the folder it is in:
+
+   ```powershell
+   explorer "$env:APPDATA\Caddy\pki\authorities\local"
+   ```
+
+   Copy `root.crt` only. `root.key` in the same folder must never leave the
+   server PC.
+
+5. On the other PC, trust that certificate.
+
+   Windows, in PowerShell opened as Administrator:
+
+   ```powershell
+   certutil -addstore -f Root root.crt
+   ```
+
+   macOS:
+
+   ```bash
+   sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain root.crt
+   ```
+
+   Firefox keeps its own list: Settings, Privacy & Security, Certificates,
+   View Certificates, Authorities, Import.
+
+   Trusting it lets the server PC vouch for any website to that PC's
+   browsers, so only do this for a server PC you trust.
+
+6. On the other PC, open `https://192.168.1.50` and sign in.
+
+Once HTTPS works, close the plain port again. Caddy reaches Airlock on
+`127.0.0.1`, so restart Airlock without `AIRLOCK_ADDR` and remove the first
+firewall rule:
+
+```powershell
+Remove-NetFirewallRule -DisplayName "Airlock 8787"
+```
+
+Things to know:
+
+- The browser treats `https://192.168.1.50` and `http://localhost:8787` as
+  different sites with separate storage, so an account that signs in at one
+  is a new device at the other.
+- If the server PC's address changes, set `AIRLOCK_SITE` to the new one and
+  restart Caddy. The other PCs keep trusting the same root certificate, but
+  the new address is again a different site to their browsers. Reserving the
+  address in the router avoids this.
+- Behind Caddy the server sees every request as coming from `127.0.0.1`, so
+  the per-address limits on sign-in and sign-up count all PCs together.
+
 ## Configuration
 
 Set with environment variables.
@@ -85,7 +220,8 @@ docker compose -f deploy/docker-compose.yml up --build
 
 The image runs without development mode, so the first visit shows the setup
 screen. Data lives in the `airlock-data` volume. Put a TLS-terminating proxy
-in front of port 8787.
+in front of port 8787; `deploy/Caddyfile` is one for a local network (see
+[Use from another PC](#use-from-another-pc)).
 
 ## Tests
 
@@ -171,6 +307,6 @@ web/src/
   pages/        Astro pages: /, /files/, /messages/, /settings/, /get/, 404
   styles/       app.css, built on Astro UXDS tokens
 web/tests/      crypto, ratchet and end-to-end tests
-deploy/         Dockerfile and compose file
+deploy/         Dockerfile, compose file and a Caddyfile for HTTPS on a local network
 scripts/dev.sh  build everything and run in development mode
 ```
