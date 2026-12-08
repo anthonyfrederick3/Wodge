@@ -1,8 +1,9 @@
 # Checks every push and pull request. See issue #53.
 #
 #   rust      format, clippy, unit and API tests, release build for the e2e tests
-#   web       install from a clean checkout, build, typecheck, unit and e2e tests
-#   coverage  Rust line coverage against the 80% target (reported, not yet blocking)
+#   web       clean install, accessibility lint, dead code, build, bundle contents,
+#             typecheck, unit and e2e tests with coverage (web coverage reported only)
+#   coverage  Rust line coverage: 80% overall (blocking), 40% per file (warnings)
 #   security  dependency advisories for Rust and npm, and an SBOM of the source tree
 #   image     builds the production container image without pushing it
 
@@ -65,9 +66,15 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install
         run: npm ci
+      - name: Accessibility lint
+        run: npm run lint
+      - name: Dead code (knip)
+        run: npm run knip
       # The build generates .astro/types.d.ts, which the typecheck includes.
       - name: Build
         run: npm run build
+      - name: Bundle contents
+        run: npm run check:bundle
       - name: Typecheck
         run: npm run typecheck
       # The e2e tests start target/release/astronote-server from the repo root.
@@ -75,17 +82,20 @@ jobs:
         with:
           name: astronote-server
           path: target/release
-      - name: Tests (unit and e2e)
+      - name: Tests (unit and e2e) with coverage
         run: |
           chmod +x ../target/release/astronote-server
-          npm test
+          npm run coverage
+      # Reported, not yet blocking: the screens in src/app have no unit tests.
+      # Drop continue-on-error once web coverage reaches 80%.
+      - name: Coverage targets
+        continue-on-error: true
+        working-directory: .
+        run: python3 scripts/check-coverage.py web web/coverage/coverage-summary.json
 
   coverage:
     name: Coverage (Rust)
     runs-on: ubuntu-latest
-    # Reports coverage without failing the run until the first baseline is in.
-    # Remove this line once the 80% target holds.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -93,10 +103,12 @@ jobs:
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - name: Coverage summary
-        run: cargo llvm-cov --locked --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Enforce 80% line coverage
-        run: cargo llvm-cov report --fail-under-lines 80
+      - name: Run tests with coverage
+        run: cargo llvm-cov --locked --json --summary-only --output-path coverage.json
+      # Fails under 80% overall. Files under 40% are warnings until
+      # config.rs and messaging.rs have tests; then add --strict-files.
+      - name: Coverage targets
+        run: python3 scripts/check-coverage.py rust coverage.json
 
   security:
     name: Security

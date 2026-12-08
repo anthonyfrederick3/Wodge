@@ -13,3 +13,7 @@ node_modules/
 # Tool caches and machine-specific files
 .impeccable/
 .DS_Store
+
+# Coverage output
+/web/coverage/
+/coverage.json
