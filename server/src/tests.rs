@@ -797,3 +797,21 @@ async fn stored_records_are_ciphertext_and_the_audit_chain_verifies() {
         .await;
     assert_eq!(status, 404);
 }
+
+#[tokio::test]
+async fn runtime_config_is_public_uncached_and_available_while_sealed() {
+    let harness = Harness::sealed();
+    let response = harness.app.oneshot(
+        Request::builder().uri("/config.json").body(Body::empty()).unwrap(),
+    ).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({
+            "signInMethods": ["passphrase"],
+            "features": {"boards": null, "design": null, "git": null}
+        })
+    );
+}

@@ -1,6 +1,7 @@
 // The app's single entry point. It runs once; the router then swaps pages
 // underneath it, so keys, connection and caches survive navigation.
 
+import { loadRuntimeConfig } from '../lib/config';
 import { boot, onLock, onUnlock, session, watchSession } from '../lib/session';
 import { gateHolds, initGate, renderGate } from './gate';
 import { defineCore } from './rux';
@@ -25,6 +26,7 @@ const OPEN = new Set(['get', 'none']);
 
 let mounted: { root: HTMLElement; cleanup: () => void } | null = null;
 let loading: HTMLElement | null = null;
+let configLoaded = false;
 
 const showApp = (): boolean => session.phase === 'ready' && !gateHolds() && services() !== null;
 
@@ -34,6 +36,7 @@ function unmount(): void {
 }
 
 async function route(): Promise<void> {
+  if (!configLoaded) return;
   const root = document.querySelector<HTMLElement>('main[data-page]');
   const name = root?.dataset.page ?? 'none';
   const allowed = (): boolean => OPEN.has(name) || showApp();
@@ -113,7 +116,27 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', catchUp);
 
-void boot().then(() => {
+async function start(): Promise<void> {
+  try {
+    await loadRuntimeConfig();
+    configLoaded = true;
+  } catch {
+    applyRoot('gate');
+    const root = document.getElementById('gate')!;
+    const message = document.createElement('p');
+    message.setAttribute('role', 'alert');
+    message.textContent = 'Could not load the server configuration. Check your connection and reload.';
+    const card = document.createElement('div');
+    card.className = 'gate-card';
+    card.append(message);
+    if (document.body.classList.contains('is-public')) {
+      document.querySelector('main')?.replaceChildren(card);
+    } else {
+      root.replaceChildren(card);
+    }
+    return;
+  }
+  await boot();
   sync();
   // Fetch the other sections' code while nothing else is going on, so the
   // first visit to each is as fast as the second.
@@ -121,5 +144,6 @@ void boot().then(() => {
   idle(() => {
     for (const load of Object.values(pages)) void load().catch(() => {});
   });
-});
+}
+void start();
 sync();
