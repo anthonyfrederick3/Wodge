@@ -44,6 +44,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::show_main_window,
+            commands::register_account,
             commands::login_password,
             commands::current_session,
             commands::logout,

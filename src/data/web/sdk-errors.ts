@@ -87,6 +87,47 @@ export function translateSdkLoginError(err: unknown): DataLayerError {
   }
 }
 
+export function readDummyAuthSession(err: unknown): string | null {
+  if (matrixHttpStatus(err) !== 401) return null;
+  const data = (err as { data?: { session?: unknown; flows?: unknown } }).data;
+  if (typeof data?.session !== "string" || !Array.isArray(data.flows)) return null;
+  const open = (data.flows as { stages?: unknown }[]).some(
+    ({ stages }) => Array.isArray(stages) && stages.every((stage) => stage === "m.login.dummy"),
+  );
+  return open ? data.session : null;
+}
+
+export function translateSdkRegisterError(err: unknown): DataLayerError {
+  const errcode = readErrcode(err);
+  switch (errcode) {
+    case "M_USER_IN_USE":
+    case "M_EXCLUSIVE":
+      return DataLayerError.of("Conflict", "That username is taken");
+    case "M_INVALID_USERNAME":
+      return DataLayerError.of("InvalidInput", "That username can't be used. Try another.");
+    case "M_WEAK_PASSWORD":
+    case "M_PASSWORD_TOO_SHORT":
+    case "M_PASSWORD_NO_DIGIT":
+    case "M_PASSWORD_NO_UPPERCASE":
+    case "M_PASSWORD_NO_LOWERCASE":
+    case "M_PASSWORD_NO_SYMBOL":
+      return DataLayerError.of("InvalidInput", "Choose a stronger password.");
+    case "M_LIMIT_EXCEEDED":
+      return DataLayerError.of("RateLimited", "Too many sign-up attempts", { recoverable: true });
+    default:
+      if (matrixHttpStatus(err) === 401 || isForbiddenError(err)) {
+        return DataLayerError.of("Forbidden", "This server doesn't allow sign-ups");
+      }
+      if (errcode === null && looksLikeNetworkError(err)) {
+        return DataLayerError.of("NetworkError", "Could not reach the homeserver", {
+          recoverable: true,
+          context: { cause: String(err) },
+        });
+      }
+      return makeServerError(err, errcode);
+  }
+}
+
 /**
  * Heuristic for "this error is from the network layer, not the server."
  *

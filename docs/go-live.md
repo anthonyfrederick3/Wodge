@@ -118,7 +118,8 @@ The in-app admin console creates/deactivates users via the **Synapse admin API**
 using the **acting admin's own access token** (model A). So:
 
 - Your admins need **server-admin** rights on the homeserver.
-- With open registration off (§0), account creation is admin-driven.
+- With open registration off (§0), account creation is admin-driven. Leave
+  `features.allowSignUp` unset so the sign-in page offers no sign-up.
 - **Decision (later, at org scale):** a token-broker (model B) + bulk/SCIM
   provisioning, if per-admin-token doesn't fit your identity governance.
 

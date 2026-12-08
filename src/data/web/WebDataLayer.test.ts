@@ -247,6 +247,54 @@ describe("WebDataLayer — discoverHomeserver", () => {
   });
 });
 
+describe("WebDataLayer — registerAccount", () => {
+  const challenge = (stages: string[]) => ({
+    httpStatus: 401,
+    data: { session: "S1", flows: [{ stages }] },
+  });
+  const register = (registerRequest: ReturnType<typeof vi.fn>) => {
+    const client = stubClient({
+      registerRequest: registerRequest as unknown as MatrixClient["registerRequest"],
+    });
+    return new WebDataLayer({ createClient: () => client }).registerAccount(
+      "https://matrix.org",
+      "alice",
+      "long enough",
+    );
+  };
+
+  it("answers the open-registration challenge without signing in", async () => {
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(challenge(["m.login.dummy"]))
+      .mockResolvedValueOnce({ user_id: "@alice:matrix.org" });
+    await register(request);
+    expect(request).toHaveBeenLastCalledWith({
+      username: "alice",
+      password: "long enough",
+      inhibit_login: true,
+      auth: { type: "m.login.dummy", session: "S1" },
+    });
+  });
+
+  it.each([
+    ["Forbidden", challenge(["m.login.registration_token"])],
+    ["Forbidden", { httpStatus: 403, errcode: "M_FORBIDDEN" }],
+    ["Conflict", { httpStatus: 400, errcode: "M_USER_IN_USE" }],
+    ["InvalidInput", { httpStatus: 400, errcode: "M_INVALID_USERNAME" }],
+    ["InvalidInput", { httpStatus: 400, errcode: "M_WEAK_PASSWORD" }],
+    ["RateLimited", { httpStatus: 429, errcode: "M_LIMIT_EXCEEDED" }],
+    ["NetworkError", new TypeError("Failed to fetch")],
+    ["ServerError", { httpStatus: 500, errcode: "M_UNKNOWN" }],
+  ])("rejects with %s for %o", async (code, failure) => {
+    const request = vi.fn().mockRejectedValue(failure);
+    await expect(register(request)).rejects.toSatisfy(
+      (err) => DataLayerError.is(err) && err.code === code,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("WebDataLayer — loginPassword", () => {
   it("rejects with InvalidInput when credentials are empty", async () => {
     const { layer } = harness();

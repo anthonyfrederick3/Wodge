@@ -156,11 +156,13 @@ import {
 import {
   classifySignOutDeviceError,
   looksLikeNetworkError,
+  readDummyAuthSession,
   readUiaSession,
   translateActionError,
   translateAdminError,
   translateJoinError,
   translateSdkLoginError,
+  translateSdkRegisterError,
 } from "./sdk-errors";
 import {
   createPublicRoomWithAlias,
@@ -649,6 +651,32 @@ export class WebDataLayer implements MatrixDataLayer {
       supportsSlidingSync: false,
       ssoIdentityProviders,
     };
+  }
+
+  async registerAccount(server: string, username: string, password: string): Promise<void> {
+    if (!username || !password) {
+      throw DataLayerError.of("InvalidInput", "Username and password are required");
+    }
+    const temp = this.createClient({
+      baseUrl: normalizeUrl(server),
+      logger: createQuietSdkLogger(),
+      store: new MemoryStore(),
+    });
+    const account = { username, password, inhibit_login: true };
+    let session: string;
+    try {
+      await temp.registerRequest(account);
+      return;
+    } catch (err) {
+      const challenge = readDummyAuthSession(err);
+      if (challenge === null) throw translateSdkRegisterError(err);
+      session = challenge;
+    }
+    try {
+      await temp.registerRequest({ ...account, auth: { type: "m.login.dummy", session } });
+    } catch (err) {
+      throw translateSdkRegisterError(err);
+    }
   }
 
   async loginPassword(server: string, username: string, password: string): Promise<SessionDTO> {

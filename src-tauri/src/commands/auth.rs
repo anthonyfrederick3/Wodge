@@ -7,6 +7,7 @@ use crate::error::{login_error, opaque, AppError};
 use crate::state::AppState;
 use matrix_sdk::store::RoomLoadSettings;
 use matrix_sdk::Client;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
 use url::Url;
@@ -244,6 +245,82 @@ pub(crate) async fn spawn_session_install(
     }
     let _ = start_tx.send(());
     Ok(())
+}
+
+async fn register_request(url: &str, body: &Value) -> Result<(u16, Value), AppError> {
+    let resp = reqwest::Client::new()
+        .post(url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(serde_json::to_vec(body).unwrap_or_default())
+        .send()
+        .await
+        .map_err(|_| AppError::of("NetworkError", "Could not reach the homeserver"))?;
+    let status = resp.status().as_u16();
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|_| AppError::of("ServerError", "Malformed homeserver response"))?;
+    Ok((
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    ))
+}
+
+fn dummy_auth_session(status: u16, body: &Value) -> Option<&str> {
+    if status != 401 {
+        return None;
+    }
+    let open = body["flows"].as_array()?.iter().any(|flow| {
+        flow["stages"]
+            .as_array()
+            .is_some_and(|stages| stages.iter().all(|stage| stage == "m.login.dummy"))
+    });
+    body["session"].as_str().filter(|_| open)
+}
+
+fn register_error(status: u16, body: &Value) -> AppError {
+    match (status, body["errcode"].as_str().unwrap_or_default()) {
+        (_, "M_USER_IN_USE" | "M_EXCLUSIVE") => AppError::of("Conflict", "That username is taken"),
+        (_, "M_INVALID_USERNAME") => {
+            AppError::of("InvalidInput", "That username can't be used. Try another.")
+        }
+        (_, code) if code == "M_WEAK_PASSWORD" || code.starts_with("M_PASSWORD_") => {
+            AppError::of("InvalidInput", "Choose a stronger password.")
+        }
+        (429, _) => AppError::of("RateLimited", "Too many sign-up attempts"),
+        (401 | 403, _) => AppError::of("Forbidden", "This server doesn't allow sign-ups"),
+        _ => AppError::of("ServerError", "The homeserver rejected the sign-up"),
+    }
+}
+
+#[tauri::command]
+pub async fn register_account(
+    server: String,
+    username: String,
+    password: String,
+) -> Result<(), AppError> {
+    require_valid_server(&server)?;
+    if username.is_empty() || password.is_empty() {
+        return Err(AppError::of(
+            "InvalidInput",
+            "Username and password are required",
+        ));
+    }
+    let url = format!(
+        "{}/_matrix/client/v3/register",
+        server.trim_end_matches('/')
+    );
+    let mut body = json!({ "username": username, "password": password, "inhibit_login": true });
+    let (mut status, mut reply) = register_request(&url, &body).await?;
+    if let Some(session) = dummy_auth_session(status, &reply) {
+        body["auth"] = json!({ "type": "m.login.dummy", "session": session });
+        (status, reply) = register_request(&url, &body).await?;
+    }
+    if status == 200 {
+        Ok(())
+    } else {
+        Err(register_error(status, &reply))
+    }
 }
 
 #[tauri::command]

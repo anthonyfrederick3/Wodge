@@ -195,6 +195,19 @@ describe.each(IMPLEMENTATIONS)("$name — MatrixDataLayer contract", ({ signedIn
     });
   });
 
+  describe("registerAccount()", () => {
+    it.each([
+      ["an empty username", "https://m.example", "", "secret"],
+      ["an empty password", "https://m.example", "alice", ""],
+      ["a malformed server URL", "not-a-url", "alice", "secret"],
+    ])("rejects with InvalidInput on %s", async (_case, server, username, password) => {
+      const { layer } = signedOut();
+      await expect(layer.registerAccount(server, username, password)).rejects.toSatisfy(
+        (err) => DataLayerError.is(err) && err.code === "InvalidInput",
+      );
+    });
+  });
+
   describe("loginPassword()", () => {
     it("rejects with InvalidInput on empty username", async () => {
       const { layer } = signedOut();

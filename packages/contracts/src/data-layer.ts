@@ -112,6 +112,7 @@ export interface MatrixDataLayer {
   // ─── Auth ──────────────────────────────────────────────────────────────
   /** Resolve `host` (a server URL or `@user:domain`) to its `.well-known` info. */
   discoverHomeserver(host: string): Promise<ServerInfoDTO>;
+  registerAccount(server: string, username: string, password: string): Promise<void>;
   loginPassword(server: string, username: string, password: string): Promise<SessionDTO>;
   /**
    * Begin an SSO/OIDC flow. The UI navigates the browser to `authorizeUrl`.

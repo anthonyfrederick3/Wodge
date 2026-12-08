@@ -41,7 +41,7 @@ source edit, no rebuild. Start from [`config.example.json`](./config.example.jso
 {
   "homeserver": { "pinned": true, "defaultUrl": "https://chat.agency.gov" },
   "branding": { "appName": "Agency Chat" },
-  "features": { "allowPasswordLogin": true, "allowSso": false },
+  "features": { "allowPasswordLogin": true, "allowSso": false, "allowSignUp": false },
   "addons": {
     "boards": {
       "serviceUserId": "@jam-sync:agency.gov",
@@ -63,6 +63,9 @@ source edit, no rebuild. Start from [`config.example.json`](./config.example.jso
 - **`features.allowSso` / `allowPasswordLogin`** — show/hide each sign-in method.
   Set `allowSso: true` only once your homeserver's OIDC/SSO is wired (see the
   go-live guide).
+- **`features.allowSignUp`** — `true` adds "Create an account" to the sign-in page.
+  Off unless set. It needs password sign-in and a homeserver with open
+  registration (`enable_registration: true`), so leave it `false` in production.
 - **`addons`** — the optional add-on tiers. Each is turned **on** by wiring it and
   **off** by omitting it; when a tier is off its whole surface disappears. Every tier
   is named the same way:

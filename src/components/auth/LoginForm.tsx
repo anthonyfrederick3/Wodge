@@ -3,6 +3,7 @@ import { DataLayerError } from "../../data/errors";
 import { usePasswordLogin } from "../../hooks/auth/useLogin";
 import { useLoginSso } from "../../hooks/auth/useLoginSso";
 import { useServerInfo } from "../../hooks/auth/useServerInfo";
+import { MIN_PASSWORD_LENGTH, useSignUp } from "../../hooks/auth/useSignUp";
 import { useRuntimeConfig } from "../../lib/config-context";
 import { Button } from "../primitives/Button";
 import { Input } from "../primitives/Input";
@@ -28,6 +29,7 @@ export function LoginForm() {
   const serverId = useId();
   const usernameId = useId();
   const passwordId = useId();
+  const confirmationId = useId();
   const errorId = useId();
 
   const config = useRuntimeConfig();
@@ -36,9 +38,13 @@ export function LoginForm() {
   const [server, setServer] = useState(config.homeserver.defaultUrl ?? "");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [creating, setCreating] = useState(false);
+  const allowSignUp = allowPassword && config.features.allowSignUp === true;
 
   const login = usePasswordLogin();
   const sso = useLoginSso();
+  const signUp = useSignUp();
   // Discover what the ENTERED server supports (debounced). Only consumed by the
   // SSO affordances, so it's disabled entirely when the deployment forbids SSO.
   const serverInfo = useServerInfo(server, allowSso);
@@ -46,14 +52,24 @@ export function LoginForm() {
   // config: only a SUCCESSFUL discovery that positively says "no SSO" hides it
   // (a network blip or a locked-down /login must not brick an SSO deployment).
   const ssoKnownUnsupported = serverInfo.isSuccess && !serverInfo.data.supportsSso;
-  const showSso = allowSso && !ssoKnownUnsupported;
+  const showSso = allowSso && !ssoKnownUnsupported && !creating;
   // Per-IdP buttons when discovery lists the server's identity providers;
   // otherwise one generic button (the homeserver shows its own picker).
   const idps = serverInfo.data?.ssoIdentityProviders ?? [];
   // Single-flight: only one auth attempt at a time. While either is pending,
   // every auth action is disabled so a second flow can't race in and replace the
   // session (e.g. submitting a password while the SSO popup is still open).
-  const busy = login.isPending || sso.isPending;
+  const busy = login.isPending || sso.isPending || signUp.isPending;
+  const passwordAction = creating ? signUp : login;
+
+  const switchMode = (): void => {
+    setCreating(!creating);
+    setPassword("");
+    setConfirmation("");
+    login.reset();
+    sso.reset();
+    signUp.reset();
+  };
 
   return (
     <form
@@ -64,12 +80,13 @@ export function LoginForm() {
         if (busy) return;
         // Submit (incl. Enter) runs whichever method is enabled — never a blind
         // empty-credential password login in an SSO-only deployment.
-        if (allowPassword) login.mutate({ server, username, password });
+        if (creating) signUp.mutate({ server, username, password, confirmation });
+        else if (allowPassword) login.mutate({ server, username, password });
         else if (showSso) sso.mutate({ server });
       }}
     >
       <h2 id={headingId} className="text-lg font-semibold">
-        Sign in
+        {creating ? "Create an account" : "Sign in"}
       </h2>
 
       {config.homeserver.pinned ? (
@@ -112,8 +129,9 @@ export function LoginForm() {
             <Input
               id={passwordId}
               type="password"
-              autoComplete="current-password"
+              autoComplete={creating ? "new-password" : "current-password"}
               required
+              minLength={creating ? MIN_PASSWORD_LENGTH : undefined}
               value={password}
               onChange={(e) => {
                 setPassword(e.currentTarget.value);
@@ -121,17 +139,38 @@ export function LoginForm() {
             />
           </Field>
 
+          {creating && (
+            <Field id={confirmationId} label="Confirm password">
+              <Input
+                id={confirmationId}
+                type="password"
+                autoComplete="new-password"
+                required
+                value={confirmation}
+                onChange={(e) => {
+                  setConfirmation(e.currentTarget.value);
+                }}
+              />
+            </Field>
+          )}
+
           <Button type="submit" disabled={busy} className="mt-2">
-            {login.isPending ? "Signing in…" : "Sign in"}
+            {creating
+              ? signUp.isPending
+                ? "Creating account…"
+                : "Create account"
+              : login.isPending
+                ? "Signing in…"
+                : "Sign in"}
           </Button>
 
-          {login.isError && (
+          {passwordAction.isError && (
             <p
               id={errorId}
               role="alert"
               className="rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger"
             >
-              {renderLoginError(login.error)}
+              {creating ? renderSignUpError(signUp.error) : renderLoginError(login.error)}
             </p>
           )}
         </>
@@ -185,6 +224,20 @@ export function LoginForm() {
           )}
         </>
       )}
+
+      {allowSignUp && (
+        <p className="text-center text-sm text-fg-muted">
+          {creating ? "Already have an account?" : "New here?"}{" "}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={switchMode}
+            className="font-medium text-fg underline underline-offset-4 disabled:opacity-50"
+          >
+            {creating ? "Sign in" : "Create an account"}
+          </button>
+        </p>
+      )}
     </form>
   );
 }
@@ -223,6 +276,27 @@ function renderLoginError(error: unknown): string {
         return "Couldn't reach the server. Check your connection and try again.";
       case "ServerError":
         return "The server had a problem signing you in. Try again in a moment.";
+      default:
+        return error.message;
+    }
+  }
+  return "Something went wrong. Try again.";
+}
+
+function renderSignUpError(error: unknown): string {
+  if (DataLayerError.is(error)) {
+    switch (error.code) {
+      case "Conflict":
+        return "That username is taken. Try another.";
+      case "Forbidden":
+        return "This server doesn't allow sign-ups. Ask your administrator for an account.";
+      case "RateLimited":
+        return "Too many attempts. Wait a moment and try again.";
+      case "NetworkError":
+      case "Timeout":
+        return "Couldn't reach the server. Check your connection and try again.";
+      case "ServerError":
+        return "The server had a problem creating your account. Try again in a moment.";
       default:
         return error.message;
     }

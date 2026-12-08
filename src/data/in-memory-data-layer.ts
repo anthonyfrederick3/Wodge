@@ -248,6 +248,7 @@ export class InMemoryDataLayer implements MatrixDataLayer {
   private session: SessionDTO | null = null;
   /** CSRF `state` for an in-flight SSO sign-in (set by loginSsoStart). */
   private pendingSsoState: string | null = null;
+  private readonly registeredAccounts = new Set<string>();
   private serverInfo: ServerInfoDTO = {
     url: "https://matrix.org",
     supportsPassword: true,
@@ -481,6 +482,20 @@ export class InMemoryDataLayer implements MatrixDataLayer {
 
   async discoverHomeserver(_host: string): Promise<ServerInfoDTO> {
     return this.serverInfo;
+  }
+
+  async registerAccount(server: string, username: string, password: string): Promise<void> {
+    if (!username || !password) {
+      throw DataLayerError.of("InvalidInput", "Username and password are required");
+    }
+    if (!URL.canParse(server)) {
+      throw DataLayerError.of("InvalidInput", `Invalid server URL: ${server}`);
+    }
+    const account = `${username} ${server}`;
+    if (this.registeredAccounts.has(account)) {
+      throw DataLayerError.of("Conflict", "That username is taken");
+    }
+    this.registeredAccounts.add(account);
   }
 
   async loginPassword(server: string, username: string, password: string): Promise<SessionDTO> {

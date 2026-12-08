@@ -19,6 +19,18 @@ describe("DEFAULT_CONFIG", () => {
     expect(DEFAULT_CONFIG.features.allowPasswordLogin).toBe(true);
     expect(DEFAULT_CONFIG.features.allowSso).toBe(false);
   });
+
+  it("offers sign-up in production only when config.json turns it on", () => {
+    const raw = (features: object) => ({
+      homeserver: { pinned: true, defaultUrl: "https://chat.agency.gov" },
+      features: { allowPasswordLogin: true, allowSso: false, ...features },
+    });
+    expect(parseRuntimeConfig(raw({}), true).features.allowSignUp).toBe(false);
+    expect(parseRuntimeConfig(raw({ allowSignUp: "yes" }), true).features.allowSignUp).toBe(false);
+    expect(parseRuntimeConfig(raw({ allowSignUp: true }), true).features.allowSignUp).toBe(true);
+    expect(parseRuntimeConfig(raw({ allowSignUp: false })).features.allowSignUp).toBe(false);
+    expect(parseRuntimeConfig(raw({})).features.allowSignUp).toBe(true);
+  });
 });
 
 describe("parseRuntimeConfig", () => {
@@ -141,7 +153,7 @@ describe("parseRuntimeConfig — strict (production) mode", () => {
   it("accepts a fully-valid strict config", () => {
     const cfg = parseRuntimeConfig({ homeserver: validHs, features: validFeatures }, true);
     expect(cfg.homeserver).toEqual(validHs);
-    expect(cfg.features).toEqual(validFeatures);
+    expect(cfg.features).toEqual({ ...validFeatures, allowSignUp: false });
   });
 });
 

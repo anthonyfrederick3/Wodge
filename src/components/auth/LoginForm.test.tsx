@@ -329,3 +329,55 @@ describe("LoginForm", () => {
     popup.closed = true;
   });
 });
+
+describe("LoginForm sign-up", () => {
+  const fill = async (username: string, password: string, confirmation = password) => {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Create an account" }));
+    await user.type(screen.getByLabelText("Username"), username);
+    await user.type(screen.getByLabelText("Password"), password);
+    await user.type(screen.getByLabelText("Confirm password"), confirmation);
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+  };
+
+  it("creates the account and signs in", async () => {
+    const dataLayer = new InMemoryDataLayer();
+    const register = vi.spyOn(dataLayer, "registerAccount");
+    renderWithProviders(<LoginForm />, { dataLayer });
+    await fill("Alice", "long enough");
+    await waitFor(async () => {
+      expect((await dataLayer.currentSession())?.userId).toBe("@alice:localhost:8008");
+    });
+    expect(register).toHaveBeenCalledWith("http://localhost:8008", "alice", "long enough");
+  });
+
+  it.each([
+    ["alice smith", "long enough", "long enough", /usernames can only use/i],
+    ["alice", "long enough", "different one", /passwords don't match/i],
+  ])("rejects %s / %s / %s before contacting the server", async (name, pw, again, message) => {
+    const dataLayer = new InMemoryDataLayer();
+    const register = vi.spyOn(dataLayer, "registerAccount");
+    renderWithProviders(<LoginForm />, { dataLayer });
+    await fill(name, pw, again);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it("says when the username is taken", async () => {
+    const dataLayer = new InMemoryDataLayer();
+    await dataLayer.registerAccount("http://localhost:8008", "alice", "long enough");
+    renderWithProviders(<LoginForm />, { dataLayer });
+    await fill("alice", "long enough");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/username is taken/i);
+  });
+
+  it("is hidden when the deployment turns sign-up off", () => {
+    renderWithProviders(<LoginForm />, {
+      config: {
+        ...DEFAULT_CONFIG,
+        features: { ...DEFAULT_CONFIG.features, allowSignUp: false },
+      },
+    });
+    expect(screen.queryByRole("button", { name: "Create an account" })).toBeNull();
+  });
+});

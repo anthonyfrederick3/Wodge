@@ -43,6 +43,7 @@ export interface RuntimeConfig {
     allowPasswordLogin: boolean;
     /** When `false`, the discovered SSO sign-in button(s) are not rendered. */
     allowSso: boolean;
+    allowSignUp?: boolean;
   };
   /**
    * Who may edit and who may manage boards, in power levels.
@@ -114,6 +115,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   features: {
     allowPasswordLogin: true,
     allowSso: false,
+    allowSignUp: true,
   },
   boards: DEFAULT_BOARD_CAPABILITY_CONFIG,
   boardServiceUserId: null,
@@ -298,6 +300,7 @@ export function parseRuntimeConfig(raw: unknown, strict = false): RuntimeConfig 
         "features.allowSso",
         DEFAULT_CONFIG.features.allowSso,
       ),
+      allowSignUp: strict ? features?.allowSignUp === true : features?.allowSignUp !== false,
     },
     // Pass the RAW `addons.boards` (not the asRecord form) so a present-but-shapeless
     // policy — `addons.boards: null` or a string — still THROWS in strict mode exactly

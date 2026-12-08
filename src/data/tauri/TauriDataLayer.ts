@@ -148,6 +148,10 @@ export class TauriDataLayer implements MatrixDataLayer {
     return invoke<ServerInfoDTO>("discover_homeserver", { host });
   }
 
+  registerAccount(server: string, username: string, password: string): Promise<void> {
+    return invoke<undefined>("register_account", { server, username, password });
+  }
+
   async loginPassword(server: string, username: string, password: string): Promise<SessionDTO> {
     const session = await invoke<SessionDTO>("login_password", { server, username, password });
     this.startAuditSession(session);

@@ -40,6 +40,16 @@ describe("TauriDataLayer", () => {
     expect(session).toEqual({ userId: "@a:x" });
   });
 
+  it("registerAccount delegates to the register_account command", async () => {
+    invokeMock.mockResolvedValue(null);
+    await new TauriDataLayer().registerAccount("https://hs.gov", "alice", "pw");
+    expect(invokeMock).toHaveBeenCalledWith("register_account", {
+      server: "https://hs.gov",
+      username: "alice",
+      password: "pw",
+    });
+  });
+
   it("currentSession and logout delegate to their commands", async () => {
     invokeMock.mockResolvedValue(null);
     const dl = new TauriDataLayer();

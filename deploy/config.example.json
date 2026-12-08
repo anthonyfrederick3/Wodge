@@ -8,7 +8,8 @@
   },
   "features": {
     "allowPasswordLogin": true,
-    "allowSso": false
+    "allowSso": false,
+    "allowSignUp": false
   },
   "addons": {
     "boards": {

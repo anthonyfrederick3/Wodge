@@ -8,6 +8,7 @@
   },
   "features": {
     "allowPasswordLogin": true,
-    "allowSso": false
+    "allowSso": false,
+    "allowSignUp": true
   }
 }
