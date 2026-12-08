@@ -45,8 +45,10 @@ pub struct OptionalServices {
     pub git: Option<String>,
 }
 
+/// A set but empty (or blank) variable counts as unset, so its default applies.
 fn var(name: &str) -> anyhow::Result<Option<String>> {
     match std::env::var(name) {
+        Ok(value) if value.trim().is_empty() => Ok(None),
         Ok(value) => Ok(Some(value.trim().to_owned())),
         Err(std::env::VarError::NotPresent) => Ok(None),
         Err(err) => Err(err).with_context(|| format!("invalid {name}")),
@@ -162,7 +164,21 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_listener;
+    use super::{flag, validate_listener, var};
+
+    #[test]
+    fn empty_variables_fall_back_to_defaults() {
+        // Names used by no other test, so parallel tests cannot interfere.
+        // SAFETY: only this test reads or writes these variables.
+        unsafe {
+            std::env::set_var("ASTRONOTE_TEST_EMPTY", "");
+            std::env::set_var("ASTRONOTE_TEST_BLANK", "   ");
+        }
+        assert_eq!(var("ASTRONOTE_TEST_EMPTY").unwrap(), None);
+        assert_eq!(var("ASTRONOTE_TEST_BLANK").unwrap(), None);
+        assert!(flag("ASTRONOTE_TEST_EMPTY", true).unwrap());
+        assert!(!flag("ASTRONOTE_TEST_BLANK", false).unwrap());
+    }
 
     #[test]
     fn listener_requires_tls_proxy_for_non_loopback_and_keeps_dev_local() {

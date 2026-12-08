@@ -36,9 +36,11 @@ function unmount(): void {
 }
 
 async function route(): Promise<void> {
-  if (!configLoaded) return;
   const root = document.querySelector<HTMLElement>('main[data-page]');
   const name = root?.dataset.page ?? 'none';
+  // Pages without an account (a shared-link download) do not use the runtime
+  // config, so they neither wait for it nor fail when it cannot load.
+  if (!configLoaded && !OPEN.has(name)) return;
   const allowed = (): boolean => OPEN.has(name) || showApp();
   if (mounted && (mounted.root !== root || !allowed())) unmount();
   if (!root || mounted || loading === root || !pages[name] || !allowed()) return;
@@ -121,6 +123,8 @@ async function start(): Promise<void> {
     await loadRuntimeConfig();
     configLoaded = true;
   } catch {
+    // A public page keeps working; only the account side needs the config.
+    if (document.body.classList.contains('is-public')) return;
     applyRoot('gate');
     const root = document.getElementById('gate')!;
     const message = document.createElement('p');
@@ -129,11 +133,7 @@ async function start(): Promise<void> {
     const card = document.createElement('div');
     card.className = 'gate-card';
     card.append(message);
-    if (document.body.classList.contains('is-public')) {
-      document.querySelector('main')?.replaceChildren(card);
-    } else {
-      root.replaceChildren(card);
-    }
+    root.replaceChildren(card);
     return;
   }
   await boot();

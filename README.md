@@ -64,8 +64,9 @@ only work on HTTPS or localhost.
 
 By default the server only accepts connections from the machine it runs on.
 To use AstroNote from another PC, leave the backend on the default loopback
-address and expose HTTPS through Caddy. Start AstroNote without development
-mode and set `ASTRONOTE_TLS_PROXY=1`.
+address and expose HTTPS through Caddy on the same PC. Start AstroNote without
+development mode. `ASTRONOTE_TLS_PROXY` is not needed here: it is only
+required when the backend itself listens on a non-loopback address.
 
 The commands are for a server PC running Windows. Run them in PowerShell from
 the project folder. `192.168.1.50` stands for the server PC's real address.
@@ -187,6 +188,13 @@ Configure a TLS-terminating proxy before running Compose. Compose publishes
 the HTTP backend on the host's loopback address so a host proxy such as
 `deploy/Caddyfile` can reach it. The first visit shows the setup screen.
 Data lives in the `astronote-data` volume.
+
+The image listens on `0.0.0.0:8787` inside the container, so running it
+without Compose also needs `ASTRONOTE_TLS_PROXY=1`, or it stops at startup:
+
+```bash
+docker run -e ASTRONOTE_TLS_PROXY=1 -p 127.0.0.1:8787:8787 -v astronote-data:/data astronote
+```
 
 ## Tests
 
