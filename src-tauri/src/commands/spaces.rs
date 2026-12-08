@@ -188,10 +188,10 @@ pub async fn create_space(
         Some(Raw::new(&creation).map_err(|e| opaque("ServerError", "space creation content", e))?);
     let space = client.create_room(request).await?;
 
-    // Give the space a default channel named after it (parity with the web: a place to chat from
+    // Give the space a default "general" channel (parity with the web: a place to chat from
     // the start), linked as a SUGGESTED m.space.child. Best-effort — a space without its landing
     // channel is still usable, so a failure here doesn't fail the whole creation.
-    if let Err(e) = mint_landing_channel(&client, &space, &name, public).await {
+    if let Err(e) = mint_landing_channel(&client, &space, LANDING_CHANNEL_NAME, public).await {
         eprintln!("[chat] create_space: landing channel skipped: {e}");
     }
 
@@ -203,6 +203,10 @@ pub async fn create_space(
     dto.can_manage = true;
     Ok(dto)
 }
+
+/// The name of every new space's landing channel. Mirrors `LANDING_CHANNEL_NAME` in the TS
+/// contracts (`packages/contracts/src/dtos/spaces.ts`).
+const LANDING_CHANNEL_NAME: &str = "general";
 
 /// Mint a space's default landing channel: a room named after the space, restricted to the space's
 /// members for a private space (so accepting the single space invite grants access), linked as a

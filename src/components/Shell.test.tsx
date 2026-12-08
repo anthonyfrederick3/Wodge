@@ -173,11 +173,52 @@ describe("Shell", () => {
     const spaceRail = await screen.findByRole("navigation", { name: /^spaces$/i });
     expect(within(spaceRail).getByRole("button", { name: "Field Office" })).toBeInTheDocument();
 
-    // The space has a default channel named after it — a real, chattable room.
+    // The space starts with a "general" channel — a real, chattable room.
     const conversations = screen.getByRole("navigation", { name: /conversations/i });
-    const channel = await within(conversations).findByRole("button", { name: /field office/i });
+    const channel = await within(conversations).findByRole("button", { name: /^general/i });
     await user.click(channel);
     expect(await screen.findByPlaceholderText(/type a message/i)).toBeInTheDocument();
+  });
+
+  it("adds a channel from inside a space and labels it with its space on Home", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, {
+      dataLayer: new InMemoryDataLayer({ session: SESSION, rooms: [GENERAL] }),
+    });
+
+    const rail = await screen.findByRole("navigation", { name: /^spaces$/i });
+    await user.click(within(rail).getByRole("button", { name: /add space/i }));
+    const addSpace = await screen.findByRole("dialog");
+    // The dialog says what a space is.
+    expect(within(addSpace).getByText(/groups the channels and people/i)).toBeInTheDocument();
+    await user.type(within(addSpace).getByRole("textbox", { name: /space name/i }), "Field Office");
+    await user.click(within(addSpace).getByRole("button", { name: /create space/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    // Whoever runs the space can add a channel from inside it.
+    const conversations = screen.getByRole("navigation", { name: /conversations/i });
+    await user.click(await within(conversations).findByRole("button", { name: /add channel/i }));
+    const addChannel = await screen.findByRole("dialog", {
+      name: /add a channel to field office/i,
+    });
+    await user.type(within(addChannel).getByRole("textbox", { name: /channel name/i }), "ops");
+    await user.click(within(addChannel).getByRole("button", { name: /create channel/i }));
+
+    // The new channel opens, and it's in the space's list.
+    expect(await screen.findByPlaceholderText(/type a message/i)).toBeInTheDocument();
+    expect(await within(conversations).findByRole("button", { name: /^ops/i })).toBeInTheDocument();
+
+    // On Home, each channel says which space it's in; one outside any space doesn't.
+    await user.click(within(rail).getByRole("button", { name: "Home" }));
+    expect(
+      await within(conversations).findByRole("button", { name: /^ops\s*in Field Office/i }),
+    ).toBeInTheDocument();
+    const home = within(conversations).getAllByRole("button", { name: /^general/i });
+    expect(home.map((b) => b.textContent.includes("in Field Office"))).toEqual(
+      expect.arrayContaining([true, false]),
+    );
   });
 
   it("drills into a sub-space and navigates back up via the breadcrumb", async () => {
@@ -415,7 +456,8 @@ describe("Shell", () => {
     expect(screen.getByRole("button", { name: /other/i })).toBeInTheDocument();
 
     // Select the space → only its rooms show, and the Home sections are gone.
-    await user.click(screen.getByRole("button", { name: /engineering/i }));
+    // The rail icon, not the "general · in Engineering" row.
+    await user.click(screen.getByRole("button", { name: "Engineering" }));
     expect(await screen.findByRole("button", { name: /general/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /other/i })).toBeNull();
     expect(screen.queryByRole("heading", { name: /direct messages/i })).toBeNull();

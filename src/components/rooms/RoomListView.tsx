@@ -152,7 +152,19 @@ function RoomRow({
  * "Move to category" menu) and inside the drag overlay, without re-deriving any
  * of the row's presentation.
  */
-export function RoomRowBody({ room, selected = false }: { room: RoomDTO; selected?: boolean }) {
+export function RoomRowBody({
+  room,
+  selected = false,
+  spaceNames,
+}: {
+  room: RoomDTO;
+  selected?: boolean;
+  /**
+   * The spaces this channel is in, shown on Home so a channel's home is
+   * visible from the flat list. Left out inside a space, where it's implied.
+   */
+  spaceNames?: string[] | undefined;
+}) {
   // The live signal escaping the Activities hub to the room list
   // (room-activities design §2.5). A sync-cache read per row, re-taken only
   // on that room's structural updates; layers without ceremonies answer
@@ -184,7 +196,12 @@ export function RoomRowBody({ room, selected = false }: { room: RoomDTO; selecte
           {room.isSpace && <Badge>Space</Badge>}
           {room.encryption.kind === "e2ee" && <Badge title="End-to-end encrypted">E2EE</Badge>}
         </div>
-        <span className="text-xs text-fg-muted">
+        <span className="truncate text-xs text-fg-muted">
+          {/* The space comes first: on a narrow rail the line truncates, and
+              where the channel lives matters more than its member count. */}
+          {spaceNames !== undefined && spaceNames.length > 0 && (
+            <span className="text-fg">in {spaceNames.join(", ")} · </span>
+          )}
           {memberCount(room.memberCount)}
           {" · "}
           {formatRelative(room.lastActivityTs)}

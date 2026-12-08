@@ -72,6 +72,7 @@ import type {
   SpaceRoomDTO,
   SpaceTreeDTO,
 } from "@chat/contracts/dtos/spaces";
+import { LANDING_CHANNEL_NAME } from "@chat/contracts/dtos/spaces";
 import type { EventDTO, SendContentDTO, TimelineDTO } from "@chat/contracts/dtos/timeline";
 import type { TypingDTO } from "@chat/contracts/dtos/typing";
 import { DataLayerError } from "./errors";
@@ -1068,13 +1069,13 @@ export class InMemoryDataLayer implements MatrixDataLayer {
     // the room flow (opening a timeline-less space as a RoomView). Spaces get
     // their own discovery affordance later; until then they stay out of search.
 
-    // Default channel named after the space — so the space has a place to chat
+    // Default channel ("general") — so the space has a place to chat
     // from the start (mirrors the Web layer). A normal room, added as a suggested
     // child; the creator is a member.
     const channelId = `!room-${Math.random().toString(36).slice(2)}:mock`;
     this.rooms.set(channelId, {
       id: channelId,
-      name,
+      name: LANDING_CHANNEL_NAME,
       memberCount: 1,
       unread: { total: 0, highlight: 0, notification: 0 },
       isDm: false,
@@ -1095,7 +1096,9 @@ export class InMemoryDataLayer implements MatrixDataLayer {
         presence: "online",
       },
     ]);
-    this.spaceChildren.set(id, [{ id: channelId, name, kind: "room", suggested: true }]);
+    this.spaceChildren.set(id, [
+      { id: channelId, name: LANDING_CHANNEL_NAME, kind: "room", suggested: true },
+    ]);
     space.childCount = 1;
 
     this.emitSpaceUpdated(space);
