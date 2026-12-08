@@ -96,7 +96,7 @@ export type MessagingEvent = 'contacts' | 'thread' | 'link';
 export type PushKind = 'vault' | 'files' | 'devices';
 
 export class IdentityChanged extends Error {
-  constructor(name: string) {
+  constructor(name: string, readonly uid?: string) {
     super(`The server presented a different identity key for ${name}. Nothing was sent.`);
     this.name = 'IdentityChanged';
   }
@@ -207,7 +207,11 @@ export class Messenger {
 
   async load(): Promise<void> {
     if (this.loaded) return;
-    for (const [, c] of await this.store.list<Contact>('contact/')) this.contacts.set(c.uid, c);
+    for (const [, contact] of await this.store.list<Contact>('contact/')) {
+      this.contacts.set(contact.uid, contact);
+      const pin = `pin/${contact.uid}`;
+      if (!(await this.store.get<string>(pin))) await this.store.put(pin, contact.accountPub);
+    }
     this.ownDevices = new Set((await this.store.get<string[]>('own-devices')) ?? []);
     this.loaded = true;
     this.emit('contacts');
@@ -480,6 +484,8 @@ export class Messenger {
 
   private async adopt(user: { id: string; username: string; display_name: string; account_pub: string; devices?: string[] }): Promise<Contact> {
     const existing = this.contacts.get(user.id);
+    const pinned = existing?.accountPub ?? await this.store.get<string>(`pin/${user.id}`);
+    if (pinned && pinned !== user.account_pub) throw new IdentityChanged(user.username, user.id);
     if (existing) return existing;
     const contact: Contact = {
       uid: user.id,
@@ -493,7 +499,7 @@ export class Messenger {
       last: null,
     };
     this.contacts.set(contact.uid, contact);
-    await this.store.put(`contact/${contact.uid}`, contact);
+    await this.store.write([[`contact/${contact.uid}`, contact], [`pin/${contact.uid}`, contact.accountPub]]);
     return contact;
   }
 
@@ -531,7 +537,7 @@ export class Messenger {
   async removeContact(uid: string): Promise<void> {
     await this.enqueue(async () => {
       this.contacts.delete(uid);
-      await Promise.all([this.store.del(`contact/${uid}`), this.store.clear(`msg/${uid}/`), this.store.clear(`sess/${uid}/`)]);
+      await Promise.all([this.store.del(`contact/${uid}`), this.store.clear(`msg/${uid}/`), this.store.clear(`sess/${uid}/`), this.store.del(`pin/${uid}`)]);
     });
     if (this.threadPeer === uid) this.closeThread();
     this.emit('contacts');
@@ -637,7 +643,7 @@ export class Messenger {
       }
       done.push(env.id);
     }
-    // Only now may the server delete them: everything above is on disk.
+    // Acknowledge after the ratchet updates have been saved and messages displayed.
     this.wsSend({ t: 'ack', ids: done });
     if (touchedContacts) this.emit('contacts');
     if (touchedThread) this.emit('thread');
@@ -671,6 +677,10 @@ export class Messenger {
     if (!plaintext && parsed.pre) {
       const pre = parsed.pre;
       if (!verifyDevice(accountPub, env.from_device, pre.ikSign, pre.ikDh, pre.cert)) {
+        const current = !own && await api<{ account_pub: string }>('GET', `/users/${env.from_user}`).catch(() => null);
+        if (sender && current && current.account_pub !== sender.accountPub) {
+          throw new IdentityChanged(sender.displayName);
+        }
         throw new Error('The sending device is not certified by the account key.');
       }
       if (rec.sessions.some((s) => s.origin === b64(pre.ek))) return null;
@@ -751,10 +761,13 @@ export class Messenger {
       ts: env.ts,
       out: false,
       kind: 'notice',
-      body: `A message from ${contact.displayName} could not be decrypted. Ask them to send it again.`,
+      body: cause instanceof IdentityChanged
+        ? `The identity key for ${contact.displayName} changed. Verify their new safety number before continuing.`
+        : `A message from ${contact.displayName} could not be decrypted. Ask them to send it again.`,
       error: cause instanceof Error ? cause.message : String(cause),
     };
     await this.store.write([[`sess/${env.from_user}/${env.from_device}`, null], ...this.record(env.from_user, contact, m, false)]);
+    if (cause instanceof IdentityChanged) return;
     const last = this.healed.get(env.from_device) ?? 0;
     if (Date.now() - last > 60_000) {
       this.healed.set(env.from_device, Date.now());

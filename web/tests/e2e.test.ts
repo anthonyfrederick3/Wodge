@@ -90,7 +90,10 @@ describe('accounts', () => {
     expect(b.session.phase).toBe('signed-out');
     const name = unique('ada');
     await expect(b.signUp({ username: name, displayName: 'Ada', passphrase: 'aaaaaaaaaaaa' })).rejects.toThrow('Use a strong passphrase');
-    const { recoveryKey } = await b.signUp({ username: name, displayName: 'Ada', passphrase: PASS });
+    const { recoveryKey, enroll } = await b.prepareSignUp({ username: name, displayName: 'Ada', passphrase: PASS });
+    expect(b.session.phase).toBe('signed-out');
+    expect(b.api.getToken()).toBeNull();
+    await enroll();
     expect(b.session.phase).toBe('ready');
     expect(recoveryKey).toMatch(/^(\w{4}-){7}\w{4}$/);
     const uid = b.session.unlocked!.me.uid;

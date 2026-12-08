@@ -23,6 +23,9 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub web_dir: PathBuf,
     pub dev: bool,
+    pub passphrase: bool,
+    pub oidc: Option<crate::oidc::Settings>,
+    pub admin_keys: Vec<String>,
     pub runtime: RuntimeConfig,
     pub max_chunk: usize,
     pub token_ttl_ms: u64,
@@ -34,7 +37,7 @@ pub struct Config {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeConfig {
-    pub sign_in_methods: [&'static str; 1],
+    pub sign_in_methods: Vec<&'static str>,
     pub features: OptionalServices,
 }
 
@@ -115,6 +118,47 @@ impl Config {
             .context("invalid ASTRONOTE_ADDR")?;
         let dev = flag("ASTRONOTE_DEV", false)?;
         validate_listener(addr, dev, flag("ASTRONOTE_TLS_PROXY", false)?)?;
+        let passphrase = flag("ASTRONOTE_PASSPHRASE", true)?;
+        let required = |name| {
+            var(name)?
+                .filter(|value| !value.is_empty())
+                .with_context(|| format!("{name} is required when OIDC is enabled"))
+        };
+        let oidc = if flag("ASTRONOTE_OIDC", false)? {
+            ensure!(!dev, "OIDC requires a production HTTPS deployment");
+            Some(crate::oidc::Settings::new(
+                required("ASTRONOTE_OIDC_ISSUER")?,
+                required("ASTRONOTE_OIDC_CLIENT_ID")?,
+                required("ASTRONOTE_OIDC_CLIENT_SECRET")?,
+                &required("ASTRONOTE_PUBLIC_ORIGIN")?,
+            )?)
+        } else {
+            None
+        };
+        ensure!(
+            passphrase || oidc.is_some(),
+            "enable at least one sign-in method"
+        );
+        let mut sign_in_methods = Vec::new();
+        if passphrase {
+            sign_in_methods.push("passphrase");
+        }
+        if oidc.is_some() {
+            sign_in_methods.push("oidc");
+        }
+        let admin_keys: Vec<_> = var("ASTRONOTE_ADMIN_ACCOUNT_KEYS")?
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        for key in &admin_keys {
+            let (uid, key) = key
+                .split_once(':')
+                .context("expected user-id:public-key in ASTRONOTE_ADMIN_ACCOUNT_KEYS")?;
+            crate::util::check_id(uid).map_err(|_| anyhow::anyhow!("invalid admin user ID"))?;
+            crate::util::unb64_n::<32>(key)
+                .map_err(|_| anyhow::anyhow!("invalid admin public key"))?;
+        }
         Ok(Config {
             addr,
             data_dir: var("ASTRONOTE_DATA")?
@@ -124,6 +168,9 @@ impl Config {
                 .unwrap_or_else(|| "web/dist".into())
                 .into(),
             dev,
+            passphrase,
+            oidc,
+            admin_keys,
             max_chunk: scaled("ASTRONOTE_MAX_CHUNK_MB", 16, 1024 * 1024, 1024)?
                 .try_into()
                 .context("ASTRONOTE_MAX_CHUNK_MB is too large for this platform")?,
@@ -131,7 +178,7 @@ impl Config {
             fsync_chunks: flag("ASTRONOTE_FSYNC", true)?,
             transfer_ttl_ms: scaled("ASTRONOTE_TRANSFER_DAYS", 30, 86_400_000, 0)?,
             runtime: RuntimeConfig {
-                sign_in_methods: ["passphrase"],
+                sign_in_methods,
                 features: OptionalServices {
                     boards: service_url("ASTRONOTE_BOARDS_URL")?,
                     design: service_url("ASTRONOTE_DESIGN_URL")?,
@@ -148,8 +195,11 @@ impl Config {
             data_dir: dir.to_path_buf(),
             web_dir: dir.join("web"),
             dev: false,
+            passphrase: true,
+            oidc: None,
+            admin_keys: Vec::new(),
             runtime: RuntimeConfig {
-                sign_in_methods: ["passphrase"],
+                sign_in_methods: vec!["passphrase"],
                 features: OptionalServices::default(),
             },
             max_chunk: 1024 * 1024,

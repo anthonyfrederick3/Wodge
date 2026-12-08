@@ -7,7 +7,7 @@ import { live } from 'lit-html/directives/live.js';
 import { explain } from '../../lib/api';
 import { b64, unb64 } from '../../lib/bytes';
 import { fetchManifest, saveFile, transfers, watchTransfers } from '../../lib/files';
-import type { ChatMessage, Contact } from '../../lib/messaging';
+import { IdentityChanged, type ChatMessage, type Contact } from '../../lib/messaging';
 import { services } from '../services';
 import { setHash } from '../shell';
 import { batched, confirm, fail, fileIcon, fmtBytes, fmtClock, fmtDay, fmtShort, focusField, initials, onEnter, openDialog, toast, valueOf } from '../ui';
@@ -34,6 +34,7 @@ export function mount(root: HTMLElement): () => void {
     adding: '',
     addError: undefined as string | undefined,
     addBusy: false,
+    changedIdentity: undefined as string | undefined,
     drafts: new Map<string, string>(),
     /** Uploads started from the composer, by transfer name. */
     attaching: 0,
@@ -75,6 +76,7 @@ export function mount(root: HTMLElement): () => void {
     if (!name || st.addBusy) return;
     st.addBusy = true;
     st.addError = undefined;
+    st.changedIdentity = undefined;
     drawList();
     try {
       const contact = await chat.addContact(name);
@@ -82,9 +84,28 @@ export function mount(root: HTMLElement): () => void {
       await open(contact.uid);
     } catch (e) {
       st.addError = explain(e);
+      if (e instanceof IdentityChanged) st.changedIdentity = e.uid;
     } finally {
       st.addBusy = false;
       drawList();
+    }
+  }
+
+  async function removeSavedIdentity(): Promise<void> {
+    const uid = st.changedIdentity;
+    if (!uid || st.addBusy) return;
+    if (!(await confirm({
+      title: 'Remove the saved identity?',
+      message: 'Confirm the new safety number with your contact before sending messages. Removing the saved identity also clears its local conversation.',
+      confirm: 'Remove saved identity',
+    }))) return;
+    try {
+      await chat.removeContact(uid);
+      st.changedIdentity = undefined;
+      st.addError = undefined;
+      drawList();
+    } catch (e) {
+      fail(explain(e));
     }
   }
 
@@ -192,11 +213,15 @@ export function mount(root: HTMLElement): () => void {
               st.adding = valueOf(e);
               if (st.addError) {
                 st.addError = undefined;
+                st.changedIdentity = undefined;
                 drawList();
               }
             }}
           ></rux-input>
           <rux-button icon="person-add" ?disabled=${st.addBusy} @click=${add}>Start</rux-button>
+          ${st.changedIdentity ? html`
+            <rux-button secondary @click=${removeSavedIdentity}>Remove saved identity</rux-button>
+          ` : nothing}
         </form>
       </div>
       ${chat.link === 'passive'

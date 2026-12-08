@@ -4,9 +4,11 @@ import { defineCustomElement as defineOption } from '@astrouxds/astro-web-compon
 import { defineCustomElement as defineSelect } from '@astrouxds/astro-web-components/components/rux-select.js';
 import { type TemplateResult, html, nothing, render } from 'lit-html';
 import { ApiError, api, explain } from '../../lib/api';
+import { canSignInWith } from '../../lib/config';
+import { verifyWithProvider } from '../../lib/oidc';
 import { hex, utf8 } from '../../lib/bytes';
 import { digest } from '../../lib/crypto/primitives';
-import { changePassphrase, forgetThisBrowser, passphraseProblem, refreshHealth, replaceRecoveryKey, session, setPrefs } from '../../lib/session';
+import { changePassphrase, forgetThisBrowser, passphraseProblem, refreshHealth, refreshPassphraseSession, replaceRecoveryKey, session, setPrefs } from '../../lib/session';
 import { onDevicesChanged, services } from '../services';
 import { type ThemeChoice, setTheme, themeChoice } from '../shell';
 import { batched, confirm, copy, fail, fmtAgo, fmtFull, openDialog, saveText, toast, valueOf } from '../ui';
@@ -31,6 +33,9 @@ interface AuditRow {
 
 const EVENTS: Record<string, string> = {
   account_created: 'Account created',
+  account_reprovision_requested: 'Account recovery authorized by an admin',
+  identity_reprovisioned: 'New account identity enrolled',
+  oidc_linked: 'Organization sign-in linked',
   sign_in: 'Signed in',
   sign_in_failed: 'Sign-in failed',
   passphrase_changed: 'Passphrase changed',
@@ -56,6 +61,11 @@ export function mount(root: HTMLElement): () => void {
     busy: false,
     error: null as string | null,
     operator: '',
+    isAdmin: false,
+    legacyHistory: false,
+    target: '',
+    adminPassphrase: '',
+    linkPassphrase: '',
     status: null as Record<string, any> | null,
   };
 
@@ -65,7 +75,9 @@ export function mount(root: HTMLElement): () => void {
 
   async function loadDevices(): Promise<void> {
     try {
-      st.devices = (await api('GET', '/me')).devices;
+      const me = await api<{ is_admin: boolean; devices: Device[] }>('GET', '/me');
+      st.devices = me.devices;
+      st.isAdmin = me.is_admin;
       draw();
     } catch {
       // Shown as unavailable; the rest of the page still works.
@@ -136,7 +148,7 @@ export function mount(root: HTMLElement): () => void {
     st.error = null;
     draw();
     try {
-      const key = await replaceRecoveryKey(st.current);
+      const key = await replaceRecoveryKey(st.current || undefined);
       openForm(null);
       void loadAudit();
       openDialog(
@@ -215,6 +227,58 @@ export function mount(root: HTMLElement): () => void {
     }
   }
 
+  async function linkOrganization(): Promise<void> {
+    if (st.busy) return;
+    st.busy = true;
+    try {
+      // Open the provider window in the click handler. The endpoint also
+      // checks that the application session is fresh.
+      const verified = await verifyWithProvider(true, st.linkPassphrase
+        ? () => refreshPassphraseSession(st.linkPassphrase) : undefined);
+      await api('POST', '/auth/oidc/link', { grant: verified.grant });
+      toast('Organization sign-in linked.');
+    } catch (e) {
+      fail(explain(e));
+    } finally {
+      st.linkPassphrase = '';
+      st.busy = false;
+      draw();
+    }
+  }
+
+  async function startReprovision(): Promise<void> {
+    const username = st.target.trim();
+    if (st.busy || !username) return;
+    if (!(await confirm({
+      title: `Re-provision ${username}?`,
+      message: 'This revokes all of their sessions and devices. Their replacement identity cannot decrypt old data.',
+      confirm: 'Re-provision account',
+    }))) return;
+    st.busy = true;
+    try {
+      if (st.adminPassphrase) await refreshPassphraseSession(st.adminPassphrase);
+      const result = await api<{ enrollment_code: string; expires: number }>('POST', '/admin/reprovision', { username });
+      st.target = '';
+      openDialog((close) => html`
+        <span slot="header">Enrollment code</span>
+        <div class="dialog-body">
+          <p>Share this single-use code with ${username} through a trusted channel before ${fmtFull(result.expires)}.</p>
+          <div class="keybox selectable">${result.enrollment_code}</div>
+        </div>
+        <div slot="footer" class="dialog-foot">
+          <rux-button secondary @click=${() => copy(result.enrollment_code, 'Enrollment code', true)}>Copy</rux-button>
+          <rux-button @click=${close}>Close</rux-button>
+        </div>`);
+      void loadAudit();
+    } catch (e) {
+      fail(explain(e));
+    } finally {
+      st.adminPassphrase = '';
+      st.busy = false;
+      draw();
+    }
+  }
+
   // ---------------------------------------------------------------- view
 
   const field = (label: string, key: 'current' | 'next', autocomplete: string): TemplateResult =>
@@ -232,8 +296,9 @@ export function mount(root: HTMLElement): () => void {
       <div class="section-title"><h2>Account</h2></div>
       <div class="setting">
         <div class="about"><span>${me.displayName}</span><p>Username: ${me.username}</p></div>
+        <rux-button secondary @click=${() => copy(`${me.uid}:${me.accountPub}`, 'Public account identity')}>Copy public identity</rux-button>
       </div>
-      <div class="setting ${st.form === 'passphrase' ? 'stacked' : ''}">
+      ${canSignInWith('passphrase') ? html`<div class="setting ${st.form === 'passphrase' ? 'stacked' : ''}">
         <div class="about">
           <span>Passphrase</span>
           <p>Unlocks your keys in a browser. Changing it does not re-encrypt your data, so it is instant.</p>
@@ -248,15 +313,15 @@ export function mount(root: HTMLElement): () => void {
               </div>
             </div>`
           : html`<rux-button secondary @click=${() => openForm('passphrase')}>Change</rux-button>`}
-      </div>
+      </div>` : nothing}
       <div class="setting ${st.form === 'recovery' ? 'stacked' : ''}">
         <div class="about">
           <span>Recovery key</span>
-          <p>The only way back in if you forget the passphrase. Replace it if the old one may have been seen.</p>
+          <p>This key unlocks your data during recovery or organization sign-in. Replace it if the old one may have been seen.</p>
         </div>
         ${st.form === 'recovery'
           ? html`<div class="inline-form">
-              ${field('Passphrase', 'current', 'current-password')}
+              ${canSignInWith('passphrase') ? field('Current passphrase (if you need to sign in again)', 'current', 'current-password') : nothing}
               ${st.error ? html`<p class="small error-text" role="alert">${st.error}</p>` : nothing}
               <div class="row-actions">
                 <rux-button ?disabled=${st.busy} @click=${submitRecovery}>${st.busy ? 'Creating…' : 'Create a new key'}</rux-button>
@@ -265,13 +330,44 @@ export function mount(root: HTMLElement): () => void {
             </div>`
           : html`<rux-button secondary @click=${() => openForm('recovery')}>Replace</rux-button>`}
       </div>
+      ${canSignInWith('oidc') ? html`
+        <div class="setting stacked">
+          <div class="about"><span>Organization sign-in</span><p>Link an organization identity to this account. Your recovery key unlocks it after organization sign-in.</p></div>
+          ${canSignInWith('passphrase') ? html`
+            <rux-input label="Current passphrase" type="password" .value=${st.linkPassphrase}
+              @ruxinput=${(e: Event) => (st.linkPassphrase = valueOf(e))}></rux-input>
+          ` : nothing}
+          <rux-button secondary ?disabled=${st.busy} @click=${linkOrganization}>Link organization sign-in</rux-button>
+        </div>
+      ` : nothing}
     </section>`;
+  }
+
+  async function discardLegacyHistory(): Promise<void> {
+    if (!(await confirm({
+      title: 'Delete old browser history?',
+      message: 'These conversations may exist only on this browser. This permanently deletes the older local copy.',
+      confirm: 'Delete old history',
+    }))) return;
+    try {
+      await s.u.local.discardLegacyHistory();
+      st.legacyHistory = false;
+      draw();
+      toast('Old browser history deleted.');
+    } catch (e) {
+      fail(explain(e));
+    }
   }
 
   function browserPane(): TemplateResult {
     const prefs = session.prefs;
     return html`<section class="pane" aria-label="This browser">
       <div class="section-title"><h2>This browser</h2></div>
+      ${st.legacyHistory ? html`
+        <div class="setting">
+          <div class="about"><span>Old browser history</span><p>This browser has conversations saved by an older version. New conversations are held in memory.</p></div>
+          <rux-button secondary @click=${discardLegacyHistory}>Delete old history</rux-button>
+        </div>` : nothing}
       <div class="setting">
         <div class="about"><span>Lock when idle</span><p>Drops the keys after this long without a click or key press.</p></div>
         <rux-select
@@ -389,15 +485,31 @@ export function mount(root: HTMLElement): () => void {
     </section>`;
   }
 
+  function adminPane(): TemplateResult | typeof nothing {
+    if (!st.isAdmin) return nothing;
+    return html`<section class="pane" aria-label="Account administration">
+      <div class="section-title"><h2>Account administration</h2></div>
+      <div class="setting stacked">
+        <div class="about"><span>Re-provision an account</span><p>Use a fresh sign-in to authorize the user to create a replacement identity.</p></div>
+        <rux-input label="Username" .value=${st.target} @ruxinput=${(e: Event) => (st.target = valueOf(e))}></rux-input>
+        ${canSignInWith('passphrase') ? html`
+          <rux-input label="Your passphrase (if you need to sign in again)" type="password" .value=${st.adminPassphrase}
+            @ruxinput=${(e: Event) => (st.adminPassphrase = valueOf(e))}></rux-input>` : nothing}
+        <rux-button secondary ?disabled=${st.busy} @click=${startReprovision}>Re-provision account</rux-button>
+      </div>
+    </section>`;
+  }
+
   function view(): TemplateResult {
     return html`<div class="page-head"><h1>Settings</h1></div>
-      ${accountPane()} ${browserPane()} ${devicesPane()} ${auditPane()} ${serverPane()}`;
+      ${accountPane()} ${browserPane()} ${devicesPane()} ${adminPane()} ${auditPane()} ${serverPane()}`;
   }
 
   const stop = [onDevicesChanged(() => void loadDevices())];
   render(view(), host);
   void loadDevices();
   void loadAudit();
+  void s.u.local.hasLegacyHistory().then((exists) => { st.legacyHistory = exists; draw(); }).catch(() => {});
   void refreshHealth().then(draw);
 
   return () => {

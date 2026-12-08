@@ -1,12 +1,15 @@
+export type SignInMethod = 'passphrase' | 'oidc';
 type Feature = 'boards' | 'design' | 'git';
 
 export interface RuntimeConfig {
-  signInMethods: readonly ['passphrase'];
+  signInMethods: readonly SignInMethod[];
   /** A URL advertises a service. Availability is checked when opening it. */
   features: Readonly<Record<Feature, string | null>>;
 }
 
 let runtimeConfig: RuntimeConfig | undefined;
+
+export const canSignInWith = (method: SignInMethod): boolean => runtimeConfig?.signInMethods.includes(method) ?? false;
 
 export function getRuntimeConfig(): RuntimeConfig {
   if (!runtimeConfig) throw new Error('Runtime configuration has not loaded.');
@@ -31,11 +34,14 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   });
   if (!response.ok) throw new Error('Server configuration is unavailable.');
   const data = await response.json();
-  if (!Array.isArray(data?.signInMethods) || !data.signInMethods.includes('passphrase')) {
-    throw new Error('The server does not advertise passphrase sign-in.');
+  if (
+    !Array.isArray(data?.signInMethods) || data.signInMethods.length === 0
+    || data.signInMethods.some((method: unknown) => method !== 'passphrase' && method !== 'oidc')
+  ) {
+    throw new Error('The server does not advertise supported sign-in methods.');
   }
   runtimeConfig = {
-    signInMethods: ['passphrase'],
+    signInMethods: data.signInMethods,
     features: {
       boards: endpoint(data.features?.boards),
       design: endpoint(data.features?.design),
