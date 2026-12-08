@@ -403,7 +403,7 @@ pub async fn get_read_marker(
         .user_id()
         .ok_or_else(|| AppError::of("NotAuthenticated", "Not signed in"))?;
     let marker = room
-        .load_user_receipt(ReceiptType::Read, ReceiptThread::Unthreaded, own)
+        .load_user_receipt(ReceiptType::Read, &ReceiptThread::Unthreaded, own)
         .await
         .map_err(|e| opaque("ServerError", "read marker", e))?
         .map(|(event_id, _)| event_id.to_string());
