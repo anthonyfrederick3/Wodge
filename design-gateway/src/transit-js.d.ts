@@ -20,6 +20,12 @@ declare module "transit-js" {
 
   export function reader(type: "json" | "json-verbose"): Reader;
 
+  export interface Writer {
+    write(value: unknown): string;
+  }
+
+  export function writer(type: "json" | "json-verbose"): Writer;
+
   /** Builds the keyword form transit uses for map keys (`~:name`). */
   export function keyword(name: string): unknown;
 }

@@ -1,5 +1,6 @@
 import { authorise, type Decision } from "./authorise.js";
-import { grantFingerprint, type GrantLike } from "./grant.js";
+import transit from "transit-js";
+import { grantFingerprint, isWritable, type GrantLike } from "./grant.js";
 import { filterRequestHeaders, filterResponseHeaders } from "./headers.js";
 import { lookup } from "./policy.js";
 import { SCOPE_CONTEXT_HEADER, type ScopeContext } from "./scope-context.js";
@@ -104,6 +105,24 @@ const unavailable = (reason: string): ProxyResponse => ({
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ error: "unavailable", reason }),
 });
+
+interface TransitMap {
+  get(key: unknown): unknown;
+  set(key: unknown, value: unknown): unknown;
+}
+
+const withEditPermission = (body: string, canEdit: boolean): string => {
+  let team: TransitMap;
+  try {
+    team = transit.reader("json").read(body) as TransitMap;
+  } catch {
+    return body;
+  }
+  const permissions = team.get(transit.keyword("permissions")) as TransitMap | null | undefined;
+  if (permissions === null || permissions === undefined) return body;
+  permissions.set(transit.keyword("can-edit"), canEdit);
+  return transit.writer("json").write(team);
+};
 
 export const handleProxyRequest = async (
   deps: ProxyDeps,
@@ -250,13 +269,23 @@ export const handleProxyRequest = async (
 
   // And the response is filtered on the way back, so an upstream Set-Cookie or
   // auth header cannot hand the browser a profile-wide Penpot credential.
-  return {
-    status: response.status,
-    headers: filterResponseHeaders(
-      response.headers as Record<string, string | string[] | undefined>,
-    ),
-    body: response.body,
-  };
+  const headers = filterResponseHeaders(
+    response.headers as Record<string, string | string[] | undefined>,
+  );
+  const contentType = String(response.headers["content-type"] ?? "");
+  if (
+    request.rpcMethod === "get-team" &&
+    response.status === 200 &&
+    contentType.includes("transit") &&
+    grant !== null
+  ) {
+    const body = withEditPermission(response.body, isWritable(grant));
+    delete headers["content-length"];
+    delete headers["content-encoding"];
+    delete headers.etag;
+    return { status: response.status, headers, body };
+  }
+  return { status: response.status, headers, body: response.body };
 };
 
 export { grantFingerprint };

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import http from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
@@ -103,6 +104,7 @@ const WS_TICKET_PROTOCOL = "design.ticket.";
 /** What the gateway SELECTS — fixed, never an echo of the ticket (jam-sync's rule). */
 const WS_SELECTED_PROTOCOL = "design.v1";
 const WS_REVALIDATE_MS = 60_000;
+const SESSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const ticketFromProtocols = (header: string | undefined): string | undefined => {
   for (const protocol of (header ?? "").split(",")) {
@@ -301,11 +303,28 @@ export const start = (config: ServerConfig) => {
     client: WebSocket,
     claims: { userId: string; boardId: string; root: string },
     credential: string,
-    ticket: string,
+    initialTicket: string,
+    sessionId: string,
   ): void => {
-    const upstream = wsConnect(`${config.upstreamWsOrigin}${WS_PATH}`, {
-      authorization: `Bearer ${credential}`,
-    });
+    let ticket = initialTicket;
+    const renewTicket = (candidate: string): void => {
+      try {
+        const renewed = config.proxy.tickets.verify(candidate);
+        if (
+          renewed.userId === claims.userId &&
+          renewed.boardId === claims.boardId &&
+          renewed.root === claims.root
+        ) {
+          ticket = candidate;
+        }
+      } catch {
+        return;
+      }
+    };
+    const upstream = wsConnect(
+      `${config.upstreamWsOrigin}${WS_PATH}?session-id=${encodeURIComponent(sessionId)}`,
+      { authorization: `Bearer ${credential}` },
+    );
 
     let closed = false;
     let upstreamOpen = false;
@@ -336,9 +355,9 @@ export const start = (config: ServerConfig) => {
       pending.length = 0;
     });
     // Already scoped on the way in, so the return path is a straight relay.
-    upstream.on("message", (data: unknown) => {
+    upstream.on("message", (data: unknown, isBinary: boolean) => {
       try {
-        client.send(data as Buffer);
+        client.send(data as Buffer, { binary: isBinary });
       } catch {
         /* idem */
       }
@@ -348,6 +367,10 @@ export const start = (config: ServerConfig) => {
 
     client.on("message", (data: unknown) => {
       const frame = (data as Buffer).toString("utf8");
+      if (frame.startsWith(WS_TICKET_PROTOCOL)) {
+        renewTicket(frame.slice(WS_TICKET_PROTOCOL.length));
+        return;
+      }
       const action = classifyFrame(frame, claims.root);
       // Both "drop" and "refuse" mean the same thing at the transport: the frame
       // is not relayed. The distinction is for a future that injects an error
@@ -405,6 +428,8 @@ export const start = (config: ServerConfig) => {
         rejectUpgrade(socket, 401, "Unauthorized");
         return;
       }
+      const requestedSession = url.searchParams.get("session-id") ?? "";
+      const sessionId = SESSION_ID.test(requestedSession) ? requestedSession : randomUUID();
       let claims;
       try {
         claims = config.proxy.tickets.verify(ticket);
@@ -432,6 +457,7 @@ export const start = (config: ServerConfig) => {
           { userId: claims.userId, boardId: claims.boardId, root: claims.root },
           credential,
           ticket,
+          sessionId,
         );
       });
     })().catch(() => {
