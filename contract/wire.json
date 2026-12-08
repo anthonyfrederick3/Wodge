@@ -1,0 +1,401 @@
+{
+  "Done": {
+    "ok": "boolean"
+  },
+  "ErrorBody": {
+    "error": "string",
+    "message": "string",
+    "detail?": "json"
+  },
+  "Kdf": {
+    "alg": "'argon2id'",
+    "m": "number",
+    "t": "number",
+    "p": "number",
+    "salt": "string"
+  },
+  "SignedPrekey": {
+    "id": "number",
+    "key": "string",
+    "sig": "string"
+  },
+  "OneTimeKey": {
+    "id": "number",
+    "key": "string"
+  },
+  "DeviceReq": {
+    "id": "string",
+    "label": "string",
+    "ik_sign": "string",
+    "ik_dh": "string",
+    "cert": "string",
+    "spk": "SignedPrekey",
+    "opks?": "OneTimeKey[]"
+  },
+  "RegisterReq": {
+    "username": "string",
+    "display_name": "string",
+    "kdf": "Kdf",
+    "auth_pub": "string",
+    "wrapped_ak": "string",
+    "recovery_auth_pub": "string",
+    "recovery_wrapped_ak": "string",
+    "account_pub": "string",
+    "device": "DeviceReq"
+  },
+  "StartReq": {
+    "username": "string",
+    "method?": "'passphrase'|'recovery'"
+  },
+  "FinishReq": {
+    "username": "string",
+    "method?": "'passphrase'|'recovery'",
+    "challenge": "string",
+    "signature": "string",
+    "device_id?": "string"
+  },
+  "PassphraseReq": {
+    "kdf": "Kdf",
+    "auth_pub": "string",
+    "wrapped_ak": "string"
+  },
+  "RecoveryReq": {
+    "recovery_auth_pub": "string",
+    "recovery_wrapped_ak": "string"
+  },
+  "AddDeviceReq": {
+    "device": "DeviceReq"
+  },
+  "PrekeyReq": {
+    "spk?": "SignedPrekey",
+    "opks?": "OneTimeKey[]"
+  },
+  "LookupReq": {
+    "username": "string"
+  },
+  "BundleReq": {
+    "devices?": "string[]"
+  },
+  "PublicUser": {
+    "id": "string",
+    "username": "string",
+    "display_name": "string",
+    "account_pub": "string"
+  },
+  "UserWithDevices": {
+    "id": "string",
+    "username": "string",
+    "display_name": "string",
+    "account_pub": "string",
+    "devices": "string[]"
+  },
+  "Registered": {
+    "token": "string",
+    "expires": "number",
+    "user": "PublicUser",
+    "device_id": "string|null"
+  },
+  "AuthStarted": {
+    "kdf": "Kdf",
+    "challenge": "string"
+  },
+  "AuthFinished": {
+    "token": "string",
+    "expires": "number",
+    "user": "PublicUser",
+    "wrapped_ak": "string",
+    "device_id": "string|null"
+  },
+  "PassphraseChanged": {
+    "ok": "boolean",
+    "signed_out": "number"
+  },
+  "OwnUser": {
+    "id": "string",
+    "username": "string",
+    "display_name": "string",
+    "account_pub": "string",
+    "kdf": "Kdf",
+    "created": "number"
+  },
+  "OwnDevice": {
+    "id": "string",
+    "label": "string",
+    "created": "number",
+    "last_seen": "number",
+    "ik_sign": "string",
+    "current": "boolean"
+  },
+  "Me": {
+    "user": "OwnUser",
+    "device_id": "string|null",
+    "devices": "OwnDevice[]",
+    "prekeys": "number",
+    "expires": "number"
+  },
+  "DeviceAdded": {
+    "token": "string",
+    "expires": "number",
+    "device_id": "string|null"
+  },
+  "PrekeyCount": {
+    "prekeys": "number"
+  },
+  "Bundle": {
+    "device_id": "string",
+    "ik_sign": "string",
+    "ik_dh": "string",
+    "cert": "string",
+    "spk": "SignedPrekey",
+    "opk": "OneTimeKey|null"
+  },
+  "Bundles": {
+    "user": "PublicUser",
+    "bundles": "Bundle[]"
+  },
+  "AuditEntry": {
+    "n": "number",
+    "prev": "string",
+    "hash": "string",
+    "body": "string"
+  },
+  "AuditLog": {
+    "genesis": "string",
+    "head": "string",
+    "count": "number",
+    "entries": "AuditEntry[]"
+  },
+  "VaultPutReq": {
+    "cas": "number",
+    "data": "string"
+  },
+  "VaultItem": {
+    "id": "string",
+    "version": "number",
+    "created": "number",
+    "updated": "number",
+    "deleted": "boolean",
+    "destroyed": "boolean",
+    "data": "string|null"
+  },
+  "VaultChanges": {
+    "rev": "number",
+    "items": "VaultItem[]"
+  },
+  "VaultSaved": {
+    "version": "number",
+    "rev": "number",
+    "created": "number",
+    "updated": "number"
+  },
+  "VaultRev": {
+    "rev": "number"
+  },
+  "Version": {
+    "v": "number",
+    "created": "number"
+  },
+  "VaultHistory": {
+    "current": "number",
+    "versions": "Version[]"
+  },
+  "VaultVersion": {
+    "version": "number",
+    "data": "string"
+  },
+  "FileCreateReq": {
+    "meta": "string",
+    "wrapped_key?": "string",
+    "cap_hash": "string",
+    "scope?": "'drive'|'transfer'",
+    "link?": "boolean"
+  },
+  "FileCompleteReq": {
+    "chunks": "number",
+    "meta?": "string"
+  },
+  "FileLinkReq": {
+    "enabled": "boolean"
+  },
+  "File": {
+    "id": "string",
+    "state": "'uploading'|'ready'",
+    "scope": "'drive'|'transfer'",
+    "chunks": "number",
+    "stored": "number",
+    "created": "number",
+    "expires": "number",
+    "link": "boolean",
+    "meta": "string",
+    "wrapped_key": "string"
+  },
+  "FileList": {
+    "files": "File[]"
+  },
+  "FileCreated": {
+    "id": "string"
+  },
+  "ChunkStored": {
+    "n": "number",
+    "size": "number"
+  },
+  "UploadStatus": {
+    "state": "'uploading'|'ready'",
+    "present": "number[]"
+  },
+  "Envelope": {
+    "id": "string",
+    "from_user": "string",
+    "from_device": "string",
+    "ct": "string",
+    "ts": "number"
+  },
+  "SendReq": {
+    "peer": "string",
+    "recipients": "{}{}string"
+  },
+  "Sent": {
+    "id": "string",
+    "ts": "number"
+  },
+  "DeviceMismatch": {
+    "missing": "{}string[]",
+    "deleted": "{}string[]"
+  },
+  "ClientMsg.auth": {
+    "t": "'auth'",
+    "token": "string"
+  },
+  "ClientMsg.ack": {
+    "t": "'ack'",
+    "ids": "string[]"
+  },
+  "ClientMsg.send": {
+    "t": "'send'",
+    "rid": "number",
+    "peer": "string",
+    "recipients": "{}{}string"
+  },
+  "ClientMsg.ping": {
+    "t": "'ping'",
+    "n?": "number"
+  },
+  "ServerMsg.ready": {
+    "t": "'ready'",
+    "device": "string",
+    "time": "number",
+    "prekeys": "number"
+  },
+  "ServerMsg.batch": {
+    "t": "'batch'",
+    "items": "Envelope[]"
+  },
+  "ServerMsg.synced": {
+    "t": "'synced'"
+  },
+  "ServerMsg.msg": {
+    "t": "'msg'",
+    "env": "Envelope"
+  },
+  "ServerMsg.sent": {
+    "t": "'sent'",
+    "rid": "number",
+    "id": "string",
+    "ts": "number"
+  },
+  "ServerMsg.failed": {
+    "t": "'failed'",
+    "rid": "number",
+    "error": "string",
+    "message": "string",
+    "detail?": "json"
+  },
+  "ServerMsg.pong": {
+    "t": "'pong'",
+    "n": "number",
+    "time": "number"
+  },
+  "ServerMsg.replaced": {
+    "t": "'replaced'"
+  },
+  "ServerMsg.vault": {
+    "t": "'vault'",
+    "rev": "number"
+  },
+  "ServerMsg.files": {
+    "t": "'files'"
+  },
+  "ServerMsg.devices": {
+    "t": "'devices'"
+  },
+  "ServerMsg.error": {
+    "t": "'error'",
+    "error": "string",
+    "message": "string",
+    "detail?": "json"
+  },
+  "ServerMsg.invalid": {
+    "t": "'invalid'",
+    "message": "string"
+  },
+  "SealInfo": {
+    "type": "string",
+    "shares": "number",
+    "threshold": "number",
+    "progress": "number"
+  },
+  "Health": {
+    "initialized": "boolean",
+    "sealed": "boolean",
+    "version": "string",
+    "time": "number",
+    "dev": "boolean",
+    "seal": "SealInfo|null",
+    "term": "number|null"
+  },
+  "InitReq": {
+    "shares?": "number",
+    "threshold?": "number"
+  },
+  "Initialized": {
+    "shares": "string[]",
+    "threshold": "number",
+    "operator_token": "string"
+  },
+  "UnsealReq": {
+    "share?": "string",
+    "reset?": "boolean"
+  },
+  "UnsealStatus": {
+    "sealed": "boolean",
+    "progress": "number",
+    "threshold": "number"
+  },
+  "Sealed": {
+    "sealed": "boolean"
+  },
+  "Rotated": {
+    "term": "number"
+  },
+  "Term": {
+    "term": "number",
+    "created": "number"
+  },
+  "Counts": {
+    "users": "number",
+    "devices": "number",
+    "vault_items": "number",
+    "files": "number",
+    "queued_messages": "number",
+    "tokens": "number"
+  },
+  "ServerStatus": {
+    "term": "number",
+    "terms": "Term[]",
+    "encryptions_since_unseal": "number",
+    "uptime_s": "number",
+    "connections": "number",
+    "db_bytes": "number",
+    "counts": "Counts"
+  }
+}

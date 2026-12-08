@@ -9,7 +9,6 @@ use dashmap::DashMap;
 use parking_lot::RwLock;
 use rusqlite::{Connection, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::Value;
 use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,6 +19,7 @@ use zeroize::Zeroizing;
 use crate::auth::{RateLimiter, Session};
 use crate::barrier::{Barrier, Keyring};
 use crate::config::Config;
+use crate::dto::ServerMsg;
 use crate::error::{ApiError, ApiResult};
 use crate::physical::{
     BlobStore, Store, kv_count, kv_del, kv_del_prefix, kv_get, kv_keys, kv_list, kv_put,
@@ -235,15 +235,15 @@ impl AppState {
     }
 
     /// Push an event to one device if it is connected.
-    pub fn push(&self, did: &str, payload: &Value) {
+    pub fn push(&self, did: &str, event: &ServerMsg) {
         if let Some(conn) = self.conns.get(did) {
-            let _ = conn.tx.send(Message::Text(payload.to_string().into()));
+            let _ = conn.tx.send(Message::Text(event.text().into()));
         }
     }
 
     /// Push an event to every connected device of a user, except one.
-    pub fn push_user(&self, uid: &str, except: Option<&str>, payload: &Value) {
-        let text = payload.to_string();
+    pub fn push_user(&self, uid: &str, except: Option<&str>, event: &ServerMsg) {
+        let text = event.text();
         for conn in self.conns.iter() {
             if conn.uid == uid && Some(conn.key().as_str()) != except {
                 let _ = conn.tx.send(Message::Text(text.clone().into()));

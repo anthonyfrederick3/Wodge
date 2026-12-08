@@ -4,11 +4,7 @@ import { type TemplateResult, html, nothing, render } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
 import { ifDefined } from 'lit-html/directives/if-defined.js';
 import { live } from 'lit-html/directives/live.js';
-import { explain } from '../../lib/api';
-import { b64, unb64 } from '../../lib/bytes';
-import { fetchManifest, saveFile, transfers, watchTransfers } from '../../lib/files';
-import type { ChatMessage, Contact } from '../../lib/messaging';
-import { services } from '../services';
+import { type ChatMessage, type Contact, client, explain, fromChatFile, toChatFile } from '../../client';
 import { setHash } from '../shell';
 import { batched, confirm, fail, fileIcon, fmtBytes, fmtClock, fmtDay, fmtShort, focusField, initials, onEnter, openDialog, toast, valueOf } from '../ui';
 import { droppedFiles, transfersView } from './files';
@@ -21,8 +17,7 @@ const STATE_ICON: Record<string, [icon: string, label: string]> = {
 };
 
 export function mount(root: HTMLElement): () => void {
-  const s = services()!;
-  const { chat, files } = s;
+  const { me, messaging: chat, files } = client.account!;
   const split = root.querySelector<HTMLElement>('.split')!;
   const listPane = split.querySelector<HTMLElement>('.list-pane')!;
   const threadPane = split.querySelector<HTMLElement>('.detail-pane')!;
@@ -108,7 +103,7 @@ export function mount(root: HTMLElement): () => void {
       drawThread();
       files
         .upload(file, { scope: 'transfer' })
-        .then((f) => chat.sendFile(peer, { id: f.id, key: b64(f.key), name: f.name, size: f.size, type: f.type }))
+        .then((f) => chat.sendFile(peer, toChatFile(f)))
         .catch((e) => {
           if ((e as Error)?.name !== 'AbortError') fail(`“${file.name}” was not sent. ${explain(e)}`);
         })
@@ -123,8 +118,8 @@ export function mount(root: HTMLElement): () => void {
   async function downloadFile(m: ChatMessage): Promise<void> {
     if (!m.file) return;
     try {
-      const ref = { id: m.file.id, key: unb64(m.file.key), own: false };
-      await saveFile(ref, await fetchManifest(ref));
+      const ref = fromChatFile(m.file);
+      await client.transfers.save(ref, await client.transfers.manifest(ref));
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') fail(`“${m.file.name}” could not be downloaded. ${explain(e)}`);
     }
@@ -235,7 +230,7 @@ export function mount(root: HTMLElement): () => void {
                   Enter someone's exact username above to start one. Every message is encrypted separately for each of their
                   browsers, so the server only passes on what it cannot read.
                 </p>
-                <p class="small">Your username is <strong>${s.u.me.username}</strong>.</p>
+                <p class="small">Your username is <strong>${me.username}</strong>.</p>
               </div>`}
       </div>
     `;
@@ -283,7 +278,7 @@ export function mount(root: HTMLElement): () => void {
         </div>
       </div>`;
     }
-    const uploading = transfers.filter((t) => t.kind === 'upload' && t.state === 'active');
+    const uploading = client.transfers.list.filter((t) => t.kind === 'upload' && t.state === 'active');
     return html`
       <div class="pane-head">
         <rux-button class="back" icon-only borderless icon="arrow-back" @click=${() => open(null)}>Back to conversations</rux-button>
@@ -380,15 +375,16 @@ export function mount(root: HTMLElement): () => void {
 
   let wasLoaded = chat.loaded;
   const stop = [
-    chat.watch((what) => {
-      if (what === 'thread') drawThread();
-      else draw();
+    client.on('thread', drawThread),
+    client.on('link', draw),
+    client.on('contacts', () => {
+      draw();
       if (!wasLoaded && chat.loaded) {
         wasLoaded = true;
         intent();
       }
     }),
-    watchTransfers(() => {
+    client.on('transfers', () => {
       if (st.attaching) drawThread();
     }),
   ];

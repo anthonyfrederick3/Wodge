@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::net::IpAddr;
 
 use crate::auth::{Operator, Session};
+use crate::dto::AuditLog;
 use crate::error::ApiResult;
 use crate::state::{AppState, Tx};
 use crate::util::{hmac_sha256, now_ms, sha256};
@@ -26,7 +27,7 @@ pub const SYSTEM: &str = "_sys";
 const GENESIS: &str = "airlock-audit-v1";
 
 #[derive(Serialize, Deserialize)]
-struct Entry {
+pub struct Entry {
     n: u64,
     prev: String,
     hash: String,
@@ -70,7 +71,7 @@ pub fn record(
     tx.put_json(&head_path, &(hash, n + 1))
 }
 
-fn tail(tx: &Tx<'_>, chain: &str, max: u64) -> ApiResult<Value> {
+fn tail(tx: &Tx<'_>, chain: &str, max: u64) -> ApiResult<AuditLog> {
     let head: Option<(String, u64)> = tx.get_json(&format!("audit/h/{chain}"))?;
     let (head_hash, count) = head.unwrap_or_else(|| (GENESIS.to_string(), 0));
     let prefix = format!("audit/e/{chain}/");
@@ -81,13 +82,18 @@ fn tail(tx: &Tx<'_>, chain: &str, max: u64) -> ApiResult<Value> {
         .into_iter()
         .map(|(_, e)| e)
         .collect();
-    Ok(json!({ "genesis": GENESIS, "head": head_hash, "count": count, "entries": entries }))
+    Ok(AuditLog {
+        genesis: GENESIS.into(),
+        head: head_hash,
+        count,
+        entries,
+    })
 }
 
-pub async fn list_own(State(st): State<AppState>, session: Session) -> ApiResult<Json<Value>> {
+pub async fn list_own(State(st): State<AppState>, session: Session) -> ApiResult<Json<AuditLog>> {
     st.tx(|tx| tail(tx, &session.uid, 200)).map(Json)
 }
 
-pub async fn list_system(State(st): State<AppState>, _op: Operator) -> ApiResult<Json<Value>> {
+pub async fn list_system(State(st): State<AppState>, _op: Operator) -> ApiResult<Json<AuditLog>> {
     st.tx(|tx| tail(tx, SYSTEM, 200)).map(Json)
 }

@@ -1,9 +1,7 @@
 // A shared link: download a file with the key from the address, no account needed.
 
 import { type TemplateResult, html, nothing, render } from 'lit-html';
-import { ApiError, explain, getToken } from '../../lib/api';
-import { type Manifest, decodeShare } from '../../lib/crypto/filecrypt';
-import { type FileRef, fetchManifest, saveFile, transfers, watchTransfers } from '../../lib/files';
+import { ApiError, type FileRef, type Manifest, client, decodeShare, explain } from '../../client';
 import { batched, fileIcon, fmtBytes, fmtLeft } from '../ui';
 import { transfersView } from './files';
 
@@ -30,7 +28,7 @@ export function mount(root: HTMLElement): () => void {
     }
     const m = st.manifest;
     if (!m) return card(html`<span class="skel" style="width:50%;height:1.5rem"></span><span class="skel" style="width:80%"></span>`);
-    const mine = transfers.filter((t) => t.kind === 'download');
+    const mine = client.transfers.list.filter((t) => t.kind === 'download');
     return card(html`<header>
         <h1>Someone shared a file with you</h1>
         <p class="muted">It is decrypted in this browser with the key from the link. The server that stores it cannot read it.</p>
@@ -55,7 +53,7 @@ export function mount(root: HTMLElement): () => void {
     st.busy = true;
     draw();
     try {
-      await saveFile(st.ref, st.manifest, getToken());
+      await client.transfers.save(st.ref, st.manifest);
       st.done = true;
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') st.error = explain(e);
@@ -73,7 +71,7 @@ export function mount(root: HTMLElement): () => void {
     }
     st.ref = { id: share.id, key: share.fileKey, own: false };
     try {
-      st.manifest = await fetchManifest(st.ref, getToken());
+      st.manifest = await client.transfers.manifest(st.ref);
     } catch (e) {
       st.error =
         e instanceof ApiError && (e.status === 401 || e.status === 404)
@@ -85,7 +83,7 @@ export function mount(root: HTMLElement): () => void {
     draw();
   }
 
-  const stop = watchTransfers(draw);
+  const stop = client.on('transfers', draw);
   draw();
   void load();
   return () => {

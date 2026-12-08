@@ -3,9 +3,7 @@
 
 import { navigate } from 'astro:transitions/client';
 import { html, nothing, render } from 'lit-html';
-import type { LinkState } from '../lib/messaging';
-import { lock, session } from '../lib/session';
-import { services } from './services';
+import { type LinkState, client } from '../client';
 import { type Status, focusField, isMac, mod, typing, valueOf } from './ui';
 
 // ----------------------------------------------------------------- theme
@@ -103,12 +101,12 @@ export function noteTitle(): void {
 
 export function syncShell(): void {
   const bar = document.querySelector('rux-global-status-bar') as (HTMLElement & Record<string, unknown>) | null;
-  const u = session.unlocked;
+  const { me, phase } = client.identity;
   if (bar) {
-    const [label, color] = PHASE[session.phase] ?? PHASE.starting;
+    const [label, color] = PHASE[phase] ?? PHASE.starting;
     bar.appState = label;
     bar.appStateColor = color;
-    bar.username = u && session.phase === 'ready' ? u.me.displayName || u.me.username : '';
+    bar.username = me && phase === 'ready' ? me.displayName || me.username : '';
   }
 
   const here = location.pathname.replace(/\/+$/, '') || '/';
@@ -118,7 +116,7 @@ export function syncShell(): void {
     else a.removeAttribute('aria-current');
   }
 
-  const chat = services()?.chat;
+  const chat = client.account?.messaging;
   const unread = chat?.unreadTotal() ?? 0;
   for (const badge of document.querySelectorAll<HTMLElement>('[data-unread]')) {
     badge.hidden = unread === 0;
@@ -173,9 +171,9 @@ function collect(): Entry[] {
     command('chat', 'Go to Messages', () => go('/messages/'), 'chat'),
     command('settings', 'Go to Settings', () => go('/settings/'), 'preferences account devices'),
     command('brightness-4', 'Switch theme', () => setTheme(resolvedTheme() === 'light' ? 'dark' : 'light'), 'dark light appearance'),
-    command('lock', 'Lock now', () => void lock(), 'sign out log out'),
+    command('lock', 'Lock now', () => void client.identity.lock(), 'sign out log out'),
   ];
-  const s = services();
+  const s = client.account;
   if (!s) return out;
   const icons = { login: 'vpn-key', note: 'description', secret: 'lock' } as const;
   for (const item of s.vault.list()) {
@@ -188,7 +186,7 @@ function collect(): Entry[] {
       run: () => go('/', item.id),
     });
   }
-  for (const c of s.chat.list()) {
+  for (const c of s.messaging.list()) {
     out.push({
       icon: 'person',
       label: c.displayName,
@@ -315,8 +313,8 @@ function noteActivity(): void {
 }
 
 function checkIdle(): void {
-  const minutes = session.prefs.autoLockMinutes;
-  if (!minutes || !session.unlocked) return;
+  const minutes = client.identity.prefs.autoLockMinutes;
+  if (!minutes || !client.identity.me) return;
   let shared = 0;
   try {
     shared = Number(localStorage.getItem(ACTIVITY_KEY)) || 0;
@@ -324,7 +322,7 @@ function checkIdle(): void {
     // See above.
   }
   if (Date.now() - Math.max(lastActivity, shared) > minutes * 60_000) {
-    void lock(`Locked after ${minutes} minutes without activity.`);
+    void client.identity.lock(`Locked after ${minutes} minutes without activity.`);
   }
 }
 
@@ -339,10 +337,10 @@ export function initShell(): void {
   for (const el of document.querySelectorAll('[data-mod-key]')) el.textContent = isMac ? '⌘K' : 'Ctrl K';
 
   document.getElementById('toggle-theme')?.addEventListener('click', () => setTheme(resolvedTheme() === 'light' ? 'dark' : 'light'));
-  document.getElementById('lock-now')?.addEventListener('click', () => void lock());
+  document.getElementById('lock-now')?.addEventListener('click', () => void client.identity.lock());
   document.getElementById('open-palette')?.addEventListener('click', openPalette);
   document.getElementById('link-state')?.addEventListener('click', (e) => {
-    if ((e.currentTarget as HTMLElement).dataset.action) void services()?.chat.takeOver();
+    if ((e.currentTarget as HTMLElement).dataset.action) void client.account?.messaging.takeOver();
   });
   document.getElementById('palette')?.addEventListener('keydown', paletteKeys);
   // A click on the dimmed area around the palette closes it.

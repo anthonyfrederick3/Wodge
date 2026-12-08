@@ -13,10 +13,11 @@ use axum::{
     extract::{Path, State},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::audit;
 use crate::auth::{self, ClientIp, Session, check_challenge, make_challenge, verify_sig};
+use crate::dto::{self, DONE, Done, ServerMsg};
 use crate::error::{ApiError, ApiJson, ApiResult};
 use crate::state::{AppState, Tx};
 use crate::util::{b64, check_id, hmac_sha256, now_ms, random_id, unb64, unb64_n};
@@ -72,13 +73,13 @@ pub struct Device {
     pub last_seen: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct OneTimeKey {
     pub id: u32,
     pub key: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct DeviceReq {
     pub id: String,
     pub label: String,
@@ -161,13 +162,13 @@ fn check_wrapped(value: &str) -> ApiResult<()> {
     }
 }
 
-fn public_user(u: &User) -> Value {
-    json!({
-        "id": u.id,
-        "username": u.username,
-        "display_name": u.display_name,
-        "account_pub": u.account_pub,
-    })
+fn public_user(u: &User) -> dto::PublicUser {
+    dto::PublicUser {
+        id: u.id.clone(),
+        username: u.username.clone(),
+        display_name: u.display_name.clone(),
+        account_pub: u.account_pub.clone(),
+    }
 }
 
 fn clean_label(raw: &str) -> String {
@@ -251,7 +252,7 @@ fn store_prekeys(tx: &Tx<'_>, did: &str, keys: &[OneTimeKey]) -> ApiResult<u64> 
 
 // ---------------------------------------------------------------- handlers
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct RegisterReq {
     username: String,
     display_name: String,
@@ -268,7 +269,7 @@ pub async fn register(
     State(st): State<AppState>,
     ip: ClientIp,
     ApiJson(req): ApiJson<RegisterReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::Registered>> {
     if !st.limiter.hit(&format!("register:{}", ip.key()), 20, 3_600_000) {
         return Err(ApiError::RateLimited);
     }
@@ -328,15 +329,15 @@ pub async fn register(
     })?;
 
     st.sessions.insert(session.hash.clone(), session.clone());
-    Ok(Json(json!({
-        "token": token,
-        "expires": session.expires,
-        "user": public_user(&user),
-        "device_id": session.did,
-    })))
+    Ok(Json(dto::Registered {
+        token,
+        expires: session.expires,
+        user: public_user(&user),
+        device_id: session.did,
+    }))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct StartReq {
     username: String,
     #[serde(default)]
@@ -358,7 +359,7 @@ pub async fn auth_start(
     State(st): State<AppState>,
     ip: ClientIp,
     ApiJson(req): ApiJson<StartReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::AuthStarted>> {
     if !st.limiter.hit(&format!("auth-ip:{}", ip.key()), 60, 60_000) {
         return Err(ApiError::RateLimited);
     }
@@ -376,13 +377,13 @@ pub async fn auth_start(
             salt: b64(&hmac_sha256(&hk, &[b"decoy-salt", username.as_bytes()])[..16]),
         },
     };
-    Ok(Json(json!({
-        "kdf": kdf,
-        "challenge": make_challenge(&hk, &username, method),
-    })))
+    Ok(Json(dto::AuthStarted {
+        kdf,
+        challenge: make_challenge(&hk, &username, method),
+    }))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct FinishReq {
     username: String,
     #[serde(default)]
@@ -398,7 +399,7 @@ pub async fn auth_finish(
     State(st): State<AppState>,
     ip: ClientIp,
     ApiJson(req): ApiJson<FinishReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::AuthFinished>> {
     let username = normalize_username(&req.username)?;
     let method = method_of(req.method.as_deref())?;
     // Ten wrong guesses per account per minute, wherever they come from.
@@ -472,22 +473,22 @@ pub async fn auth_finish(
     } else {
         &user.wrapped_ak
     };
-    Ok(Json(json!({
-        "token": token,
-        "expires": session.expires,
-        "user": public_user(&user),
-        "wrapped_ak": wrapped,
-        "device_id": session.did,
-    })))
+    Ok(Json(dto::AuthFinished {
+        token,
+        expires: session.expires,
+        user: public_user(&user),
+        wrapped_ak: wrapped.clone(),
+        device_id: session.did,
+    }))
 }
 
-pub async fn logout(State(st): State<AppState>, session: Session) -> ApiResult<Json<Value>> {
+pub async fn logout(State(st): State<AppState>, session: Session) -> ApiResult<Json<Done>> {
     st.tx(|tx| auth::revoke(tx, &session))?;
     st.sessions.remove(&session.hash);
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(DONE))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct PassphraseReq {
     kdf: Kdf,
     auth_pub: String,
@@ -501,7 +502,7 @@ pub async fn change_passphrase(
     ip: ClientIp,
     session: Session,
     ApiJson(req): ApiJson<PassphraseReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::PassphraseChanged>> {
     session.require_fresh()?;
     check_kdf(&req.kdf)?;
     unb64_n::<32>(&req.auth_pub)?;
@@ -525,10 +526,13 @@ pub async fn change_passphrase(
         auth::revoke_matching(tx, &user.id, None, Some(&session.hash))
     })?;
     st.forget_sessions(&gone);
-    Ok(Json(json!({ "ok": true, "signed_out": gone.len() })))
+    Ok(Json(dto::PassphraseChanged {
+        ok: true,
+        signed_out: gone.len(),
+    }))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct RecoveryReq {
     recovery_auth_pub: String,
     recovery_wrapped_ak: String,
@@ -540,7 +544,7 @@ pub async fn change_recovery(
     ip: ClientIp,
     session: Session,
     ApiJson(req): ApiJson<RecoveryReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<Done>> {
     session.require_fresh()?;
     unb64_n::<32>(&req.recovery_auth_pub)?;
     check_wrapped(&req.recovery_wrapped_ak)?;
@@ -560,47 +564,45 @@ pub async fn change_recovery(
             json!({}),
         )
     })?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(DONE))
 }
 
-pub async fn me(State(st): State<AppState>, session: Session) -> ApiResult<Json<Value>> {
+pub async fn me(State(st): State<AppState>, session: Session) -> ApiResult<Json<dto::Me>> {
     st.tx(|tx| {
         let user = load_user(tx, &session.uid)?.ok_or(ApiError::Unauthorized)?;
-        let devices: Vec<Value> = devices(tx, &user.id)?
+        let devices = devices(tx, &user.id)?
             .into_iter()
-            .map(|d| {
-                json!({
-                    "id": d.id,
-                    "label": d.label,
-                    "created": d.created,
-                    "last_seen": d.last_seen,
-                    "ik_sign": d.ik_sign,
-                    "current": Some(&d.id) == session.did.as_ref(),
-                })
+            .map(|d| dto::OwnDevice {
+                current: Some(&d.id) == session.did.as_ref(),
+                id: d.id,
+                label: d.label,
+                created: d.created,
+                last_seen: d.last_seen,
+                ik_sign: d.ik_sign,
             })
             .collect();
         let prekeys = match &session.did {
             Some(d) => tx.count(&format!("id/opk/{d}/"))?,
             None => 0,
         };
-        Ok(Json(json!({
-            "user": {
-                "id": user.id,
-                "username": user.username,
-                "display_name": user.display_name,
-                "account_pub": user.account_pub,
-                "kdf": user.kdf,
-                "created": user.created,
+        Ok(Json(dto::Me {
+            user: dto::OwnUser {
+                id: user.id,
+                username: user.username,
+                display_name: user.display_name,
+                account_pub: user.account_pub,
+                kdf: user.kdf,
+                created: user.created,
             },
-            "device_id": session.did,
-            "devices": devices,
-            "prekeys": prekeys,
-            "expires": session.expires,
-        })))
+            device_id: session.did.clone(),
+            devices,
+            prekeys,
+            expires: session.expires,
+        }))
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct AddDeviceReq {
     device: DeviceReq,
 }
@@ -612,7 +614,7 @@ pub async fn add_device(
     ip: ClientIp,
     session: Session,
     ApiJson(req): ApiJson<AddDeviceReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::DeviceAdded>> {
     let hk = st.hmac_key()?;
     let ttl = st.cfg.token_ttl_ms;
     let (token, new_session) = st.tx(|tx| {
@@ -637,13 +639,13 @@ pub async fn add_device(
     st.push_user(
         &session.uid,
         new_session.did.as_deref(),
-        &json!({ "t": "devices" }),
+        &ServerMsg::Devices,
     );
-    Ok(Json(json!({
-        "token": token,
-        "expires": new_session.expires,
-        "device_id": new_session.did,
-    })))
+    Ok(Json(dto::DeviceAdded {
+        token,
+        expires: new_session.expires,
+        device_id: new_session.did,
+    }))
 }
 
 pub async fn revoke_device(
@@ -651,7 +653,7 @@ pub async fn revoke_device(
     ip: ClientIp,
     session: Session,
     Path(did): Path<String>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<Done>> {
     check_id(&did)?;
     let hk = st.hmac_key()?;
     let gone = st.tx(|tx| {
@@ -673,11 +675,11 @@ pub async fn revoke_device(
     })?;
     st.forget_sessions(&gone);
     st.kick(&did);
-    st.push_user(&session.uid, None, &json!({ "t": "devices" }));
-    Ok(Json(json!({ "ok": true })))
+    st.push_user(&session.uid, None, &ServerMsg::Devices);
+    Ok(Json(DONE))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct PrekeyReq {
     #[serde(default)]
     spk: Option<SignedPrekey>,
@@ -689,7 +691,7 @@ pub async fn upload_prekeys(
     State(st): State<AppState>,
     session: Session,
     ApiJson(req): ApiJson<PrekeyReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::PrekeyCount>> {
     let did = session.device()?.to_string();
     let count = st.tx(|tx| {
         let path = format!("id/device/{}/{did}", session.uid);
@@ -701,10 +703,10 @@ pub async fn upload_prekeys(
         }
         store_prekeys(tx, &did, &req.opks)
     })?;
-    Ok(Json(json!({ "prekeys": count })))
+    Ok(Json(dto::PrekeyCount { prekeys: count }))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct LookupReq {
     username: String,
 }
@@ -714,7 +716,7 @@ pub async fn lookup(
     State(st): State<AppState>,
     session: Session,
     ApiJson(req): ApiJson<LookupReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::PublicUser>> {
     if !st.limiter.hit(&format!("lookup:{}", session.uid), 60, 60_000) {
         return Err(ApiError::RateLimited);
     }
@@ -730,17 +732,18 @@ pub async fn get_user(
     State(st): State<AppState>,
     _session: Session,
     Path(uid): Path<String>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::UserWithDevices>> {
     check_id(&uid)?;
     st.tx(|tx| {
         let user = load_user(tx, &uid)?.ok_or(ApiError::NotFound)?;
-        let mut out = public_user(&user);
-        out["devices"] = json!(device_ids(tx, &uid)?);
-        Ok(Json(out))
+        Ok(Json(dto::UserWithDevices {
+            user: public_user(&user),
+            devices: device_ids(tx, &uid)?,
+        }))
     })
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default)]
 pub struct BundleReq {
     #[serde(default)]
     devices: Option<Vec<String>>,
@@ -753,7 +756,7 @@ pub async fn bundles(
     session: Session,
     Path(uid): Path<String>,
     ApiJson(req): ApiJson<BundleReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::Bundles>> {
     check_id(&uid)?;
     if !st.limiter.hit(&format!("bundles:{}", session.uid), 120, 60_000) {
         return Err(ApiError::RateLimited);
@@ -782,19 +785,25 @@ pub async fn bundles(
                         .next()
                         .and_then(|s| s.parse().ok())
                         .unwrap_or(0);
-                    Some(json!({ "id": id, "key": String::from_utf8_lossy(&key) }))
+                    Some(OneTimeKey {
+                        id,
+                        key: String::from_utf8_lossy(&key).into_owned(),
+                    })
                 }
                 None => None,
             };
-            out.push(json!({
-                "device_id": d.id,
-                "ik_sign": d.ik_sign,
-                "ik_dh": d.ik_dh,
-                "cert": d.cert,
-                "spk": d.spk,
-                "opk": opk,
-            }));
+            out.push(dto::Bundle {
+                device_id: d.id,
+                ik_sign: d.ik_sign,
+                ik_dh: d.ik_dh,
+                cert: d.cert,
+                spk: d.spk,
+                opk,
+            });
         }
-        Ok(Json(json!({ "user": public_user(&user), "bundles": out })))
+        Ok(Json(dto::Bundles {
+            user: public_user(&user),
+            bundles: out,
+        }))
     })
 }

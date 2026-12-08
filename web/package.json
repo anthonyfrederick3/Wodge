@@ -8,7 +8,8 @@
     "build": "astro build && node scripts/precompress.mjs",
     "preview": "astro preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "wire": "WRITE_WIRE=1 vitest run tests/wire.test.ts"
   },
   "dependencies": {
     "@astrouxds/astro-web-components": "^8.0.1",

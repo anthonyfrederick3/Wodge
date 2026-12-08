@@ -12,7 +12,10 @@
 // each contact is pinned when the contact is added and can be compared in
 // person as a safety number.
 
-import { ApiError, api, explain, getBase, getToken } from './api';
+import type { ChatFile, ChatMessage, Contact, LinkState, MessagingClient } from '../client/contract';
+import { explain } from '../client/errors';
+import type { ClientMsg, ServerMsg, Wire } from '../client/wire';
+import { ApiError, api, getBase, getToken } from './api';
 import { type Bytes, b64, fromUtf8, randomId, unb64, utf8 } from './bytes';
 import { type DeviceKeys, newOneTimeKeys, safetyNumber, verifyDevice, verifySignedPrekey } from './crypto/keys';
 import {
@@ -29,52 +32,14 @@ import {
 import { PREKEY_BATCH, type Unlocked, opkRecords } from './session';
 import type { Change } from './store/sealed';
 
-export interface Contact {
-  uid: string;
-  username: string;
-  displayName: string;
-  /** The account key seen when this contact was added. It never changes. */
-  accountPub: string;
-  /** The safety number was compared with this person. */
-  verified: boolean;
-  added: number;
-  /** Device ids the last successful send covered. */
-  devices: string[];
-  unread: number;
-  last: { ts: number; text: string; out: boolean } | null;
-}
-
-export interface ChatFile {
-  id: string;
-  key: string;
-  name: string;
-  size: number;
-  type: string;
-}
-
-export interface ChatMessage {
-  id: string;
-  ts: number;
-  out: boolean;
-  kind: 'text' | 'file' | 'notice';
-  body: string;
-  file?: ChatFile;
-  state?: 'sending' | 'sent' | 'delivered' | 'failed';
-  error?: string;
-}
+export type { ChatFile, ChatMessage, Contact, LinkState };
 
 type Payload =
   | { t: 'text'; id: string; ts: number; peer: string; body: string }
   | { t: 'file'; id: string; ts: number; peer: string; body: string; file: ChatFile }
   | { t: 'receipt'; peer: string; items: [id: string, ts: number][] };
 
-interface Envelope {
-  id: string;
-  from_user: string;
-  from_device: string;
-  ct: string;
-  ts: number;
-}
+type Envelope = Wire<'Envelope'>;
 
 interface DeviceSessions {
   ikDh: string;
@@ -82,16 +47,9 @@ interface DeviceSessions {
   sessions: SessionState[];
 }
 
-type Recipients = Record<string, Record<string, string>>;
+type Recipients = Wire<'SendReq'>['recipients'];
 type Targets = Map<string, Set<string>>;
 
-/**
- * offline     no connection; sends fall back to plain requests
- * connecting  opening the socket
- * online      live
- * passive     another tab of this browser holds the connection
- */
-export type LinkState = 'offline' | 'connecting' | 'online' | 'passive';
 export type MessagingEvent = 'contacts' | 'thread' | 'link';
 export type PushKind = 'vault' | 'files' | 'devices';
 
@@ -116,7 +74,7 @@ function preview(m: ChatMessage): string {
   return m.body.length > 80 ? `${m.body.slice(0, 80)}…` : m.body;
 }
 
-export class Messenger {
+export class Messenger implements MessagingClient {
   contacts = new Map<string, Contact>();
   link: LinkState = 'offline';
   /** The queue of messages that arrived while away has been drained. */
@@ -131,7 +89,7 @@ export class Messenger {
   private ws: WebSocket | null = null;
   private stopped = false;
   private work: Promise<unknown> = Promise.resolve();
-  private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  private pending = new Map<number, { resolve: (v: Wire<'Sent'>) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   private rid = 0;
   private clockOffset = 0;
   private lastStamp = 0;
@@ -326,7 +284,7 @@ export class Messenger {
       return this.retryLater();
     }
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token } satisfies ClientMsg));
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
       try {
@@ -379,13 +337,13 @@ export class Messenger {
     }, wait);
   }
 
-  private wsSend(frame: unknown): boolean {
+  private wsSend(frame: ClientMsg): boolean {
     if (this.ws?.readyState !== 1) return false;
     this.ws.send(JSON.stringify(frame));
     return true;
   }
 
-  private onFrame(f: any): void {
+  private onFrame(f: ServerMsg): void {
     switch (f.t) {
       case 'ready':
         this.clockOffset = f.time - Date.now();
@@ -449,7 +407,7 @@ export class Messenger {
 
   private async refreshOwnDevices(): Promise<void> {
     try {
-      const me = await api<{ devices: { id: string; current: boolean }[] }>('GET', '/me');
+      const me = await api<Wire<'Me'>>('GET', '/me');
       this.ownDevices = new Set(me.devices.filter((d) => !d.current).map((d) => d.id));
       await this.store.put('own-devices', [...this.ownDevices]);
     } catch {
@@ -463,7 +421,7 @@ export class Messenger {
     const fresh = newOneTimeKeys(this.device, PREKEY_BATCH);
     // Store the private halves first: a published key without its private half would break a session.
     await this.store.write([['device', this.device], ...opkRecords(fresh.privateKeys)]);
-    await api('POST', '/prekeys', { opks: fresh.publicKeys }).catch(() => {});
+    await api('POST', '/prekeys', { opks: fresh.publicKeys } satisfies Wire<'PrekeyReq'>).catch(() => {});
   }
 
   // -------------------------------------------------------------- contacts
@@ -478,7 +436,7 @@ export class Messenger {
     return n;
   }
 
-  private async adopt(user: { id: string; username: string; display_name: string; account_pub: string; devices?: string[] }): Promise<Contact> {
+  private async adopt(user: Wire<'PublicUser'> & { devices?: string[] }): Promise<Contact> {
     const existing = this.contacts.get(user.id);
     if (existing) return existing;
     const contact: Contact = {
@@ -503,9 +461,9 @@ export class Messenger {
     if (name === this.me.username) throw new Error('That is your own username.');
     const found = [...this.contacts.values()].find((c) => c.username === name);
     if (found) return found;
-    let user;
+    let user: Wire<'PublicUser'>;
     try {
-      user = await api('POST', '/users/lookup', { username: name });
+      user = await api('POST', '/users/lookup', { username: name } satisfies Wire<'LookupReq'>);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) throw new Error(`Nobody here is called “${name}”. Usernames must match exactly.`);
       throw e;
@@ -516,7 +474,7 @@ export class Messenger {
   }
 
   private async contactFor(uid: string): Promise<Contact> {
-    return this.contacts.get(uid) ?? this.adopt(await api('GET', `/users/${uid}`));
+    return this.contacts.get(uid) ?? this.adopt(await api<Wire<'UserWithDevices'>>('GET', `/users/${uid}`));
   }
 
   async setVerified(uid: string, verified: boolean): Promise<void> {
@@ -764,7 +722,7 @@ export class Messenger {
 
   // ------------------------------------------------------------------ send
 
-  private transport(body: { peer: string; recipients: Recipients }): Promise<{ id: string; ts: number }> {
+  private transport(body: Wire<'SendReq'>): Promise<Wire<'Sent'>> {
     if (this.link === 'online' && this.ws?.readyState === 1) {
       const rid = ++this.rid;
       return new Promise((resolve, reject) => {
@@ -794,7 +752,7 @@ export class Messenger {
       const all = discover && uid === peer && dids.size === 0;
       if (need.length || all) {
         const pinned = uid === this.me.uid ? this.me.accountPub : this.contacts.get(uid)!.accountPub;
-        const res = await api('POST', `/users/${uid}/bundles`, all ? {} : { devices: need });
+        const res = await api<Wire<'Bundles'>>('POST', `/users/${uid}/bundles`, (all ? {} : { devices: need }) satisfies Wire<'BundleReq'>);
         if (res.user.account_pub !== pinned) throw new IdentityChanged(res.user.username);
         const accountPub = unb64(pinned);
         for (const b of res.bundles) {
@@ -832,14 +790,14 @@ export class Messenger {
     await this.store.write(changes);
   }
 
-  private async reconcile(detail: any, targets: Targets, cts: Recipients): Promise<void> {
+  private async reconcile(detail: Partial<Wire<'DeviceMismatch'>> | undefined, targets: Targets, cts: Recipients): Promise<void> {
     const changes: Change[] = [];
-    for (const [uid, dids] of Object.entries<string[]>(detail?.missing ?? {})) {
+    for (const [uid, dids] of Object.entries(detail?.missing ?? {})) {
       const set = targets.get(uid) ?? new Set<string>();
       for (const d of dids) set.add(d);
       targets.set(uid, set);
     }
-    for (const [uid, dids] of Object.entries<string[]>(detail?.deleted ?? {})) {
+    for (const [uid, dids] of Object.entries(detail?.deleted ?? {})) {
       for (const d of dids) {
         targets.get(uid)?.delete(d);
         if (cts[uid]) delete cts[uid][d];
@@ -849,7 +807,7 @@ export class Messenger {
     await this.store.write(changes);
   }
 
-  private async deliver(peer: string, payload: Payload): Promise<{ id: string; ts: number }> {
+  private async deliver(peer: string, payload: Payload): Promise<Wire<'Sent'>> {
     const contact = this.contacts.get(peer);
     if (!contact) throw new Error('Add this person as a contact first.');
     const plaintext = pad(utf8(JSON.stringify(payload)));
@@ -866,7 +824,7 @@ export class Messenger {
         return sent;
       } catch (e) {
         if (!(e instanceof ApiError) || e.code !== 'device_mismatch') throw e;
-        await this.enqueue(() => this.reconcile(e.detail, targets, cts));
+        await this.enqueue(() => this.reconcile(e.detail as Wire<'DeviceMismatch'> | undefined, targets, cts));
       }
     }
     throw new Error(`A device on ${contact.displayName}’s account could not be verified, so nothing was sent.`);

@@ -4,6 +4,9 @@
 // to the server. Sign-in proves knowledge of the passphrase by signing a
 // challenge with a key derived from it.
 
+import type { DeviceInfo, Health, Me, Phase, Prefs, SignUpInput } from '../client/contract';
+import { TooManyDevices } from '../client/errors';
+import type { Wire } from '../client/wire';
 import { ApiError, api, getToken, setToken, whenSealed, whenUnauthorized } from './api';
 import { type Bytes, b64, random } from './bytes';
 import {
@@ -26,26 +29,9 @@ import {
   wrapAccountKey,
 } from './crypto/keys';
 import { CryptoError, sign } from './crypto/primitives';
+import { normalizeUsername } from './rules';
 import { type Storage, openStorage } from './store/kv';
 import { type Change, SealedStore } from './store/sealed';
-
-export interface Health {
-  initialized: boolean;
-  sealed: boolean;
-  version: string;
-  dev: boolean;
-  time: number;
-  term: number;
-  seal: { type: string; shares: number; threshold: number; progress: number } | null;
-}
-
-export interface Me {
-  uid: string;
-  username: string;
-  displayName: string;
-  accountPub: string;
-  deviceId: string;
-}
 
 export interface Unlocked {
   me: Me;
@@ -53,23 +39,6 @@ export interface Unlocked {
   device: DeviceKeys;
   store: SealedStore;
   expires: number;
-}
-
-/**
- * starting    nothing known yet
- * offline     the server cannot be reached and nothing is unlocked
- * setup       the server has never been initialised
- * sealed      the server holds no keys until an operator unseals it
- * signed-out  ready for sign-in
- * ready       unlocked
- */
-export type Phase = 'starting' | 'offline' | 'setup' | 'sealed' | 'signed-out' | 'ready';
-
-export interface Prefs {
-  /** Keep this browser unlocked across reloads. */
-  stayUnlocked: boolean;
-  /** Lock after this many idle minutes; 0 never locks. */
-  autoLockMinutes: number;
 }
 
 const DEFAULT_PREFS: Prefs = { stayUnlocked: true, autoLockMinutes: 30 };
@@ -272,36 +241,8 @@ function deviceLabel(): string {
   return os ? `${browser} on ${os}` : browser;
 }
 
-export const normalizeUsername = (raw: string): string => raw.trim().toLowerCase();
-
-/** Problems with a username, or null if it is fine. Mirrors the server's rule. */
-export function usernameProblem(raw: string): string | null {
-  const name = normalizeUsername(raw);
-  if (name.length < 3) return 'Use at least 3 characters.';
-  if (name.length > 32) return 'Use at most 32 characters.';
-  if (!/^[a-z0-9._-]+$/.test(name)) return 'Use letters, digits, dots, dashes or underscores.';
-  return null;
-}
-
-/** A rough strength estimate: bits of entropy if the characters were random. */
-export function passphraseStrength(p: string): { score: 0 | 1 | 2 | 3 | 4; hint: string } {
-  if (!p) return { score: 0, hint: '' };
-  let pool = 0;
-  if (/[a-z]/.test(p)) pool += 26;
-  if (/[A-Z]/.test(p)) pool += 26;
-  if (/[0-9]/.test(p)) pool += 10;
-  if (/[^a-zA-Z0-9]/.test(p)) pool += 32;
-  const unique = new Set(p).size;
-  const bits = Math.log2(Math.max(pool, 2)) * Math.min(p.length, unique * 2.5);
-  const words = p.trim().split(/\s+/).length;
-  if (p.length < 10) return { score: 1, hint: 'Too short. Use at least 10 characters.' };
-  if (bits < 50) return { score: 2, hint: 'Weak. Add a few more words.' };
-  if (bits < 70) return { score: 3, hint: words >= 3 ? 'Good.' : 'Good. A sentence you can remember is even better.' };
-  return { score: 4, hint: 'Strong.' };
-}
-
 async function enter(
-  res: { token: string; expires: number; user: { id: string; username: string; display_name: string; account_pub: string } },
+  res: Pick<Wire<'AuthFinished'>, 'token' | 'expires' | 'user'>,
   keys: AccountKeys,
   device: DeviceKeys,
   store: SealedStore,
@@ -335,12 +276,6 @@ async function rememberDevice(username: string, deviceId: string | null): Promis
   await storage.meta.set('devices', known);
 }
 
-export interface SignUpInput {
-  username: string;
-  displayName: string;
-  passphrase: string;
-}
-
 /** Create an account. Returns the recovery key, which is shown exactly once. */
 export async function signUp(input: SignUpInput): Promise<{ recoveryKey: string }> {
   const username = normalizeUsername(input.username);
@@ -353,7 +288,7 @@ export async function signUp(input: SignUpInput): Promise<{ recoveryKey: string 
   const device = newDevice(keys, deviceLabel());
   const opks = newOneTimeKeys(device, PREKEY_BATCH);
 
-  const res = await api(
+  const res = await api<Wire<'Registered'>>(
     'POST',
     '/auth/register',
     {
@@ -366,7 +301,7 @@ export async function signUp(input: SignUpInput): Promise<{ recoveryKey: string 
       recovery_wrapped_ak: wrapAccountKey(recovery.kek, ak),
       account_pub: b64(keys.accountSign.pub),
       device: devicePublic(device, opks.publicKeys),
-    },
+    } satisfies Wire<'RegisterReq'>,
     { token: null },
   );
   const store = new SealedStore(storage.kv, keys.localKey, res.user.id);
@@ -382,15 +317,9 @@ export function opkRecords(keys: { id: number; priv: string }[]): Change[] {
   return keys.map((k) => [`opk/${k.id}`, k.priv] as Change);
 }
 
-/** Thrown when the account already has as many browsers as the server allows. */
-export class TooManyDevices extends Error {
-  constructor(
-    readonly devices: { id: string; label: string; last_seen: number }[],
-    readonly retry: (removeId: string) => Promise<void>,
-  ) {
-    super('This account is already open in the maximum number of browsers.');
-    this.name = 'TooManyDevices';
-  }
+export async function listDevices(token = getToken()): Promise<DeviceInfo[]> {
+  const me = await api<Wire<'Me'>>('GET', '/me', undefined, { token });
+  return me.devices.map((d) => ({ id: d.id, label: d.label, created: d.created, lastSeen: d.last_seen, current: d.current }));
 }
 
 async function authenticate(
@@ -398,10 +327,10 @@ async function authenticate(
   method: 'passphrase' | 'recovery',
   unlockFor: (kdf: KdfParams) => Promise<UnlockKeys>,
 ) {
-  const start = await api('POST', '/auth/start', { username, method }, { token: null });
+  const start = await api<Wire<'AuthStarted'>>('POST', '/auth/start', { username, method } satisfies Wire<'StartReq'>, { token: null });
   const unlock = await unlockFor(start.kdf);
   const known = (await storage.meta.get<Record<string, string>>('devices')) ?? {};
-  const res = await api(
+  const res = await api<Wire<'AuthFinished'>>(
     'POST',
     '/auth/finish',
     {
@@ -410,7 +339,7 @@ async function authenticate(
       challenge: start.challenge,
       signature: b64(sign(unlock.auth.priv, authMessage(method, username, start.challenge))),
       device_id: known[username],
-    },
+    } satisfies Wire<'FinishReq'>,
     { token: null },
   );
   let ak: Bytes;
@@ -427,7 +356,7 @@ async function authenticate(
 }
 
 /** Finish a sign-in: reuse this browser's device, or register it as a new one. */
-async function attach(res: any, keys: AccountKeys): Promise<void> {
+async function attach(res: Wire<'AuthFinished'>, keys: AccountKeys): Promise<void> {
   const store = new SealedStore(storage.kv, keys.localKey, res.user.id);
   let device = await store.get<DeviceKeys>('device');
   if (device && res.device_id === device.id) {
@@ -441,15 +370,14 @@ async function attach(res: any, keys: AccountKeys): Promise<void> {
   const opks = newOneTimeKeys(device, PREKEY_BATCH);
   await store.write([['device', device], ...opkRecords(opks.privateKeys)]);
   const register = async () => {
-    const added = await api('POST', '/devices', { device: devicePublic(device!, opks.publicKeys) }, { token: res.token });
+    const added = await api<Wire<'DeviceAdded'>>('POST', '/devices', { device: devicePublic(device!, opks.publicKeys) } satisfies Wire<'AddDeviceReq'>, { token: res.token });
     await enter({ ...res, token: added.token, expires: added.expires }, keys, device!, store);
   };
   try {
     await register();
   } catch (e) {
     if (e instanceof ApiError && e.code === 'too_many_devices') {
-      const me = await api('GET', '/me', undefined, { token: res.token });
-      throw new TooManyDevices(me.devices, async (removeId) => {
+      throw new TooManyDevices(await listDevices(res.token), async (removeId) => {
         await api('DELETE', `/devices/${removeId}`, undefined, { token: res.token });
         await register();
       });
@@ -477,7 +405,7 @@ export async function recover(usernameRaw: string, recoveryKey: string, newPassp
   await api(
     'POST',
     '/auth/passphrase',
-    { kdf, auth_pub: b64(unlock.auth.pub), wrapped_ak: wrapAccountKey(unlock.kek, keys.ak) },
+    { kdf, auth_pub: b64(unlock.auth.pub), wrapped_ak: wrapAccountKey(unlock.kek, keys.ak) } satisfies Wire<'PassphraseReq'>,
     { token: res.token },
   );
   await attach(res, keys);
@@ -504,7 +432,7 @@ export async function changePassphrase(current: string, next: string): Promise<v
     kdf,
     auth_pub: b64(unlock.auth.pub),
     wrapped_ak: wrapAccountKey(unlock.kek, u.keys.ak),
-  });
+  } satisfies Wire<'PassphraseReq'>);
 }
 
 /** Replace the recovery key. Returns the new one; the old one stops working. */
@@ -515,7 +443,7 @@ export async function replaceRecoveryKey(passphrase: string): Promise<string> {
   await api('POST', '/auth/recovery', {
     recovery_auth_pub: b64(recovery.auth.pub),
     recovery_wrapped_ak: wrapAccountKey(recovery.kek, u.keys.ak),
-  });
+  } satisfies Wire<'RecoveryReq'>);
   return recoveryKey;
 }
 

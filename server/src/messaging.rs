@@ -18,12 +18,12 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::auth::Session;
+use crate::dto::{DeviceMismatch, Sent, ServerMsg};
 use crate::error::{ApiError, ApiJson, ApiResult};
 use crate::identity::{device_ids, load_user};
 use crate::state::{AppState, Conn};
@@ -44,7 +44,7 @@ pub struct Envelope {
     pub ts: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct SendReq {
     /// The other user in the conversation.
     pub peer: String,
@@ -52,7 +52,7 @@ pub struct SendReq {
     pub recipients: HashMap<String, HashMap<String, String>>,
 }
 
-pub fn send(st: &AppState, session: &Session, req: SendReq) -> ApiResult<Value> {
+pub fn send(st: &AppState, session: &Session, req: SendReq) -> ApiResult<Sent> {
     let did = session.device()?;
     check_id(&req.peer)?;
     let mut total = 0usize;
@@ -90,32 +90,31 @@ pub fn send(st: &AppState, session: &Session, req: SendReq) -> ApiResult<Value> 
             own.remove(did);
         }
 
-        let mut missing = serde_json::Map::new();
+        let mut diff = DeviceMismatch::default();
         for (uid, devices) in &expected {
             let given = req.recipients.get(*uid);
-            let absent: Vec<&String> = devices
+            let absent: Vec<String> = devices
                 .iter()
                 .filter(|d| !given.is_some_and(|g| g.contains_key(*d)))
+                .cloned()
                 .collect();
             if !absent.is_empty() {
-                missing.insert((*uid).to_string(), json!(absent));
+                diff.missing.insert((*uid).to_string(), absent);
             }
         }
-        let mut deleted = serde_json::Map::new();
         for (uid, devices) in &req.recipients {
             let known = expected.get(uid.as_str());
-            let gone: Vec<&String> = devices
+            let gone: Vec<String> = devices
                 .keys()
                 .filter(|d| !known.is_some_and(|k| k.contains(*d)))
+                .cloned()
                 .collect();
             if !gone.is_empty() {
-                deleted.insert(uid.clone(), json!(gone));
+                diff.deleted.insert(uid.clone(), gone);
             }
         }
-        if !missing.is_empty() || !deleted.is_empty() {
-            return Err(ApiError::Mismatch(
-                json!({ "missing": missing, "deleted": deleted }),
-            ));
+        if !diff.missing.is_empty() || !diff.deleted.is_empty() {
+            return Err(ApiError::Mismatch(serde_json::to_value(diff)?));
         }
 
         let mut out = Vec::with_capacity(total);
@@ -138,24 +137,24 @@ pub fn send(st: &AppState, session: &Session, req: SendReq) -> ApiResult<Value> 
     // Stored first, pushed second: a device that is offline, or whose socket
     // drops right now, finds the message in its queue when it reconnects.
     for (device, envelope) in deliveries {
-        st.push(&device, &json!({ "t": "msg", "env": envelope }));
+        st.push(&device, &ServerMsg::Msg { env: envelope });
     }
-    Ok(json!({ "id": id, "ts": ts }))
+    Ok(Sent { id, ts })
 }
 
 pub async fn send_http(
     State(st): State<AppState>,
     session: Session,
     ApiJson(req): ApiJson<SendReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<Sent>> {
     send(&st, &session, req).map(Json)
 }
 
 // ------------------------------------------------------------- WebSocket
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
-enum ClientMsg {
+pub enum ClientMsg {
     /// First frame on every connection. The token is not put in the URL,
     /// where it would end up in logs.
     Auth { token: String },
@@ -172,8 +171,8 @@ enum ClientMsg {
     },
 }
 
-fn text(value: Value) -> Message {
-    Message::Text(value.to_string().into())
+fn text(msg: ServerMsg) -> Message {
+    Message::Text(msg.text().into())
 }
 
 pub async fn ws_handler(ws: WebSocketUpgrade, State(st): State<AppState>) -> Response {
@@ -199,9 +198,7 @@ async fn run(socket: WebSocket, st: AppState) {
         }
         other => {
             let err = other.err().unwrap_or(ApiError::Unauthorized);
-            let mut reply = err.to_json();
-            reply["t"] = json!("error");
-            let _ = sink.send(text(reply)).await;
+            let _ = sink.send(text(ServerMsg::Error { error: err.body() })).await;
             let _ = sink.close().await;
             return;
         }
@@ -219,7 +216,7 @@ async fn run(socket: WebSocket, st: AppState) {
             tx: out.clone(),
         },
     ) {
-        let _ = previous.tx.send(text(json!({ "t": "replaced" })));
+        let _ = previous.tx.send(text(ServerMsg::Replaced));
         let _ = previous.tx.send(Message::Close(None));
     }
     let writer = tokio::spawn(async move {
@@ -235,13 +232,13 @@ async fn run(socket: WebSocket, st: AppState) {
     let prekeys = st
         .tx(|tx| tx.count(&format!("id/opk/{did}/")))
         .unwrap_or(0);
-    let _ = out.send(text(
-        json!({ "t": "ready", "device": did, "time": now_ms(), "prekeys": prekeys }),
-    ));
+    let _ = out.send(text(ServerMsg::Ready {
+        device: did.clone(),
+        time: now_ms(),
+        prekeys,
+    }));
     if let Err(e) = drain(&st, &did, &out) {
-        let mut reply = e.to_json();
-        reply["t"] = json!("error");
-        let _ = out.send(text(reply));
+        let _ = out.send(text(ServerMsg::Error { error: e.body() }));
     }
 
     while let Some(Ok(frame)) = stream.next().await {
@@ -270,29 +267,21 @@ async fn run(socket: WebSocket, st: AppState) {
                 peer,
                 recipients,
             }) => {
-                let mut reply = match send(&st, &session, SendReq { peer, recipients }) {
-                    Ok(mut ok) => {
-                        ok["t"] = json!("sent");
-                        ok
-                    }
-                    Err(e) => {
-                        let mut err = e.to_json();
-                        err["t"] = json!("failed");
-                        err
-                    }
+                let reply = match send(&st, &session, SendReq { peer, recipients }) {
+                    Ok(sent) => ServerMsg::Sent { rid, sent },
+                    Err(e) => ServerMsg::Failed { rid, error: e.body() },
                 };
-                reply["rid"] = json!(rid);
                 let _ = out.send(text(reply));
             }
             Ok(ClientMsg::Ping { n }) => {
-                let _ = out.send(text(json!({ "t": "pong", "n": n, "time": now_ms() })));
+                let _ = out.send(text(ServerMsg::Pong { n, time: now_ms() }));
             }
             Ok(ClientMsg::Auth { .. }) => {}
             Err(e) => {
                 // Say so, rather than leaving the client waiting for an answer.
-                let _ = out.send(text(
-                    json!({ "t": "invalid", "message": format!("unreadable frame: {e}") }),
-                ));
+                let _ = out.send(text(ServerMsg::Invalid {
+                    message: format!("unreadable frame: {e}"),
+                }));
             }
         }
     }
@@ -318,13 +307,13 @@ fn drain(st: &AppState, did: &str, out: &UnboundedSender<Message>) -> ApiResult<
             .filter(|e| e.ts >= cutoff)
             .collect();
         if !items.is_empty() {
-            let _ = out.send(text(json!({ "t": "batch", "items": items })));
+            let _ = out.send(text(ServerMsg::Batch { items }));
         }
         if fetched < PAGE {
             break;
         }
     }
-    let _ = out.send(text(json!({ "t": "synced" })));
+    let _ = out.send(text(ServerMsg::Synced));
     Ok(())
 }
 

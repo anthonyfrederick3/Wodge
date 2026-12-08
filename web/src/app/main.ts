@@ -1,14 +1,15 @@
 // The app's single entry point. It runs once; the router then swaps pages
 // underneath it, so keys, connection and caches survive navigation.
 
-import { boot, onLock, onUnlock, session, watchSession } from '../lib/session';
+import { client, setClient } from '../client';
+import { createWebClient } from '../client/web';
 import { gateHolds, initGate, renderGate } from './gate';
 import { defineCore } from './rux';
-import { catchUp, services, startServices, stopServices } from './services';
 import { applyRoot, go, initShell, noteTitle, resetIdle, syncShell } from './shell';
 import { toast } from './ui';
 
 defineCore();
+setClient(createWebClient());
 
 type Page = { mount: (root: HTMLElement) => () => void };
 
@@ -26,7 +27,7 @@ const OPEN = new Set(['get', 'none']);
 let mounted: { root: HTMLElement; cleanup: () => void } | null = null;
 let loading: HTMLElement | null = null;
 
-const showApp = (): boolean => session.phase === 'ready' && !gateHolds() && services() !== null;
+const showApp = (): boolean => client.identity.phase === 'ready' && !gateHolds() && client.account !== null;
 
 function unmount(): void {
   mounted?.cleanup();
@@ -52,7 +53,7 @@ async function route(): Promise<void> {
 
 function sync(): void {
   // Until the first answer, keep whichever skeleton the page was drawn with.
-  if (session.phase !== 'starting') {
+  if (client.identity.phase !== 'starting') {
     const app = showApp();
     applyRoot(app ? 'app' : 'gate');
     try {
@@ -71,35 +72,36 @@ function sync(): void {
 
 let lastUnread = 0;
 
-onUnlock((u) => {
-  const s = startServices(u);
+client.on('unlocked', () => {
   resetIdle();
   lastUnread = 0;
-  s.chat.watch((what) => {
-    if (what === 'thread') return;
-    syncShell();
-    // A message for a conversation that is not on screen.
-    const unread = s.chat.unreadTotal();
-    if (what === 'contacts' && unread > lastUnread && s.chat.synced) {
-      const from = s.chat.list().find((c) => c.unread > 0 && c.last && !c.last.out);
-      if (from && !(document.hasFocus() && s.chat.threadPeer === from.uid)) {
-        toast(`${from.displayName}: ${from.last!.text}`, { action: { label: 'Open', run: () => go('/messages/', from.uid) } });
-      }
-    }
-    lastUnread = unread;
-  });
 });
 
-onLock(() => {
-  unmount();
-  stopServices();
+client.on('link', () => {
+  syncShell();
+  lastUnread = client.account?.messaging.unreadTotal() ?? 0;
 });
+
+client.on('contacts', ({ unread }) => {
+  syncShell();
+  const chat = client.account?.messaging;
+  // A message for a conversation that is not on screen.
+  if (chat?.synced && unread > lastUnread) {
+    const from = chat.list().find((c) => c.unread > 0 && c.last && !c.last.out);
+    if (from && !(document.hasFocus() && chat.threadPeer === from.uid)) {
+      toast(`${from.displayName}: ${from.last!.text}`, { action: { label: 'Open', run: () => go('/messages/', from.uid) } });
+    }
+  }
+  lastUnread = unread;
+});
+
+client.on('locked', unmount);
 
 // ------------------------------------------------------------------ start
 
 initShell();
 initGate(document.getElementById('gate')!, sync);
-watchSession(sync);
+client.on('session', sync);
 
 document.addEventListener('astro:before-swap', unmount);
 document.addEventListener('astro:after-swap', () => applyRoot());
@@ -109,11 +111,11 @@ document.addEventListener('astro:page-load', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') catchUp();
+  if (document.visibilityState === 'visible') client.catchUp();
 });
-window.addEventListener('online', catchUp);
+window.addEventListener('online', () => client.catchUp());
 
-void boot().then(() => {
+void client.identity.boot().then(() => {
   sync();
   // Fetch the other sections' code while nothing else is going on, so the
   // first visit to each is as fast as the second.

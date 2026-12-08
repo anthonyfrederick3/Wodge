@@ -3,6 +3,8 @@
 // Upload and download run chunk by chunk through a small pool of workers.
 // Memory use is bounded by the pool size, not by the file size.
 
+import type { FileEntry, FileRef, FilesClient, Transfer, UploadOptions, UploadSource } from '../client/contract';
+import type { Wire } from '../client/wire';
 import { ApiError, api, getBase, getToken } from './api';
 import { type Bytes } from './bytes';
 import {
@@ -124,22 +126,6 @@ export const warmFiles = (): void => pool.warm();
 
 // ------------------------------------------------------------- transfers
 
-export interface Transfer {
-  id: number;
-  kind: 'upload' | 'download';
-  name: string;
-  size: number;
-  /** Plaintext bytes finished. */
-  done: number;
-  /** Bytes sent or received after compression and encryption. */
-  wire: number;
-  state: 'active' | 'done' | 'failed' | 'cancelled';
-  error?: string;
-  started: number;
-  finished?: number;
-  cancel(): void;
-}
-
 export const transfers: Transfer[] = [];
 const transferListeners = new Set<() => void>();
 let jobSeq = 0;
@@ -198,45 +184,7 @@ function settle(t: Transfer, error?: unknown): void {
 
 // ------------------------------------------------------------------ files
 
-export interface FileEntry {
-  id: string;
-  name: string;
-  size: number;
-  type: string;
-  modified: number;
-  created: number;
-  /** Bytes on the server. */
-  stored: number;
-  chunks: number;
-  chunkSize: number;
-  scope: 'drive' | 'transfer';
-  /** Anyone with the link can download. */
-  link: boolean;
-  /** 0, or when the server deletes it. */
-  expires: number;
-  key: Bytes;
-}
-
-/** What is needed to fetch a file: where it is and the key that opens it. */
-export interface FileRef {
-  id: string;
-  key: Bytes;
-  /** True for the owner, who is authorised by the session alone. */
-  own: boolean;
-}
-
-interface Remote {
-  id: string;
-  state: string;
-  scope: 'drive' | 'transfer';
-  chunks: number;
-  stored: number;
-  created: number;
-  expires: number;
-  link: boolean;
-  meta: string;
-  wrapped_key: string;
-}
+type Remote = Wire<'File'>;
 
 function entryFrom(r: Remote, key: Bytes): FileEntry {
   const m = openManifest(fileKeys(key).metaKey, r.meta);
@@ -394,14 +342,7 @@ export async function saveFile(ref: FileRef, manifest: Manifest, token: string |
   saveBlob(await downloadBlob(ref, manifest, token), manifest.name);
 }
 
-export interface UploadOptions {
-  /** `transfer` files expire; `drive` files stay until deleted. */
-  scope?: 'drive' | 'transfer';
-  /** Allow download with the link alone, without an account. */
-  link?: boolean;
-}
-
-export class Files {
+export class Files implements FilesClient {
   entries: FileEntry[] = [];
   loaded = false;
   synced = false;
@@ -443,7 +384,7 @@ export class Files {
     this.refreshing ??= (async () => {
       try {
         await this.load();
-        const res = await api<{ files: Remote[] }>('GET', '/files');
+        const res = await api<Wire<'FileList'>>('GET', '/files');
         this.accept(res.files);
         this.synced = true;
         await this.u.store.put('files-cache', res.files);
@@ -470,7 +411,7 @@ export class Files {
   }
 
   /** Compress, encrypt and upload one file. */
-  async upload(file: Blob & { name?: string; lastModified?: number }, opts: UploadOptions = {}): Promise<FileEntry> {
+  async upload(file: UploadSource, opts: UploadOptions = {}): Promise<FileEntry> {
     const key = newFileKey();
     const keys = fileKeys(key);
     const manifest: Manifest = {
@@ -485,13 +426,13 @@ export class Files {
     const t = track('upload', manifest.name, manifest.size);
     let id: string | null = null;
     try {
-      const created = await api<{ id: string }>('POST', '/files', {
+      const created = await api<Wire<'FileCreated'>>('POST', '/files', {
         meta: sealManifest(keys.metaKey, manifest),
         wrapped_key: wrapFileKey(this.u.keys.filesKey, key),
         cap_hash: keys.capHash,
         scope: opts.scope ?? 'drive',
         link: !!opts.link,
-      });
+      } satisfies Wire<'FileCreateReq'>);
       id = created.id;
       if ((t.state as Transfer['state']) === 'cancelled') throw cancelled();
       const token = getToken();
@@ -511,7 +452,7 @@ export class Files {
         }),
         () => {},
       );
-      const done = await api<Remote>('POST', `/files/${created.id}/complete`, { chunks: manifest.chunks });
+      const done = await api<Remote>('POST', `/files/${created.id}/complete`, { chunks: manifest.chunks } satisfies Wire<'FileCompleteReq'>);
       const entry = entryFrom(done, key);
       this.entries = [entry, ...this.entries.filter((f) => f.id !== entry.id)];
       settle(t);
@@ -535,7 +476,7 @@ export class Files {
 
   /** Switch link sharing on or off. Off stops existing links at once. */
   async setLink(id: string, enabled: boolean): Promise<void> {
-    const r = await api<Remote>('POST', `/files/${id}/link`, { enabled });
+    const r = await api<Remote>('POST', `/files/${id}/link`, { enabled } satisfies Wire<'FileLinkReq'>);
     const entry = this.get(id);
     if (entry) entry.link = r.link;
     this.emit();

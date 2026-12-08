@@ -26,11 +26,12 @@ use axum::{
 };
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
 use crate::auth::{ClientIp, MaybeSession, Session};
+use crate::dto::{self, ServerMsg};
 use crate::error::{ApiError, ApiJson, ApiResult};
 use crate::state::{AppState, Tx};
 use crate::util::{check_hex_id, ct_eq, now_ms, random_id, sha256, unb64};
@@ -134,22 +135,22 @@ fn readable(
     }
 }
 
-fn public(rec: &FileRec) -> Value {
-    json!({
-        "id": rec.id,
-        "state": rec.state,
-        "scope": rec.scope,
-        "chunks": rec.chunks,
-        "stored": rec.stored,
-        "created": rec.created,
-        "expires": rec.expires,
-        "link": rec.link,
-        "meta": rec.meta,
-        "wrapped_key": rec.wrapped_key,
-    })
+fn public(rec: &FileRec) -> dto::File {
+    dto::File {
+        id: rec.id.clone(),
+        state: rec.state.clone(),
+        scope: rec.scope.clone(),
+        chunks: rec.chunks,
+        stored: rec.stored,
+        created: rec.created,
+        expires: rec.expires,
+        link: rec.link,
+        meta: rec.meta.clone(),
+        wrapped_key: rec.wrapped_key.clone(),
+    }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct CreateReq {
     meta: String,
     #[serde(default)]
@@ -165,7 +166,7 @@ pub async fn create(
     State(st): State<AppState>,
     session: Session,
     ApiJson(req): ApiJson<CreateReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::FileCreated>> {
     if req.meta.len() > MAX_META || req.wrapped_key.len() > 512 {
         return Err(ApiError::TooLarge);
     }
@@ -206,7 +207,7 @@ pub async fn create(
         tx.put_json(&rec_path(&rec.owner, &rec.id), &rec)?;
         tx.put(&format!("fileidx/{}", rec.id), rec.owner.as_bytes())
     })?;
-    Ok(Json(json!({ "id": rec.id })))
+    Ok(Json(dto::FileCreated { id: rec.id }))
 }
 
 /// Stream one request body to disk. Memory use is one buffer, whatever the
@@ -247,7 +248,7 @@ pub async fn put_chunk(
     session: Session,
     Path((id, n)): Path<(String, u32)>,
     body: Body,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::ChunkStored>> {
     check_hex_id(&id)?;
     if n >= MAX_CHUNKS {
         return Err(ApiError::bad("too many chunks"));
@@ -265,7 +266,7 @@ pub async fn put_chunk(
     match write_body(&part, body, st.cfg.max_chunk, st.cfg.fsync_chunks).await {
         Ok(size) => {
             tokio::fs::rename(&part, st.blobs.chunk_path(&id, n)).await?;
-            Ok(Json(json!({ "n": n, "size": size })))
+            Ok(Json(dto::ChunkStored { n, size }))
         }
         Err(e) => {
             let _ = tokio::fs::remove_file(&part).await;
@@ -279,7 +280,7 @@ pub async fn status(
     State(st): State<AppState>,
     session: Session,
     Path(id): Path<String>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::UploadStatus>> {
     check_hex_id(&id)?;
     let rec: FileRec = st
         .tx(|tx| tx.get_json(&rec_path(&session.uid, &id)))?
@@ -291,10 +292,13 @@ pub async fn status(
         .into_iter()
         .map(|(n, _)| n)
         .collect();
-    Ok(Json(json!({ "state": rec.state, "present": present })))
+    Ok(Json(dto::UploadStatus {
+        state: rec.state,
+        present,
+    }))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct CompleteReq {
     chunks: u32,
     #[serde(default)]
@@ -306,7 +310,7 @@ pub async fn complete(
     session: Session,
     Path(id): Path<String>,
     ApiJson(req): ApiJson<CompleteReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::File>> {
     check_hex_id(&id)?;
     if req.meta.as_ref().is_some_and(|m| m.len() > MAX_META) {
         return Err(ApiError::TooLarge);
@@ -337,12 +341,12 @@ pub async fn complete(
     st.push_user(
         &session.uid,
         session.did.as_deref(),
-        &json!({ "t": "files" }),
+        &ServerMsg::Files,
     );
     Ok(Json(public(&rec)))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct LinkReq {
     enabled: bool,
 }
@@ -355,7 +359,7 @@ pub async fn set_link(
     session: Session,
     Path(id): Path<String>,
     ApiJson(req): ApiJson<LinkReq>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::File>> {
     check_hex_id(&id)?;
     let hk = st.hmac_key()?;
     let rec = st.tx(|tx| {
@@ -383,20 +387,20 @@ pub async fn set_link(
     st.push_user(
         &session.uid,
         session.did.as_deref(),
-        &json!({ "t": "files" }),
+        &ServerMsg::Files,
     );
     Ok(Json(public(&rec)))
 }
 
-pub async fn list(State(st): State<AppState>, session: Session) -> ApiResult<Json<Value>> {
+pub async fn list(State(st): State<AppState>, session: Session) -> ApiResult<Json<dto::FileList>> {
     st.tx(|tx| {
-        let files: Vec<Value> = tx
+        let files = tx
             .list_json::<FileRec>(&format!("file/{}/", session.uid), None, 100_000)?
             .into_iter()
             .filter(|(_, r)| r.state == "ready" && !expired(r))
             .map(|(_, r)| public(&r))
             .collect();
-        Ok(Json(json!({ "files": files })))
+        Ok(Json(dto::FileList { files }))
     })
 }
 
@@ -406,12 +410,12 @@ pub async fn get_meta(
     ip: ClientIp,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::File>> {
     let rec = readable(&st, &id, session.as_ref(), &ip, &headers)?;
     let mut out = public(&rec);
     if session.as_ref().map(|s| s.uid.as_str()) != Some(rec.owner.as_str()) {
         // The owner's wrapped key is useless to anyone else; do not hand it out.
-        out["wrapped_key"] = json!("");
+        out.wrapped_key.clear();
     }
     Ok(Json(out))
 }
@@ -443,7 +447,7 @@ pub async fn delete(
     State(st): State<AppState>,
     session: Session,
     Path(id): Path<String>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<dto::Done>> {
     check_hex_id(&id)?;
     let rec = st.tx(|tx| {
         let path = rec_path(&session.uid, &id);
@@ -457,10 +461,10 @@ pub async fn delete(
         st.push_user(
             &session.uid,
             session.did.as_deref(),
-            &json!({ "t": "files" }),
+            &ServerMsg::Files,
         );
     }
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(dto::DONE))
 }
 
 /// Remove uploads that were started more than a day ago and never finished,

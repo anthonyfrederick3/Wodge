@@ -5,6 +5,7 @@ mod audit;
 mod auth;
 mod barrier;
 mod config;
+mod dto;
 mod error;
 mod files;
 mod identity;
@@ -161,8 +162,8 @@ fn dev_bootstrap(st: &AppState) -> anyhow::Result<()> {
         let out = sys::initialize(st, 1, 1, true)?;
         let body = json!({
             "warning": "Development only. Anyone who can read this file can unseal the server.",
-            "shares": out["shares"],
-            "operator_token": out["operator_token"],
+            "shares": out.shares,
+            "operator_token": out.operator_token,
         });
         write_private(&key_file, serde_json::to_vec_pretty(&body)?.as_slice())?;
         tracing::warn!(

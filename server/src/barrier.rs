@@ -192,7 +192,7 @@ pub struct SealConfig {
     pub created: u64,
 }
 
-#[derive(Serialize, Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct UnsealStatus {
     pub sealed: bool,
     pub progress: u8,

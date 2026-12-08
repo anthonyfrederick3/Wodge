@@ -19,6 +19,7 @@
 // without failing authentication. A file key is used for one file only, which
 // makes a counter nonce safe.
 
+import type { Manifest } from '../../client/contract';
 import { type Bytes, b64, concat, fromUtf8, hex, random, u32, unb64, utf8 } from '../bytes';
 import { CryptoError, derive, digest, open, seal } from './primitives';
 
@@ -30,15 +31,7 @@ const CHUNK_AAD = utf8('airlock/v1/chunk');
 const META_AAD = utf8('airlock/v1/manifest');
 const WRAP_AAD = utf8('airlock/v1/file-key');
 
-export interface Manifest {
-  v: 1;
-  name: string;
-  size: number;
-  type: string;
-  modified: number;
-  chunkSize: number;
-  chunks: number;
-}
+export type { Manifest };
 
 export interface FileKeys {
   /** Raw bytes of the chunk key, for handing to a worker. */

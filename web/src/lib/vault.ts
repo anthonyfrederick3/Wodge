@@ -14,43 +14,16 @@
 // in memory for instant search and a ciphertext copy in IndexedDB so the vault
 // is on screen before the network answers.
 
+import type { Item, ItemCounts, ItemData, ItemFilter, ItemType, VaultClient } from '../client/contract';
+import { VersionConflict } from '../client/errors';
+import type { Wire } from '../client/wire';
 import { ApiError, api } from './api';
 import { type Bytes, b64, concat, fromUtf8, random, randomId, unb64, utf8 } from './bytes';
 import { CryptoError, open, seal } from './crypto/primitives';
+import { countItems, haystack, listItems } from './items';
 import type { Unlocked } from './session';
 
-export type ItemType = 'login' | 'note' | 'secret';
-
-export interface Field {
-  k: string;
-  v: string;
-}
-
-export interface ItemData {
-  type: ItemType;
-  title: string;
-  favorite?: boolean;
-  tags?: string[];
-  /** login */
-  username?: string;
-  password?: string;
-  url?: string;
-  /** secret: named values, like a KV secret */
-  fields?: Field[];
-  /** all types */
-  notes?: string;
-}
-
-export interface Item {
-  id: string;
-  version: number;
-  created: number;
-  updated: number;
-  deleted: boolean;
-  data: ItemData;
-  /** Lowercased text used by search. */
-  haystack: string;
-}
+export type { Item, ItemData, ItemType };
 
 interface Stored {
   version: number;
@@ -60,18 +33,7 @@ interface Stored {
   blob: string;
 }
 
-interface Remote extends Omit<Stored, 'blob'> {
-  id: string;
-  destroyed: boolean;
-  data: string | null;
-}
-
-export class VersionConflict extends Error {
-  constructor(readonly theirs: Item | null) {
-    super('This item was changed somewhere else while you were editing it.');
-    this.name = 'VersionConflict';
-  }
-}
+export { VersionConflict };
 
 const WRAPPED = 72;
 
@@ -97,16 +59,9 @@ export function openItem(vaultKey: Bytes, id: string, blob: string): ItemData {
   return JSON.parse(fromUtf8(open(itemKey, bytes.subarray(1 + WRAPPED), itemAad('item', id)))) as ItemData;
 }
 
-function haystack(d: ItemData): string {
-  return [d.title, d.username, d.url, ...(d.tags ?? []), ...(d.fields ?? []).map((f) => f.k)]
-    .filter(Boolean)
-    .join('\n')
-    .toLowerCase();
-}
-
 export type VaultListener = () => void;
 
-export class Vault {
+export class Vault implements VaultClient {
   items = new Map<string, Item>();
   rev = 0;
   /** True once the local copy has been read; the list can render. */
@@ -178,7 +133,7 @@ export class Vault {
 
   private async pull(): Promise<void> {
     await this.load();
-    const res = await api<{ rev: number; items: Remote[] }>('GET', `/vault/items?since=${this.rev}`);
+    const res = await api<Wire<'VaultChanges'>>('GET', `/vault/items?since=${this.rev}`);
     const changes: [string, unknown | null][] = [];
     for (const r of res.items) {
       if (r.destroyed || r.data === null) {
@@ -200,33 +155,12 @@ export class Vault {
     if (changes.length || first) this.emit();
   }
 
-  /** Items in the order the list shows them: favourites first, then by title. */
-  list(opts: { query?: string; type?: ItemType | 'all'; trash?: boolean } = {}): Item[] {
-    const words = (opts.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    const out: Item[] = [];
-    for (const item of this.items.values()) {
-      if (item.deleted !== !!opts.trash) continue;
-      if (opts.type && opts.type !== 'all' && item.data.type !== opts.type) continue;
-      if (words.length && !words.every((w) => item.haystack.includes(w))) continue;
-      out.push(item);
-    }
-    return out.sort(
-      (a, b) =>
-        Number(!!b.data.favorite) - Number(!!a.data.favorite) ||
-        a.data.title.localeCompare(b.data.title, undefined, { sensitivity: 'base' }),
-    );
+  list(filter: ItemFilter = {}): Item[] {
+    return listItems(this.items.values(), filter);
   }
 
-  counts(): { all: number; login: number; note: number; secret: number; trash: number } {
-    const c = { all: 0, login: 0, note: 0, secret: 0, trash: 0 };
-    for (const item of this.items.values()) {
-      if (item.deleted) c.trash++;
-      else {
-        c.all++;
-        c[item.data.type]++;
-      }
-    }
-    return c;
+  counts(): ItemCounts {
+    return countItems(this.items.values());
   }
 
   /**
@@ -236,9 +170,9 @@ export class Vault {
   async save(id: string | null, data: ItemData, basedOn = 0): Promise<Item> {
     const itemId = id ?? randomId();
     const blob = sealItem(this.u.keys.vaultKey, itemId, data);
-    let res: { version: number; rev: number; created: number; updated: number };
+    let res: Wire<'VaultSaved'>;
     try {
-      res = await api('PUT', `/vault/items/${itemId}`, { cas: basedOn, data: blob });
+      res = await api('PUT', `/vault/items/${itemId}`, { cas: basedOn, data: blob } satisfies Wire<'VaultPutReq'>);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'version_conflict') {
         await this.sync();
@@ -267,7 +201,7 @@ export class Vault {
   private async flag(id: string, path: string, deleted: boolean): Promise<void> {
     const item = this.items.get(id);
     if (!item) return;
-    const res = await api<{ rev: number }>(path ? 'POST' : 'DELETE', `/vault/items/${id}${path}`);
+    const res = await api<Wire<'VaultRev'>>(path ? 'POST' : 'DELETE', `/vault/items/${id}${path}`);
     item.deleted = deleted;
     const stored = await this.u.store.get<Stored>(`vault/${id}`);
     await this.commit(res.rev, stored ? [[`vault/${id}`, { ...stored, deleted }]] : []);
@@ -284,52 +218,17 @@ export class Vault {
 
   /** Erase every version on the server. This cannot be undone. */
   async destroy(id: string): Promise<void> {
-    const res = await api<{ rev: number }>('POST', `/vault/items/${id}/destroy`);
+    const res = await api<Wire<'VaultRev'>>('POST', `/vault/items/${id}/destroy`);
     this.items.delete(id);
     await this.commit(res.rev, [[`vault/${id}`, null]]);
   }
 
-  async history(id: string): Promise<{ current: number; versions: { v: number; created: number }[] }> {
+  async history(id: string): Promise<Wire<'VaultHistory'>> {
     return api('GET', `/vault/items/${id}/versions`);
   }
 
   async version(id: string, v: number): Promise<ItemData> {
-    const res = await api<{ data: string }>('GET', `/vault/items/${id}/versions/${v}`);
+    const res = await api<Wire<'VaultVersion'>>('GET', `/vault/items/${id}/versions/${v}`);
     return openItem(this.u.keys.vaultKey, id, res.data);
   }
-}
-
-// ------------------------------------------------------------ generator
-
-const LOWER = 'abcdefghijkmnopqrstuvwxyz';
-const UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-const DIGITS = '23456789';
-const SYMBOLS = '!@#$%^&*-_=+?';
-
-/** Uniform random index below `n`, without modulo bias. */
-function below(n: number): number {
-  const limit = 256 - (256 % n);
-  for (;;) {
-    const [byte] = random(1);
-    if (byte < limit) return byte % n;
-  }
-}
-
-export interface GeneratorOptions {
-  length: number;
-  symbols: boolean;
-}
-
-/** A random password that always contains every selected character class. */
-export function generatePassword(opts: GeneratorOptions = { length: 20, symbols: true }): string {
-  const classes = [LOWER, UPPER, DIGITS, ...(opts.symbols ? [SYMBOLS] : [])];
-  const all = classes.join('');
-  const length = Math.max(opts.length, classes.length);
-  const out: string[] = classes.map((c) => c[below(c.length)]);
-  while (out.length < length) out.push(all[below(all.length)]);
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = below(i + 1);
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out.join('');
 }

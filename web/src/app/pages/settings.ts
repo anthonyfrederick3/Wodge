@@ -4,25 +4,13 @@ import { defineCustomElement as defineOption } from '@astrouxds/astro-web-compon
 import { defineCustomElement as defineSelect } from '@astrouxds/astro-web-components/components/rux-select.js';
 import { defineCustomElement as defineSwitch } from '@astrouxds/astro-web-components/components/rux-switch.js';
 import { type TemplateResult, html, nothing, render } from 'lit-html';
-import { ApiError, api, explain } from '../../lib/api';
-import { hex, utf8 } from '../../lib/bytes';
-import { digest } from '../../lib/crypto/primitives';
-import { changePassphrase, forgetThisBrowser, passphraseStrength, refreshHealth, replaceRecoveryKey, session, setPrefs } from '../../lib/session';
-import { onDevicesChanged, services } from '../services';
+import { ApiError, type DeviceInfo, client, explain, passphraseStrength } from '../../client';
 import { type ThemeChoice, setTheme, themeChoice } from '../shell';
 import { batched, confirm, copy, fail, fmtAgo, fmtFull, openDialog, saveText, toast, valueOf } from '../ui';
 
 defineOption();
 defineSelect();
 defineSwitch();
-
-interface Device {
-  id: string;
-  label: string;
-  created: number;
-  last_seen: number;
-  current: boolean;
-}
 
 interface AuditRow {
   n: number;
@@ -44,13 +32,14 @@ const EVENTS: Record<string, string> = {
 };
 
 export function mount(root: HTMLElement): () => void {
-  const s = services()!;
+  const { me } = client.account!;
+  const { identity, server } = client;
   const host = root.querySelector<HTMLElement>('.inner')!;
   host.replaceChildren();
   let alive = true;
 
   const st = {
-    devices: null as Device[] | null,
+    devices: null as DeviceInfo[] | null,
     audit: null as { rows: AuditRow[]; count: number; intact: boolean } | null,
     form: null as 'passphrase' | 'recovery' | null,
     current: '',
@@ -58,7 +47,7 @@ export function mount(root: HTMLElement): () => void {
     busy: false,
     error: null as string | null,
     operator: '',
-    status: null as Record<string, any> | null,
+    status: null as Awaited<ReturnType<typeof server.status>> | null,
   };
 
   const draw = batched(() => {
@@ -67,36 +56,23 @@ export function mount(root: HTMLElement): () => void {
 
   async function loadDevices(): Promise<void> {
     try {
-      st.devices = (await api('GET', '/me')).devices;
+      st.devices = await identity.devices();
       draw();
     } catch {
       // Shown as unavailable; the rest of the page still works.
     }
   }
 
-  /** Recompute the hash chain, so an edited or missing entry shows. */
   async function loadAudit(): Promise<void> {
     try {
-      const res = await api<{ genesis: string; head: string; count: number; entries: { n: number; prev: string; hash: string; body: string }[] }>('GET', '/audit');
-      let intact = true;
-      let prev: string | null = null;
-      const rows: AuditRow[] = [];
-      for (const e of res.entries) {
-        if (prev !== null && e.prev !== prev) intact = false;
-        if (e.n === 0 && e.prev !== res.genesis) intact = false;
-        if (hex(digest(utf8(`${e.prev}\n${e.body}`))) !== e.hash) intact = false;
-        prev = e.hash;
-        const body = JSON.parse(e.body) as { ts: number; kind: string; detail?: Record<string, unknown> };
-        const d = body.detail ?? {};
-        rows.push({
-          n: e.n,
-          ts: body.ts,
-          what: EVENTS[body.kind] ?? body.kind,
-          detail: [d.label, d.method === 'recovery' ? 'with the recovery key' : '', d.via === 'recovery' ? 'after recovery' : ''].filter(Boolean).join(' '),
-        });
-      }
-      if (res.entries.length && prev !== res.head) intact = false;
-      st.audit = { rows: rows.reverse(), count: res.count, intact };
+      const log = await client.identity.activity();
+      const rows = log.entries.map(({ n, ts, kind, detail: d }) => ({
+        n,
+        ts,
+        what: EVENTS[kind] ?? kind,
+        detail: [d.label, d.method === 'recovery' ? 'with the recovery key' : '', d.via === 'recovery' ? 'after recovery' : ''].filter(Boolean).join(' '),
+      }));
+      st.audit = { rows, count: log.count, intact: log.intact };
       draw();
     } catch {
       // As above.
@@ -120,7 +96,7 @@ export function mount(root: HTMLElement): () => void {
     st.error = null;
     draw();
     try {
-      await changePassphrase(st.current, st.next);
+      await identity.changePassphrase(st.current, st.next);
       openForm(null);
       toast('Passphrase changed. Your other browsers stay signed in.', { status: 'normal' });
       void loadAudit();
@@ -137,7 +113,7 @@ export function mount(root: HTMLElement): () => void {
     st.error = null;
     draw();
     try {
-      const key = await replaceRecoveryKey(st.current);
+      const key = await identity.replaceRecoveryKey(st.current);
       openForm(null);
       void loadAudit();
       openDialog(
@@ -148,7 +124,7 @@ export function mount(root: HTMLElement): () => void {
             <div class="keybox big">${key}</div>
             <div class="row-actions">
               <rux-button secondary icon="file-copy" @click=${() => copy(key, 'Recovery key', true)}>Copy</rux-button>
-              <rux-button secondary icon="get-app" @click=${() => saveText('astronote-recovery-key.txt', `AstroNote recovery key for ${s.u.me.username}\n\n${key}\n`)}
+              <rux-button secondary icon="get-app" @click=${() => saveText('astronote-recovery-key.txt', `AstroNote recovery key for ${me.username}\n\n${key}\n`)}
                 >Download</rux-button
               >
             </div>
@@ -164,14 +140,14 @@ export function mount(root: HTMLElement): () => void {
     }
   }
 
-  async function removeDevice(d: Device): Promise<void> {
+  async function removeDevice(d: DeviceInfo): Promise<void> {
     if (d.current) {
       const sure = await confirm({
         title: 'Sign out and remove this browser?',
         message: 'Everything AstroNote stored in this browser is erased, including message history. Your account and its data stay on the server.',
         confirm: 'Sign out and erase',
       });
-      if (sure) await forgetThisBrowser().catch((e) => fail(explain(e)));
+      if (sure) await identity.forgetThisBrowser().catch((e) => fail(explain(e)));
       return;
     }
     const sure = await confirm({
@@ -181,7 +157,7 @@ export function mount(root: HTMLElement): () => void {
     });
     if (!sure) return;
     try {
-      await api('DELETE', `/devices/${d.id}`);
+      await identity.removeDevice(d.id);
       await loadDevices();
       void loadAudit();
     } catch (e) {
@@ -200,16 +176,16 @@ export function mount(root: HTMLElement): () => void {
           confirm: 'Seal',
         });
         if (!sure) return;
-        await api('POST', '/sys/seal', {}, { token });
-        await refreshHealth();
+        await server.seal(token);
+        await identity.refreshHealth();
         return;
       }
       if (action === 'rotate') {
-        const res = await api('POST', '/sys/rotate', {}, { token });
+        const res = await server.rotate(token);
         toast(`New encryption key in use (term ${res.term}). Older data stays readable.`, { status: 'normal' });
-        await refreshHealth();
+        await identity.refreshHealth();
       }
-      st.status = await api('GET', '/sys/status', undefined, { token });
+      st.status = await server.status(token);
       draw();
     } catch (e) {
       fail(e instanceof ApiError && (e.status === 401 || e.status === 403) ? 'The server did not accept that operator token.' : explain(e));
@@ -228,7 +204,6 @@ export function mount(root: HTMLElement): () => void {
     ></rux-input>`;
 
   function accountPane(): TemplateResult {
-    const me = s.u.me;
     return html`<section class="pane" aria-label="Account">
       <div class="section-title"><h2>Account</h2></div>
       <div class="setting">
@@ -270,7 +245,7 @@ export function mount(root: HTMLElement): () => void {
   }
 
   function browserPane(): TemplateResult {
-    const prefs = session.prefs;
+    const prefs = identity.prefs;
     return html`<section class="pane" aria-label="This browser">
       <div class="section-title"><h2>This browser</h2></div>
       <div class="setting">
@@ -281,7 +256,7 @@ export function mount(root: HTMLElement): () => void {
         <rux-switch
           aria-label="Stay unlocked after a reload"
           ?checked=${prefs.stayUnlocked}
-          @ruxchange=${(e: Event) => void setPrefs({ stayUnlocked: (e.target as HTMLInputElement).checked })}
+          @ruxchange=${(e: Event) => void identity.setPrefs({ stayUnlocked: (e.target as HTMLInputElement).checked })}
         ></rux-switch>
       </div>
       <div class="setting">
@@ -290,7 +265,7 @@ export function mount(root: HTMLElement): () => void {
           aria-label="Lock when idle"
           size="small"
           .value=${String(prefs.autoLockMinutes)}
-          @ruxchange=${(e: Event) => void setPrefs({ autoLockMinutes: Number(valueOf(e)) })}
+          @ruxchange=${(e: Event) => void identity.setPrefs({ autoLockMinutes: Number(valueOf(e)) })}
         >
           <rux-option label="After 5 minutes" value="5"></rux-option>
           <rux-option label="After 15 minutes" value="15"></rux-option>
@@ -322,7 +297,7 @@ export function mount(root: HTMLElement): () => void {
               html`<div class="setting">
                 <div class="about">
                   <span>${d.label}${d.current ? ' · this browser' : ''}</span>
-                  <p>Added ${fmtFull(d.created)} · last used ${fmtAgo(d.last_seen)}</p>
+                  <p>Added ${fmtFull(d.created)} · last used ${fmtAgo(d.lastSeen)}</p>
                 </div>
                 <rux-button secondary size="small" @click=${() => removeDevice(d)}>${d.current ? 'Sign out and erase' : 'Remove'}</rux-button>
               </div>`,
@@ -358,7 +333,7 @@ export function mount(root: HTMLElement): () => void {
   }
 
   function serverPane(): TemplateResult {
-    const h = session.health;
+    const h = identity.health;
     const seal = h?.seal;
     const stat = st.status;
     return html`<section class="pane" aria-label="Server">
@@ -406,11 +381,11 @@ export function mount(root: HTMLElement): () => void {
       ${accountPane()} ${browserPane()} ${devicesPane()} ${auditPane()} ${serverPane()}`;
   }
 
-  const stop = [onDevicesChanged(() => void loadDevices())];
+  const stop = [client.on('devices', () => void loadDevices())];
   render(view(), host);
   void loadDevices();
   void loadAudit();
-  void refreshHealth().then(draw);
+  void identity.refreshHealth().then(draw);
 
   return () => {
     alive = false;

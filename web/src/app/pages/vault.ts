@@ -6,9 +6,7 @@ import { defineCustomElement as defineTextarea } from '@astrouxds/astro-web-comp
 import { type TemplateResult, html, nothing, render } from 'lit-html';
 import { ifDefined } from 'lit-html/directives/if-defined.js';
 import { repeat } from 'lit-html/directives/repeat.js';
-import { explain } from '../../lib/api';
-import { type Item, type ItemData, type ItemType, VersionConflict, generatePassword } from '../../lib/vault';
-import { services } from '../services';
+import { type Item, type ItemData, type ItemType, VersionConflict, client, explain, generatePassword } from '../../client';
 import { setHash } from '../shell';
 import { batched, confirm, copy, fail, fmtAgo, fmtFull, focusField, isMac, mod, segments, toast, typing, valueOf } from '../ui';
 
@@ -65,7 +63,7 @@ function subtitle(item: Item): string {
 }
 
 export function mount(root: HTMLElement): () => void {
-  const { vault } = services()!;
+  const { vault } = client.account!;
   const split = root.querySelector<HTMLElement>('.split')!;
   const listPane = split.querySelector<HTMLElement>('.list-pane')!;
   const detailPane = split.querySelector<HTMLElement>('.detail-pane')!;
@@ -891,7 +889,7 @@ export function mount(root: HTMLElement): () => void {
   });
   sized.observe(listPane);
 
-  const unwatch = vault.watch(() => {
+  const unwatch = client.on('vault', () => {
     const open = st.selected ? vault.items.get(st.selected) : undefined;
     if (open && st.history && st.history !== 'loading' && st.history.current !== open.version) st.history = null;
     draw();

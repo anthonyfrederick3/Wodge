@@ -1,16 +1,9 @@
 // A thin wrapper around fetch for the server's JSON API.
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly detail?: any,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
+import { ApiError } from '../client/errors';
+import type { Wire } from '../client/wire';
+
+export { ApiError };
 
 let base = '';
 let token: string | null = null;
@@ -70,43 +63,17 @@ async function send(method: string, path: string, body: BodyInit | undefined, op
   return res;
 }
 
-export async function api<T = any>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
+export async function api<T = unknown>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
   const res = await send(method, path, body === undefined ? undefined : JSON.stringify(body), opts, true);
   return res.json() as Promise<T>;
 }
 
-export async function putBytes(path: string, data: Uint8Array, opts: RequestOptions = {}): Promise<any> {
+export async function putBytes(path: string, data: Uint8Array, opts: RequestOptions = {}): Promise<Wire<'ChunkStored'>> {
   const res = await send('PUT', path, data as BodyInit, opts, false);
-  return res.json();
+  return res.json() as Promise<Wire<'ChunkStored'>>;
 }
 
 export async function getBytes(path: string, opts: RequestOptions = {}): Promise<Uint8Array> {
   const res = await send('GET', path, undefined, opts, false);
   return new Uint8Array(await res.arrayBuffer());
-}
-
-/** A sentence a person can act on, for any error this app can produce. */
-export function explain(e: unknown): string {
-  if (e instanceof ApiError) {
-    switch (e.code) {
-      case 'offline':
-        return 'Cannot reach the server. Check your connection and try again.';
-      case 'sealed':
-        return 'The server is sealed. An operator has to unseal it before anything can be read.';
-      case 'unauthorized':
-        return 'You are signed out. Sign in again to continue.';
-      case 'rate_limited':
-        return 'Too many attempts. Wait a minute and try again.';
-      case 'too_large':
-        return 'That is larger than the server accepts.';
-      case 'username_taken':
-        return 'That username is taken. Choose another.';
-      case 'not_found':
-        return 'That no longer exists.';
-      default:
-        return e.message;
-    }
-  }
-  if (e instanceof Error) return e.message;
-  return String(e);
 }

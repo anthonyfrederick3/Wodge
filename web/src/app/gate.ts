@@ -3,19 +3,7 @@
 
 import { type TemplateResult, html, nothing, render } from 'lit-html';
 import { ifDefined } from 'lit-html/directives/if-defined.js';
-import { ApiError, api, explain } from '../lib/api';
-import { warmKdf } from '../lib/crypto/keys';
-import { CryptoError } from '../lib/crypto/primitives';
-import {
-  TooManyDevices,
-  passphraseStrength,
-  recover,
-  refreshHealth,
-  session,
-  signIn,
-  signUp,
-  usernameProblem,
-} from '../lib/session';
+import { ApiError, CryptoError, TooManyDevices, client, explain, passphraseStrength, usernameProblem } from '../client';
 import { copy, fmtAgo, focusField, onEnter, saveText, segments, valueOf } from './ui';
 
 type Mode = 'signin' | 'signup' | 'recover';
@@ -115,7 +103,7 @@ function submitSignIn(): void {
     passphrase: state.passphrase ? undefined : 'Enter your passphrase.',
   };
   if (state.errors.username || state.errors.passphrase) return update();
-  void run('Unlocking…', 'signin', () => signIn(state.username, state.passphrase));
+  void run('Unlocking…', 'signin', () => client.identity.signIn(state.username, state.passphrase));
 }
 
 function submitSignUp(): void {
@@ -130,7 +118,7 @@ function submitSignUp(): void {
     // until the recovery key has been written down.
     state.newKey = '';
     try {
-      const { recoveryKey } = await signUp({ username: state.username, displayName: state.displayName, passphrase: state.passphrase });
+      const { recoveryKey } = await client.identity.signUp({ username: state.username, displayName: state.displayName, passphrase: state.passphrase });
       state.newKey = recoveryKey;
       state.keySaved = false;
     } catch (e) {
@@ -148,7 +136,7 @@ function submitRecover(): void {
     passphrase: strength.score < 2 ? 'Use at least 10 characters. A sentence works well.' : undefined,
   };
   if (Object.values(state.errors).some(Boolean)) return update();
-  void run('Recovering…', 'recover', () => recover(state.username, state.recoveryKey, state.passphrase));
+  void run('Recovering…', 'recover', () => client.identity.recover(state.username, state.recoveryKey, state.passphrase));
 }
 
 // ----------------------------------------------------------------- views
@@ -210,13 +198,13 @@ function modeSwitch(): TemplateResult {
 }
 
 function signInView(): TemplateResult {
-  const known = session.remembered;
+  const known = client.identity.remembered;
   return html`<div class="gate-card">
     <header>
       <h1>${known ? `Welcome back, ${known.displayName}` : 'Sign in to AstroNote'}</h1>
       <p class="muted">Your passphrase stays in this browser. It unlocks the keys that decrypt your data here.</p>
     </header>
-    ${session.notice ? html`<div class="callout"><rux-status status="standby"></rux-status><span>${session.notice}</span></div>` : nothing}
+    ${client.identity.notice ? html`<div class="callout"><rux-status status="standby"></rux-status><span>${client.identity.notice}</span></div>` : nothing}
     ${modeSwitch()}
     <form class="stack" @submit=${(e: Event) => e.preventDefault()} @keydown=${onEnter(submitSignIn)}>
       ${usernameField('username')} ${passphraseField('Passphrase', 'current-password', false)} ${errorBox(state.error)}
@@ -286,7 +274,7 @@ function recoverView(): TemplateResult {
 }
 
 function devNote(): TemplateResult | typeof nothing {
-  if (!session.health?.dev) return nothing;
+  if (!client.identity.health?.dev) return nothing;
   return html`<p class="small muted">
     This server runs in development mode: it unsealed itself with a key stored next to its data. Do not keep real secrets on it.
   </p>`;
@@ -315,7 +303,7 @@ function newKeyView(key: string): TemplateResult {
         @click=${() =>
           saveText(
             'astronote-recovery-key.txt',
-            `AstroNote recovery key for ${session.unlocked?.me.username ?? 'your account'}\n\n${key}\n\nWith your username, this key opens your account and lets its holder set a new passphrase.\nKeep it offline.\n`,
+            `AstroNote recovery key for ${client.identity.me?.username ?? 'your account'}\n\n${key}\n\nWith your username, this key opens your account and lets its holder set a new passphrase.\nKeep it offline.\n`,
           )}
         >Download</rux-button
       >
@@ -349,11 +337,11 @@ function devicesView(err: TooManyDevices): TemplateResult {
     ${errorBox(state.error)}
     <ul class="share-list">
       ${[...err.devices]
-        .sort((a, b) => a.last_seen - b.last_seen)
+        .sort((a, b) => a.lastSeen - b.lastSeen)
         .map(
           (d) =>
             html`<li style="grid-template-columns:minmax(0,1fr) auto">
-              <span class="ellipsis">${d.label} <span class="muted small">· last used ${fmtAgo(d.last_seen)}</span></span>
+              <span class="ellipsis">${d.label} <span class="muted small">· last used ${fmtAgo(d.lastSeen)}</span></span>
               <rux-button secondary size="small" ?disabled=${!!state.busy} @click=${() => remove(d.id)}>Remove and sign in</rux-button>
             </li>`,
         )}
@@ -381,13 +369,13 @@ async function initialise(): Promise<void> {
   state.error = null;
   update();
   try {
-    const res = await api('POST', '/sys/init', { shares: preset.shares, threshold: preset.threshold }, { token: null });
-    state.init = { shares: res.shares, threshold: res.threshold, token: res.operator_token };
+    const res = await client.server.init(preset.shares, preset.threshold);
+    state.init = { shares: res.shares, threshold: res.threshold, token: res.operatorToken };
     state.initSaved = false;
   } catch (e) {
     state.error = explain(e);
     // Somebody else may have set the server up a moment ago.
-    await refreshHealth();
+    await client.identity.refreshHealth();
   } finally {
     state.busy = null;
     update();
@@ -400,7 +388,7 @@ async function unsealWith(shares: string[]): Promise<void> {
   update();
   try {
     for (const share of shares) {
-      const res = await api('POST', '/sys/unseal', { share: share.trim() }, { token: null });
+      const res = await client.server.unseal(share.trim());
       if (!res.sealed) break;
     }
     state.init = null;
@@ -409,7 +397,7 @@ async function unsealWith(shares: string[]): Promise<void> {
     state.error = e instanceof ApiError && e.status === 400 ? 'That is not a valid key share for this server.' : explain(e);
   } finally {
     state.busy = null;
-    await refreshHealth();
+    await client.identity.refreshHealth();
     update();
   }
 }
@@ -506,7 +494,7 @@ function initResultView(r: InitResult): TemplateResult {
 }
 
 function sealedView(): TemplateResult {
-  const seal = session.health?.seal;
+  const seal = client.identity.health?.seal;
   const threshold = seal?.threshold ?? 1;
   const progress = seal?.progress ?? 0;
   const add = () => {
@@ -517,8 +505,8 @@ function sealedView(): TemplateResult {
     void unsealWith([state.share]);
   };
   const reset = async () => {
-    await api('POST', '/sys/unseal', { reset: true }, { token: null }).catch(() => {});
-    await refreshHealth();
+    await client.server.resetUnseal().catch(() => {});
+    await client.identity.refreshHealth();
   };
   return html`<div class="gate-card">
     <header>
@@ -558,14 +546,14 @@ function offlineView(): TemplateResult {
       <h1>Cannot reach the server</h1>
       <p class="muted">Check your connection. This page keeps trying and continues by itself when the server answers.</p>
     </header>
-    <rux-button class="block" secondary icon="refresh" @click=${() => refreshHealth()}>Try now</rux-button>
+    <rux-button class="block" secondary icon="refresh" @click=${() => client.identity.refreshHealth()}>Try now</rux-button>
   </div>`;
 }
 
 function view(): TemplateResult | typeof nothing {
   if (state.newKey) return newKeyView(state.newKey);
   if (state.init) return initResultView(state.init);
-  switch (session.phase) {
+  switch (client.identity.phase) {
     case 'starting':
       return nothing;
     case 'offline':
@@ -586,20 +574,20 @@ function view(): TemplateResult | typeof nothing {
 
 export function renderGate(): void {
   if (!root) return;
-  const phase = session.phase;
+  const phase = client.identity.phase;
   if (phase !== seenPhase) {
     seenPhase = phase;
     state.error = null;
     state.focus = true;
     if (phase === 'signed-out') {
       // A browser that has never held an account most likely needs a new one.
-      if (!state.modeChosen) state.mode = session.remembered ? 'signin' : 'signup';
-      if (!state.username && session.remembered) state.username = session.remembered.username;
-      warmKdf();
+      if (!state.modeChosen) state.mode = client.identity.remembered ? 'signin' : 'signup';
+      if (!state.username && client.identity.remembered) state.username = client.identity.remembered.username;
+      client.identity.warm();
     }
     // While the server cannot serve, keep asking until it can.
     if (poll) clearInterval(poll);
-    poll = phase === 'offline' || phase === 'sealed' || phase === 'setup' ? setInterval(() => void refreshHealth(), 4000) : null;
+    poll = phase === 'offline' || phase === 'sealed' || phase === 'setup' ? setInterval(() => void client.identity.refreshHealth(), 4000) : null;
   }
   if (phase === 'starting' && !state.newKey && !state.init) return; // Keep the skeleton the server drew.
   if (!cleared) {

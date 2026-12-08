@@ -2,28 +2,14 @@
 
 import { type TemplateResult, html, nothing, render } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
-import { explain } from '../../lib/api';
-import { b64 } from '../../lib/bytes';
-import type { Manifest } from '../../lib/crypto/filecrypt';
-import { type FileEntry, type Transfer, clearFinishedTransfers, saveFile, transfers, watchTransfers } from '../../lib/files';
-import { type Services, services } from '../services';
+import { type FileEntry, type FilesClient, type Transfer, client, explain, manifestOf, toChatFile } from '../../client';
 import { go, setHash } from '../shell';
 import { batched, confirm, copy, fail, fileIcon, fmtBytes, fmtLeft, fmtShort, initials, openDialog, toast } from '../ui';
 
-export const manifestOf = (f: FileEntry): Manifest => ({
-  v: 1,
-  name: f.name,
-  size: f.size,
-  type: f.type,
-  modified: f.modified,
-  chunkSize: f.chunkSize,
-  chunks: f.chunks,
-});
-
 /** Encrypt and upload files. Works from any page; failures are always reported. */
-export function uploadAll(s: Services, list: Iterable<File>, onDone?: (entry: FileEntry) => void): void {
+export function uploadAll(files: FilesClient, list: Iterable<File>, onDone?: (entry: FileEntry) => void): void {
   for (const file of list) {
-    s.files.upload(file).then(
+    files.upload(file).then(
       (entry) => onDone?.(entry),
       (e) => {
         if ((e as Error)?.name !== 'AbortError') fail(`“${file.name}” was not uploaded. ${explain(e)}`);
@@ -59,7 +45,7 @@ function transferLine(t: Transfer): string {
   return `${t.kind === 'upload' ? 'Uploaded' : 'Downloaded'} ${fmtBytes(t.size)} in ${seconds < 0.1 ? 'under 0.1' : seconds < 10 ? seconds.toFixed(1) : seconds.toFixed(0)} s · ${rate}${saved}`;
 }
 
-export function transfersView(list: Transfer[]): TemplateResult {
+export function transfersView(list: readonly Transfer[]): TemplateResult {
   return html`<div class="transfers">
     ${repeat(
       list,
@@ -81,8 +67,8 @@ export function transfersView(list: Transfer[]): TemplateResult {
 }
 
 export function mount(root: HTMLElement): () => void {
-  const s = services()!;
-  const { files, chat } = s;
+  const { files, messaging: chat } = client.account!;
+  const transfers = client.transfers.list;
   const page = root.querySelector<HTMLElement>('.page')!;
   page.replaceChildren();
   const st = { dragging: 0, flash: '' };
@@ -92,7 +78,7 @@ export function mount(root: HTMLElement): () => void {
 
   async function download(f: FileEntry): Promise<void> {
     try {
-      await saveFile(files.ref(f), manifestOf(f));
+      await client.transfers.save(files.ref(f), manifestOf(f));
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') fail(`“${f.name}” was not downloaded. ${explain(e)}`);
     }
@@ -148,7 +134,7 @@ export function mount(root: HTMLElement): () => void {
                         class="row"
                         @click=${() => {
                           close();
-                          chat.sendFile(c.uid, { id: f.id, key: b64(f.key), name: f.name, size: f.size, type: f.type }).then(
+                          chat.sendFile(c.uid, toChatFile(f)).then(
                             () => toast(`Sent to ${c.displayName}.`, { action: { label: 'Open', run: () => go('/messages/', c.uid) } }),
                             (e) => fail(explain(e)),
                           );
@@ -238,7 +224,7 @@ export function mount(root: HTMLElement): () => void {
             aria-hidden="true"
             @change=${(e: Event) => {
               const input = e.target as HTMLInputElement;
-              uploadAll(s, input.files ?? []);
+              uploadAll(files, input.files ?? []);
               input.value = '';
             }}
           />
@@ -249,7 +235,7 @@ export function mount(root: HTMLElement): () => void {
                 <h2>Transfers</h2>
                 <span class="grow"></span>
                 ${transfers.some((t) => t.state !== 'active')
-                  ? html`<rux-button borderless size="small" @click=${clearFinishedTransfers}>Clear finished</rux-button>`
+                  ? html`<rux-button borderless size="small" @click=${() => client.transfers.clearFinished()}>Clear finished</rux-button>`
                   : nothing}
               </div>
               ${transfersView(transfers)}
@@ -291,7 +277,7 @@ export function mount(root: HTMLElement): () => void {
     if (!hasFiles(e)) return;
     e.preventDefault();
     st.dragging = 0;
-    uploadAll(s, droppedFiles(e.dataTransfer));
+    uploadAll(files, droppedFiles(e.dataTransfer));
     draw();
   };
   root.addEventListener('dragover', over);
@@ -312,7 +298,7 @@ export function mount(root: HTMLElement): () => void {
   }
   window.addEventListener('astronote:intent', intent);
 
-  const stop = [files.watch(draw), watchTransfers(draw)];
+  const stop = [client.on('files', draw), client.on('transfers', draw)];
   void files.refresh().catch(() => {});
   render(view(), page);
   intent();

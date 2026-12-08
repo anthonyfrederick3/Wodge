@@ -4,29 +4,15 @@
 // storage, so tokens, keys and ratchets are as separate as they are between
 // two people's machines. Build the server first: `cargo build --release`.
 
-import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Wire } from '../src/client/wire';
+import { type TestServer, startServer, unique, until } from './server';
 
-const root = resolve(__dirname, '../..');
-const binary = ['release', 'debug'].map((p) => join(root, 'target', p, 'astronote-server')).find(existsSync);
-
-let server: ChildProcess;
+let server: TestServer;
 let base = '';
 let dataDir = '';
-
-function freePort(): Promise<number> {
-  return new Promise((done) => {
-    const s = createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as { port: number };
-      s.close(() => done(port));
-    });
-  });
-}
 
 async function browser() {
   vi.resetModules();
@@ -45,44 +31,17 @@ async function browser() {
 
 type Browser = Awaited<ReturnType<typeof browser>>;
 
-async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!check()) {
-    if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((r) => setTimeout(r, 5));
-  }
-}
-
-const unique = (name: string) => `${name}-${Math.random().toString(36).slice(2, 8)}`;
 /** Byte equality without the slow element-by-element diff. */
 const same = (a: Uint8Array, b: Uint8Array) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
 vi.setConfig({ testTimeout: 60_000 });
 const PASS = 'correct horse battery staple';
 
 beforeAll(async () => {
-  if (!binary) throw new Error('server binary not found: run `cargo build --release` first');
-  dataDir = mkdtempSync(join(tmpdir(), 'astronote-e2e-'));
-  const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
-  server = spawn(binary, [], {
-    env: { ...process.env, ASTRONOTE_ADDR: `127.0.0.1:${port}`, ASTRONOTE_DATA: dataDir, ASTRONOTE_DEV: '1', ASTRONOTE_WEB: join(dataDir, 'none') },
-    stdio: 'ignore',
-  });
-  for (let i = 0; i < 200; i++) {
-    try {
-      if ((await fetch(`${base}/v1/sys/health`)).ok) return;
-    } catch {
-      // not up yet
-    }
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  throw new Error('server did not start');
+  server = await startServer();
+  ({ base, dataDir } = server);
 }, 20_000);
 
-afterAll(() => {
-  server?.kill();
-  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
-});
+afterAll(() => server?.stop());
 
 describe('accounts', () => {
   it('signs up, resumes without a passphrase, locks and signs in again', async () => {
@@ -114,7 +73,7 @@ describe('accounts', () => {
     await s2.signIn(name, PASS);
     // Same browser, same device: no second device was registered.
     expect(s2.session.unlocked!.me.deviceId).toBe(deviceId);
-    const me = await api2.api('GET', '/me');
+    const me = await api2.api<Wire<'Me'>>('GET', '/me');
     expect(me.devices).toHaveLength(1);
   });
 

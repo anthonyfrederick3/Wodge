@@ -311,6 +311,18 @@ deploy/         Dockerfile, compose file and a Caddyfile for HTTPS on a local ne
 scripts/dev.sh  build everything and run in development mode
 ```
 
+### The client contract
+
+The UI (`web/src/app/`) reaches the backend only through the interface and typed
+events in `web/src/client/contract.ts`. `web.ts` implements it over the real
+server and `memory.ts` implements it in memory for UI tests. To add a feature,
+add it to the contract, implement it in both, and cover it in
+`web/tests/contract.test.ts`, which runs against both.
+
+Requests, responses and live events are listed in `web/src/client/wire.ts`.
+After changing one, run `npm run wire` in `web/` to update `contract/wire.json`;
+`cargo test` then fails until the Rust types match.
+
 ## Architecture decisions
 
 - [Group encryption, browser storage, administration, and deployment isolation](docs/architecture/0001-chat-trust-and-storage.md)

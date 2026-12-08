@@ -8,7 +8,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
+
+use crate::dto::ErrorBody;
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
@@ -94,11 +96,12 @@ impl ApiError {
         }
     }
 
-    pub fn to_json(&self) -> Value {
+    pub fn body(&self) -> ErrorBody {
         let (_, code, message, detail) = self.parts();
-        match detail {
-            Some(d) => json!({ "error": code, "message": message, "detail": d }),
-            None => json!({ "error": code, "message": message }),
+        ErrorBody {
+            error: code.into(),
+            message,
+            detail,
         }
     }
 }
@@ -106,7 +109,7 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = self.parts().0;
-        (status, Json(self.to_json())).into_response()
+        (status, Json(self.body())).into_response()
     }
 }
 
