@@ -271,6 +271,10 @@ rux-global-status-bar::part(middle) {
   display: none;
 }
 
+[data-nav="forge"][hidden] {
+  display: none;
+}
+
 /* What the page shows depends on whether the account is unlocked. */
 html[data-view='gate'] body:not(.is-public) > main,
 html[data-view='gate'] .tabbar,
@@ -1368,8 +1372,26 @@ rux-dialog::part(dialog) {
     overflow-x: clip;
   }
 
+  body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   rux-global-status-bar {
     padding-inline: var(--spacing-2);
+  }
+
+  rux-global-status-bar::part(app-meta),
+  rux-global-status-bar::part(username) {
+    min-width: 0;
+  }
+
+  rux-global-status-bar::part(username) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .shell-actions {
+    flex-shrink: 0;
   }
 
   .link-state {
@@ -1387,7 +1409,8 @@ rux-dialog::part(dialog) {
 
   .tabbar {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     height: var(--tabbar);
     box-sizing: border-box;
     padding-bottom: env(safe-area-inset-bottom, 0px);

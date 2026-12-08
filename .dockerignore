@@ -3,4 +3,5 @@ data
 **/node_modules
 web/dist
 web/.astro
+desktop/target
 .git

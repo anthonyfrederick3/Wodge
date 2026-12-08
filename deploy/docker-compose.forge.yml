@@ -1,0 +1,90 @@
+# Add Forgejo to the base stack. Only Caddy publishes ports in this mode.
+services:
+  astronote:
+    ports: !reset []
+    depends_on:
+      forgejo:
+        condition: service_healthy
+    environment:
+      ASTRONOTE_APP_ORIGIN: https://${ASTRONOTE_APP_HOST:-app.wodge.localhost}
+      ASTRONOTE_FORGE_ORIGIN: https://${ASTRONOTE_FORGE_HOST:-forge.wodge.localhost}
+      ASTRONOTE_FORGE_UPSTREAM: forgejo:3000
+      ASTRONOTE_FORGE_TOKEN_FILE: /run/wodge-forge/token
+    volumes:
+      - forge-credential:/run/wodge-forge:ro
+    networks:
+      default:
+      forge:
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      ASTRONOTE_APP_HOST: ${ASTRONOTE_APP_HOST:-app.wodge.localhost}
+      ASTRONOTE_FORGE_HOST: ${ASTRONOTE_FORGE_HOST:-forge.wodge.localhost}
+      ASTRONOTE_TLS: ${ASTRONOTE_TLS:-internal}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.forge:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      default:
+      forge:
+        ipv4_address: 172.31.201.6
+    restart: unless-stopped
+
+  forgejo:
+    build: ./forgejo
+    command: ["/bin/sh", "/opt/wodge-forgejo/start.sh"]
+    environment:
+      FORGEJO__server__ROOT_URL: https://${ASTRONOTE_FORGE_HOST:-forge.wodge.localhost}/
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__security__SECRET_KEY_URI: file:/var/lib/gitea/custom/conf/wodge-secret-key
+      FORGEJO__security__REVERSE_PROXY_TRUSTED_PROXIES: 172.31.201.6/32
+      FORGEJO__security__DISABLE_QUERY_AUTH_TOKEN: "true"
+      FORGEJO__security__COOKIE_REMEMBER_NAME: wodge-forgejo-remember
+      FORGEJO__session__COOKIE_NAME: wodge-forgejo
+      FORGEJO__session__COOKIE_SECURE: "true"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__service__ENABLE_INTERNAL_SIGNIN: "false"
+      FORGEJO__service__ENABLE_BASIC_AUTHENTICATION: "false"
+      FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION: "true"
+      FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION_API: "true"
+      FORGEJO__service__ENABLE_REVERSE_PROXY_AUTO_REGISTRATION: "false"
+      FORGEJO__openid__ENABLE_OPENID_SIGNIN: "false"
+      FORGEJO__openid__ENABLE_OPENID_SIGNUP: "false"
+      FORGEJO__repository__FORCE_PRIVATE: "true"
+      FORGEJO__repository__MAX_CREATION_LIMIT: "0"
+      FORGEJO__admin__DISABLE_REGULAR_ORG_CREATION: "true"
+      FORGEJO__admin__USER_DISABLED_FEATURES: deletion,manage_password
+    volumes:
+      - forgejo-data:/var/lib/gitea
+      - forge-credential:/run/wodge-forge
+    networks:
+      forge:
+        ipv4_address: 172.31.201.3
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /run/wodge-forge/token && wget -q -O /dev/null http://127.0.0.1:3000/api/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+networks:
+  forge:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.201.0/29
+
+volumes:
+  caddy-data:
+  caddy-config:
+  forgejo-data:
+  forge-credential:

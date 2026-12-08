@@ -13,7 +13,7 @@ import roboto500 from '@fontsource/roboto/files/roboto-latin-500-normal.woff2?ur
 interface Props {
   title: string;
   /** Which page controller mounts into <main>. */
-  page: 'vault' | 'files' | 'messages' | 'settings' | 'get' | 'none';
+  page: 'vault' | 'files' | 'messages' | 'forge' | 'settings' | 'get' | 'none';
   /** Public pages show without signing in. */
   open?: boolean;
 }
@@ -23,6 +23,7 @@ const sections = [
   { id: 'vault', href: '/', label: 'Vault', icon: 'vpn-key' },
   { id: 'files', href: '/files/', label: 'Files', icon: 'folder' },
   { id: 'messages', href: '/messages/', label: 'Messages', icon: 'chat' },
+  { id: 'forge', href: '/forge/', label: 'Forge', icon: 'code' },
   { id: 'settings', href: '/settings/', label: 'Settings', icon: 'settings' },
 ];
 ---
@@ -49,7 +50,7 @@ const sections = [
         <nav class="nav" aria-label="Sections">
           {
             sections.map((s) => (
-              <a href={s.href} data-nav={s.id}>
+              <a href={s.href} data-nav={s.id} hidden={s.id === 'forge'}>
                 {s.label}
                 {s.id === 'messages' && <span class="badge" data-unread hidden />}
               </a>
@@ -89,7 +90,7 @@ const sections = [
     <nav class="tabbar" aria-label="Sections" transition:persist="tabbar">
       {
         sections.map((s) => (
-          <a href={s.href} data-nav={s.id}>
+          <a href={s.href} data-nav={s.id} hidden={s.id === 'forge'}>
             <rux-icon icon={s.icon} size="1.5rem" />
             <span>{s.label}</span>
             {s.id === 'messages' && <span class="badge" data-unread hidden />}

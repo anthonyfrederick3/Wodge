@@ -15,6 +15,57 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use axum::http::{Uri, uri::Authority};
+
+pub struct ForgeConfig {
+    pub app_origin: String,
+    pub origin: String,
+    pub upstream: Authority,
+    pub token_file: PathBuf,
+}
+
+impl ForgeConfig {
+    fn from_env() -> anyhow::Result<Option<Self>> {
+        let Some(origin) = var("ASTRONOTE_FORGE_ORIGIN") else {
+            return Ok(None);
+        };
+        let app_origin = var("ASTRONOTE_APP_ORIGIN")
+            .ok_or_else(|| anyhow::anyhow!("ASTRONOTE_APP_ORIGIN is required for Forgejo"))?;
+        let app_host = https_origin(&app_origin)?;
+        let forge_host = https_origin(&origin)?;
+        anyhow::ensure!(
+            app_host.host() != forge_host.host(),
+            "Forgejo needs a separate hostname"
+        );
+        let upstream: Authority = var("ASTRONOTE_FORGE_UPSTREAM")
+            .ok_or_else(|| anyhow::anyhow!("ASTRONOTE_FORGE_UPSTREAM is required for Forgejo"))?
+            .parse()?;
+        anyhow::ensure!(
+            upstream.port_u16().is_some_and(|port| port != 0)
+                && !upstream.as_str().contains('@'),
+            "Forgejo upstream must be a private host and port"
+        );
+        let token_file = var("ASTRONOTE_FORGE_TOKEN_FILE")
+            .ok_or_else(|| anyhow::anyhow!("ASTRONOTE_FORGE_TOKEN_FILE is required for Forgejo"))?
+            .into();
+        Ok(Some(Self { app_origin, origin, upstream, token_file }))
+    }
+}
+
+fn https_origin(value: &str) -> anyhow::Result<Authority> {
+    let uri: Uri = value.parse()?;
+    let authority = uri.authority().filter(|host| {
+        (!host.as_str().contains(':') || host.port_u16().is_some_and(|port| port != 0 && port != 443))
+            && host.as_str().bytes().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'-' | b':')
+            })
+    });
+    match authority {
+        Some(host) if value == format!("https://{host}") => Ok(host.clone()),
+        _ => anyhow::bail!("Forgejo and app origins must be HTTPS origins without a path"),
+    }
+}
+
 pub struct Config {
     pub addr: SocketAddr,
     pub data_dir: PathBuf,
@@ -24,6 +75,7 @@ pub struct Config {
     pub token_ttl_ms: u64,
     pub fsync_chunks: bool,
     pub transfer_ttl_ms: u64,
+    pub forge: Option<ForgeConfig>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -63,6 +115,7 @@ impl Config {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(30)
                 * 86_400_000,
+            forge: ForgeConfig::from_env()?,
         })
     }
 
@@ -77,6 +130,7 @@ impl Config {
             token_ttl_ms: 3_600_000,
             fsync_chunks: false,
             transfer_ttl_ms: 86_400_000,
+            forge: None,
         }
     }
 }

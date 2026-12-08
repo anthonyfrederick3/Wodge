@@ -1,0 +1,139 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Forge" page="forge">
+  <section class="forge" aria-label="Forgejo">
+    <header>
+      <h1>Forgejo</h1>
+    </header>
+    <details data-forge-rooms open>
+      <summary>Forge rooms</summary>
+      <div class="rooms">
+        <p data-room-message role="status">Loading rooms…</p>
+        <form data-room-create>
+          <label>New room repository <input name="repository" required maxlength="40" pattern="[A-Za-z0-9\-]+" /></label>
+          <button type="submit">Create room</button>
+        </form>
+        <div data-room-selected hidden>
+          <label>Room <select data-room-select></select></label>
+          <button type="button" data-room-open>Open repository</button>
+          <button type="button" data-room-leave hidden>Leave room</button>
+          <ul data-room-members aria-label="Room members"></ul>
+          <form data-room-invite hidden>
+            <label>Wodge username <input name="username" required maxlength="32" /></label>
+            <button type="submit">Add member</button>
+          </form>
+        </div>
+      </div>
+    </details>
+    <div class="forge-status" data-forge-status>
+      <p role="status">Choose a room to open its repository.</p>
+      <button type="button" data-forge-retry hidden>Retry</button>
+    </div>
+    <iframe
+      data-forge-frame
+      title="Forgejo repositories"
+      referrerpolicy="no-referrer"
+      sandbox="allow-same-origin allow-scripts allow-forms allow-downloads allow-popups"
+      hidden
+    ></iframe>
+  </section>
+</Base>
+
+<style>
+  .forge {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    height: 100%;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--line);
+  }
+  h1 {
+    font-size: 1rem;
+    margin: 0;
+  }
+  details {
+    border-bottom: 1px solid var(--line);
+    min-width: 0;
+  }
+  summary {
+    cursor: pointer;
+    padding: 0.5rem 1rem;
+  }
+  .rooms {
+    display: grid;
+    gap: 0.75rem;
+    max-height: 40vh;
+    overflow: auto;
+    padding: 0 1rem 0.75rem;
+  }
+  .rooms p {
+    margin: 0;
+  }
+  .rooms p:empty {
+    display: none;
+  }
+  form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.5rem;
+  }
+  label {
+    display: inline-grid;
+    gap: 0.25rem;
+  }
+  input, select {
+    box-sizing: border-box;
+    max-width: 100%;
+    color: inherit;
+    background: var(--color-background-surface-header);
+    border: 1px solid var(--color-border-interactive-muted, #607080);
+    border-radius: 0.25rem;
+    padding: 0.35rem 0.5rem;
+  }
+  ul {
+    margin: 0.5rem 0;
+    padding: 0;
+    list-style: none;
+  }
+  ul :global(li) {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-block: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+  .forge-status {
+    align-self: start;
+    padding: 1rem;
+  }
+  button, ul :global(button) {
+    border: 1px solid var(--color-border-interactive-muted, #607080);
+    border-radius: 0.25rem;
+    background: var(--color-background-surface-header);
+    color: var(--color-text-primary);
+    padding: 0.35rem 0.75rem;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  [hidden] {
+    display: none;
+  }
+</style>

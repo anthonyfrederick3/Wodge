@@ -1,0 +1,65 @@
+{$ASTRONOTE_APP_HOST:app.wodge.localhost} {
+	tls {$ASTRONOTE_TLS:internal}
+
+	@gateway path /v1/forge/gateway /v1/forge/gateway/*
+	respond @gateway 404
+
+	reverse_proxy astronote:8787
+}
+
+{$ASTRONOTE_FORGE_HOST:forge.wodge.localhost} {
+	tls {$ASTRONOTE_TLS:internal}
+
+	header {
+		+Content-Security-Policy "frame-ancestors https://{$ASTRONOTE_APP_HOST:app.wodge.localhost}"
+		Cache-Control "private, no-store"
+		Referrer-Policy "same-origin"
+	}
+
+	handle /__wodge/session {
+		request_body {
+			max_size 1KB
+		}
+		rewrite * /v1/forge/gateway/exchange
+		reverse_proxy astronote:8787
+	}
+
+	handle {
+		route {
+			# Forgejo's reverse-proxy API auth uses a browser cookie. Only
+			# Forgejo pages may submit writes using it.
+			@foreignWrite {
+				not method GET HEAD OPTIONS
+				not header Origin https://{$ASTRONOTE_FORGE_HOST:forge.wodge.localhost}
+			}
+			respond @foreignWrite 403
+
+			# Wodge owns the Forgejo identity, including its username.
+			@renameAccount {
+				method POST
+				path /user/settings /user/settings/
+			}
+			respond @renameAccount 403
+
+			request_header -X-WEBAUTH-User
+			request_header -X-WEBAUTH-Email
+			request_header -X-WEBAUTH-Fullname
+			forward_auth astronote:8787 {
+				uri /v1/forge/gateway/check
+				copy_headers X-Webauth-User
+			}
+
+			reverse_proxy forgejo:3000 {
+				header_up -Authorization
+				header_up -Proxy-Authorization
+				header_up -Signature
+				header_up -X-SSH-Certificate
+				# The gateway credential belongs to Caddy and AstroNote.
+				# Preserve Forgejo's own cookies for its UI and CSRF checks.
+				header_up Cookie "^__Host-wodge-forge=[^;]*(;[ \t]*)?" ""
+				header_up Cookie ";[ \t]*__Host-wodge-forge=[^;]*" ""
+				header_down -X-Frame-Options
+			}
+		}
+	}
+}

@@ -7,6 +7,8 @@ mod barrier;
 mod config;
 mod error;
 mod files;
+mod forge;
+mod forge_rooms;
 mod identity;
 mod messaging;
 mod physical;
@@ -52,6 +54,15 @@ pub fn app(st: AppState) -> Router {
         .route("/auth/logout", post(identity::logout))
         .route("/auth/passphrase", post(identity::change_passphrase))
         .route("/auth/recovery", post(identity::change_recovery))
+        .route("/forge/config", get(forge::config))
+        .route("/forge/launch", post(forge::launch))
+        .route("/forge/rooms", get(forge_rooms::list).post(forge_rooms::create))
+        .route(
+            "/forge/rooms/{id}/members/{uid}",
+            put(forge_rooms::add_member).delete(forge_rooms::remove_member),
+        )
+        .route("/forge/gateway/exchange", post(forge::exchange))
+        .route("/forge/gateway/check", get(forge::check))
         .route("/me", get(identity::me))
         .route("/audit", get(audit::list_own))
         .route("/devices", post(identity::add_device))
@@ -86,10 +97,11 @@ pub fn app(st: AppState) -> Router {
         .precompressed_gzip()
         .not_found_service(ServeFile::new(web.join("404.html")));
 
+    let forge_origin = st.cfg.forge.as_ref().map(|config| config.origin.clone());
     Router::new()
         .nest("/v1", api)
         .fallback_service(files)
-        .layer(middleware::from_fn(security_headers))
+        .layer(middleware::from_fn_with_state(forge_origin, security_headers))
 }
 
 /// Script sources are limited to this origin. `wasm-unsafe-eval` allows the
@@ -101,7 +113,11 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; \
 worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
 form-action 'self'";
 
-async fn security_headers(req: Request, next: Next) -> Response {
+async fn security_headers(
+    axum::extract::State(forge_origin): axum::extract::State<Option<String>>,
+    req: Request,
+    next: Next,
+) -> Response {
     let path = req.uri().path().to_owned();
     let host = req
         .headers()
@@ -140,10 +156,13 @@ async fn security_headers(req: Request, next: Next) -> Response {
     } else {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
         // Some browsers do not let 'self' cover WebSockets, so name the host.
-        let csp = match host {
+        let mut csp = match host {
             Some(host) => format!("{CSP}; connect-src 'self' ws://{host} wss://{host}"),
             None => format!("{CSP}; connect-src 'self'"),
         };
+        if let Some(origin) = forge_origin {
+            csp.push_str(&format!(" {origin}; frame-src {origin}"));
+        }
         if let Ok(value) = HeaderValue::from_str(&csp) {
             h.insert(header::CONTENT_SECURITY_POLICY, value);
         }
@@ -198,6 +217,7 @@ async fn janitor(st: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3600));
     loop {
         tick.tick().await;
+        st.forge.expire();
         if st.barrier.is_sealed() {
             continue;
         }
@@ -246,6 +266,9 @@ async fn main() -> anyhow::Result<()> {
     }
     let initialized = Barrier::seal_config(&st.store)?.is_some();
     tokio::spawn(janitor(st.clone()));
+    if st.cfg.forge.is_some() {
+        tokio::spawn(forge_rooms::reconcile(st.clone()));
+    }
 
     // Small request/response pairs dominate, so do not let Nagle's algorithm
     // hold them back.

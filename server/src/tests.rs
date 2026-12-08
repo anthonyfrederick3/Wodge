@@ -737,6 +737,187 @@ async fn messages_need_every_device_and_wait_in_the_queue() {
 }
 
 #[tokio::test]
+async fn forge_handoff_is_single_use_and_follows_wodge_revocation() {
+    use crate::{
+        auth,
+        config::{Config, ForgeConfig},
+        sys,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::for_tests(dir.path());
+    cfg.forge = Some(ForgeConfig {
+        app_origin: "https://app.example.com".into(),
+        origin: "https://forge.example.com".into(),
+        upstream: "127.0.0.1:3000".parse().unwrap(),
+        token_file: dir.path().join("forge-token"),
+    });
+    let st = AppState::new(cfg).unwrap();
+    let init = sys::initialize(&st, 1, 1, false).unwrap();
+    let uid = "0123456789abcdef0123456789abcdef";
+    let (token, _) = st
+        .tx(|tx| auth::issue(tx, uid, Some("test-device"), false, "test", 60_000))
+        .unwrap();
+    let h = Harness {
+        app: crate::app(st.clone()),
+        st,
+        _dir: dir,
+    };
+
+    let page = h
+        .app
+        .clone()
+        .oneshot(
+            Harness::request("GET", "/", None)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let csp = page.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    assert!(csp.contains("frame-ancestors 'none'"));
+    assert!(csp.contains("frame-src https://forge.example.com"));
+
+    let (status, _) = h
+        .json(
+            "POST",
+            "/v1/forge/launch",
+            init["operator_token"].as_str(),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = h
+        .json("POST", "/v1/forge/launch", Some(&token), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, room) = h
+        .json("POST", "/v1/forge/rooms", Some(&token), json!({"repository": "review"}))
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let id = room["id"].as_str().unwrap();
+    let (status, _) = h
+        .json("POST", "/v1/forge/launch", Some(&token), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    crate::forge_rooms::acknowledge_for_test(&h.st, id);
+    let (status, launch) = h
+        .json("POST", "/v1/forge/launch", Some(&token), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(launch["origin"], "https://forge.example.com");
+    let code = launch["code"].as_str().unwrap();
+
+    let exchange = |origin: &str| {
+        Harness::request("POST", "/v1/forge/gateway/exchange", None)
+            .header(header::ORIGIN, origin)
+            .header(header::HOST, "forge.example.com")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("code={code}")))
+            .unwrap()
+    };
+    let check = |host: &str, cookie: &str| {
+        Harness::request("GET", "/v1/forge/gateway/check", None)
+            .header(header::HOST, host)
+            .header(header::COOKIE, cookie)
+            .header("X-WebAuth-User", "someone-else")
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    let (status, _) = h.send(exchange("https://another.example.com")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let exchange_response = h
+        .app
+        .clone()
+        .oneshot(exchange("https://app.example.com"))
+        .await
+        .unwrap();
+    assert_eq!(exchange_response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        exchange_response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+        "https://app.example.com"
+    );
+    let cookie_header = exchange_response.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap();
+    assert!(cookie_header.contains("Secure; HttpOnly; SameSite=Strict; Path=/"));
+    let cookie = cookie_header.split(';').next().unwrap();
+    assert!(cookie.starts_with("__Host-wodge-forge="));
+    assert!(!cookie.contains(code));
+    assert!(!cookie.contains(&token));
+    assert_eq!(
+        h.send(exchange("https://app.example.com")).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let accepted = h
+        .app
+        .clone()
+        .oneshot(check("forge.example.com", cookie))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::OK);
+    assert_eq!(accepted.headers()["x-webauth-user"], format!("wroom-{uid}"));
+    assert_eq!(
+        h.send(check("forge.example.com", "")).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        h.send(check("app.example.com", cookie)).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let member = register(&h, "forge-member").await;
+    let stranger = register(&h, "forge-stranger").await;
+    let member_path = format!("/v1/forge/rooms/{id}/members/{}", member.uid);
+    assert_eq!(
+        h.json("PUT", &member_path, Some(&stranger.token), json!({})).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.json("PUT", &member_path, Some(&token), json!({})).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        h.json("POST", "/v1/forge/launch", Some(&member.token), json!({})).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    crate::forge_rooms::acknowledge_for_test(&h.st, id);
+    let (status, member_launch) = h
+        .json("POST", "/v1/forge/launch", Some(&member.token), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        h.json("DELETE", &member_path, Some(&token), json!({})).await.0,
+        StatusCode::OK
+    );
+    let unclaimed_exchange = Harness::request("POST", "/v1/forge/gateway/exchange", None)
+        .header(header::ORIGIN, "https://app.example.com")
+        .header(header::HOST, "forge.example.com")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(format!("code={}", member_launch["code"].as_str().unwrap())))
+        .unwrap();
+    assert_eq!(h.send(unclaimed_exchange).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    crate::forge_rooms::acknowledge_for_test(&h.st, id);
+    assert_eq!(
+        h.json("POST", "/v1/forge/launch", Some(&member.token), json!({})).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    let (status, _) = h
+        .json("POST", "/v1/auth/logout", Some(&token), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        h.send(check("forge.example.com", cookie)).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
 async fn stored_records_are_ciphertext_and_the_audit_chain_verifies() {
     let (h, _) = Harness::ready().await;
     let alice = register(&h, "alice-in-chains").await;

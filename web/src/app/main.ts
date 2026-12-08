@@ -1,6 +1,7 @@
 // The app's single entry point. It runs once; the router then swaps pages
 // underneath it, so keys, connection and caches survive navigation.
 
+import { api } from '../lib/api';
 import { boot, onLock, onUnlock, session, watchSession } from '../lib/session';
 import { gateHolds, initGate, renderGate } from './gate';
 import { defineCore } from './rux';
@@ -16,6 +17,7 @@ const pages: Record<string, () => Promise<Page>> = {
   vault: () => import('./pages/vault'),
   files: () => import('./pages/files'),
   messages: () => import('./pages/messages'),
+  forge: () => import('./pages/forge'),
   settings: () => import('./pages/settings'),
   get: () => import('./pages/get'),
 };
@@ -98,12 +100,25 @@ onLock(() => {
 // ------------------------------------------------------------------ start
 
 initShell();
+let forgeEnabled = false;
+function syncForgeNav(): void {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-nav="forge"]')) {
+    link.hidden = !forgeEnabled;
+  }
+}
+void api<{ enabled: boolean }>('GET', '/forge/config', undefined, { token: null })
+  .then(({ enabled }) => {
+    forgeEnabled = enabled;
+    syncForgeNav();
+  })
+  .catch(() => {});
 initGate(document.getElementById('gate')!, sync);
 watchSession(sync);
 
 document.addEventListener('astro:before-swap', unmount);
 document.addEventListener('astro:after-swap', () => applyRoot());
 document.addEventListener('astro:page-load', () => {
+  syncForgeNav();
   noteTitle();
   sync();
 });

@@ -21,6 +21,7 @@ use crate::auth::{RateLimiter, Session};
 use crate::barrier::{Barrier, Keyring};
 use crate::config::Config;
 use crate::error::{ApiError, ApiResult};
+use crate::forge::ForgeSessions;
 use crate::physical::{
     BlobStore, Store, kv_count, kv_del, kv_del_prefix, kv_get, kv_keys, kv_list, kv_put,
 };
@@ -117,6 +118,7 @@ pub struct Inner {
     pub blobs: BlobStore,
     /// Token hash -> session. A cache in front of the store, cleared on seal.
     pub sessions: DashMap<String, Session>,
+    pub forge: ForgeSessions,
     /// Device id -> live connection.
     pub conns: DashMap<String, Conn>,
     pub limiter: RateLimiter,
@@ -160,6 +162,7 @@ impl AppState {
             barrier: Barrier::new(),
             blobs,
             sessions: DashMap::new(),
+            forge: ForgeSessions::default(),
             conns: DashMap::new(),
             limiter: RateLimiter::default(),
             used_nonces: DashMap::new(),
@@ -216,6 +219,7 @@ impl AppState {
         self.barrier.seal();
         *self.hmac_key.write() = None;
         self.sessions.clear();
+        self.forge.clear();
         self.used_nonces.clear();
         for conn in self.conns.iter() {
             let _ = conn.tx.send(Message::Close(None));

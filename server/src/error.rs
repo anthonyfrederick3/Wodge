@@ -19,6 +19,7 @@ pub enum ApiError {
     Sealed,
     Unauthorized,
     Forbidden(&'static str),
+    ForgePending,
     NotFound,
     /// A check-and-set or uniqueness rule failed. `detail` says what the
     /// current state is so the client can recover without another round trip.
@@ -56,6 +57,12 @@ impl ApiError {
                 None,
             ),
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", (*m).into(), None),
+            ApiError::ForgePending => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "forge_pending",
+                "Forgejo is applying room permissions. Try again shortly.".into(),
+                None,
+            ),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into(), None),
             ApiError::Conflict(code, d) => (
                 StatusCode::CONFLICT,

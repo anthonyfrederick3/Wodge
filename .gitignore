@@ -1,5 +1,7 @@
 # Rust build output
 /target/
+/desktop/target/
+/desktop/gen/
 
 # Runtime data: databases, file blobs and development unseal keys. Never commit.
 /data/

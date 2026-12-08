@@ -1,0 +1,14 @@
+{
+  "productName": "Wodge",
+  "version": "0.1.0",
+  "identifier": "org.wodge.desktop",
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}
