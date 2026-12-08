@@ -1,14 +1,18 @@
 ---
-import RowSkeleton from '../components/RowSkeleton.astro';
 import Base from '../layouts/Base.astro';
+
+const pane = 'flex min-h-0 flex-col gap-3 overflow-hidden rounded-xl border bg-card p-3 max-[52rem]:rounded-none max-[52rem]:border-0';
 ---
 
 <Base title="Messages" page="messages">
-  <div class="split" data-view="list">
-    <section class="pane list-pane" aria-label="Conversations">
-      <div class="pane-head"><span class="skel" style="height:2.5rem;width:100%"></span></div>
-      <div class="pane-body"><RowSkeleton rows={5} /></div>
+  <div
+    data-ui
+    class="grid h-full grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)] gap-4 bg-background p-4 max-[52rem]:grid-cols-1 max-[52rem]:p-0"
+  >
+    <section class={pane} aria-label="Conversations">
+      <span class="h-8 shrink-0 rounded-lg bg-muted"></span>
+      {[0, 1, 2, 3, 4].map(() => <span class="h-12 shrink-0 animate-pulse rounded-lg bg-muted" />)}
     </section>
-    <section class="pane detail-pane" aria-label="Conversation"></section>
+    <section class:list={[pane, 'max-[52rem]:hidden']} aria-label="Conversation"></section>
   </div>
 </Base>

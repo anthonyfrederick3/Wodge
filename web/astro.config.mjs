@@ -1,4 +1,5 @@
 // @ts-check
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 
 /**
@@ -10,11 +11,11 @@ import { defineConfig } from 'astro/config';
  * travel inside the main bundle and nothing else is emitted.
  */
 const ICONS = [
-  'add', 'archive', 'arrow-back', 'attach-file', 'audiotrack', 'autorenew', 'brightness-4', 'brightness-7',
+  'add', 'archive', 'arrow-back', 'audiotrack', 'autorenew', 'brightness-4', 'brightness-7',
   'chat', 'clear', 'cloud-download', 'cloud-upload', 'delete', 'delete-forever', 'description', 'done',
-  'done-all', 'edit', 'error-outline', 'file-copy', 'folder', 'get-app', 'image', 'insert-drive-file',
-  'link', 'lock', 'movie', 'person', 'person-add', 'refresh', 'restore-from-trash', 'schedule', 'search',
-  'send', 'settings', 'star', 'star-border', 'verified-user', 'visibility', 'visibility-off', 'vpn-key',
+  'edit', 'file-copy', 'folder', 'get-app', 'image', 'insert-drive-file',
+  'link', 'lock', 'movie', 'person', 'person-add', 'refresh', 'restore-from-trash', 'search',
+  'send', 'settings', 'star', 'star-border', 'visibility', 'visibility-off', 'vpn-key',
 ];
 
 /** @returns {import('vite').Plugin} */
@@ -46,7 +47,7 @@ export default defineConfig({
   },
   // The Rust server sets a strict Content-Security-Policy, so no script is ever inlined.
   vite: {
-    plugins: [astroUxIcons()],
+    plugins: [astroUxIcons(), tailwindcss()],
     build: {
       assetsInlineLimit: 0,
       target: 'es2022',

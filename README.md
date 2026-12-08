@@ -2,8 +2,8 @@
 
 AstroNote is a web app for three things: an encrypted vault for passwords, notes
 and keys; encrypted file storage and transfer with Zstandard compression; and
-end-to-end encrypted messaging. The front end is Astro with the Astro UXDS
-design system. The back end is one Rust binary. The storage side follows
+end-to-end encrypted messaging. The front end is Astro. Its
+screens are moving from the Astro UXDS design system to React and shadcn/ui. The back end is one Rust binary. The storage side follows
 OpenBao's design (an encrypting barrier, key shares, seal and unseal, a
 versioned key/value store, an audit log). The messaging side follows Wire's
 (per-device keys, prekeys, Double Ratchet, client-side fan-out to every
@@ -16,7 +16,7 @@ Requirements and architecture: https://claude.ai/artifact/92jWK4SF27KvqXTyLZteUc
 
 ## Quick start
 
-You need Rust (1.85 or newer) and Node 20 or newer.
+You need Rust (1.85 or newer) and Node 22 or newer.
 
 ```bash
 cd web && npm install && npm run build
@@ -253,6 +253,11 @@ The Astro dev server proxies `/v1` (including the WebSocket) to a server on
 Content-Security-Policy is set by the Rust server, so check the built site
 through it before shipping a change.
 
+Messages is the first screen on React and shadcn/ui; the others still use
+lit-html and Astro UXDS. A React screen exports the same `mount` function as
+the others and calls `createRoot` itself. Do not use Astro's `client:*`
+directives: they add inline scripts, which the Content-Security-Policy blocks.
+
 ## Keyboard shortcuts
 
 | Keys              | Action                               |
@@ -305,7 +310,8 @@ web/src/
     pages/      vault, files, messages, settings, shared-link download
   layouts/      the one page layout
   pages/        Astro pages: /, /files/, /messages/, /settings/, /get/, 404
-  styles/       app.css, built on Astro UXDS tokens
+  components/ui/  shadcn/ui components, added with `npx shadcn add <name>`
+  styles/       ui.css, the entry point with the shadcn/ui theme; app.css, for screens still on Astro UXDS
 web/tests/      crypto, ratchet and end-to-end tests
 deploy/         Dockerfile, compose file and a Caddyfile for HTTPS on a local network
 scripts/dev.sh  build everything and run in development mode

@@ -13,11 +13,10 @@ import { defineCustomElement as input } from '@astrouxds/astro-web-components/co
 import { defineCustomElement as progress } from '@astrouxds/astro-web-components/components/rux-progress.js';
 import { defineCustomElement as segmented } from '@astrouxds/astro-web-components/components/rux-segmented-button.js';
 import { defineCustomElement as status } from '@astrouxds/astro-web-components/components/rux-status.js';
-import { defineCustomElement as tag } from '@astrouxds/astro-web-components/components/rux-tag.js';
 import { defineCustomElement as toastStack } from '@astrouxds/astro-web-components/components/rux-toast-stack.js';
 import { defineCustomElement as toast } from '@astrouxds/astro-web-components/components/rux-toast.js';
 
 /** What the shell and the sign-in screens need. Each page adds its own. */
 export function defineCore(): void {
-  for (const define of [statusBar, button, icon, input, checkbox, dialog, progress, segmented, status, tag, toastStack, toast]) define();
+  for (const define of [statusBar, button, icon, input, checkbox, dialog, progress, segmented, status, toastStack, toast]) define();
 }
