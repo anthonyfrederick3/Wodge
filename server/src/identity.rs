@@ -93,9 +93,9 @@ pub struct DeviceReq {
 fn normalize_username(raw: &str) -> ApiResult<String> {
     let name = raw.trim().to_ascii_lowercase();
     let ok = (3..=32).contains(&name.len())
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_' | b'-'));
+        && name.bytes().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_' | b'-')
+        });
     if ok {
         Ok(name)
     } else {
@@ -255,9 +255,11 @@ fn store_prekeys(tx: &Tx<'_>, did: &str, keys: &[OneTimeKey]) -> ApiResult<u64> 
 pub struct RegisterReq {
     username: String,
     display_name: String,
-    kdf: Kdf,
-    auth_pub: String,
-    wrapped_ak: String,
+    kdf: Option<Kdf>,
+    auth_pub: Option<String>,
+    wrapped_ak: Option<String>,
+    oidc_grant: Option<String>,
+    enrollment_code: Option<String>,
     recovery_auth_pub: String,
     recovery_wrapped_ak: String,
     account_pub: String,
@@ -269,15 +271,42 @@ pub async fn register(
     ip: ClientIp,
     ApiJson(req): ApiJson<RegisterReq>,
 ) -> ApiResult<Json<Value>> {
-    if !st.limiter.hit(&format!("register:{}", ip.key()), 20, 3_600_000) {
+    if !st
+        .limiter
+        .hit(&format!("register:{}", ip.key()), 20, 3_600_000)
+    {
         return Err(ApiError::RateLimited);
     }
     let username = normalize_username(&req.username)?;
-    check_kdf(&req.kdf)?;
-    unb64_n::<32>(&req.auth_pub)?;
+    let oidc = req
+        .oidc_grant
+        .as_deref()
+        .map(|secret| st.oidc.take(secret, None))
+        .transpose()?;
+    if oidc.is_none() && !st.cfg.passphrase {
+        return Err(ApiError::Forbidden("Passphrase sign-in is disabled."));
+    }
+    let hk = st.hmac_key()?;
+    let (kdf, auth_pub, wrapped_ak) = match (req.kdf, req.auth_pub, req.wrapped_ak) {
+        (Some(kdf), Some(auth), Some(wrapped)) if st.cfg.passphrase => {
+            check_kdf(&kdf)?;
+            unb64_n::<32>(&auth)?;
+            check_wrapped(&wrapped)?;
+            (kdf, auth, wrapped)
+        }
+        (None, None, None) if oidc.is_some() => (
+            decoy_kdf(&hk, &username),
+            b64(crate::util::random_bytes::<32>()),
+            String::new(),
+        ),
+        _ => {
+            return Err(ApiError::bad(
+                "Provide all enabled passphrase credentials together.",
+            ));
+        }
+    };
     unb64_n::<32>(&req.recovery_auth_pub)?;
     unb64_n::<32>(&req.account_pub)?;
-    check_wrapped(&req.wrapped_ak)?;
     check_wrapped(&req.recovery_wrapped_ak)?;
     let display_name: String = req
         .display_name
@@ -291,35 +320,68 @@ pub async fn register(
         display_name.trim().to_string()
     };
 
-    let hk = st.hmac_key()?;
     let ttl = st.cfg.token_ttl_ms;
+    let method = if oidc.is_some() { "oidc" } else { "passphrase" };
     let (token, session, user) = st.tx(|tx| {
         let name_key = name_path(&hk, &username);
-        if tx.get(&name_key)?.is_some() {
-            return Err(ApiError::Conflict("username_taken", json!({})));
+        let old = user_by_name(tx, &hk, &username)?;
+        let uid = match (&old, &req.enrollment_code) {
+            (None, None) => random_id(),
+            (Some(old), Some(code)) => {
+                let reset: Reset = tx
+                    .get_json(&format!("id/reset/{}", old.id))?
+                    .ok_or(ApiError::Unauthorized)?;
+                if reset.expires <= now_ms()
+                    || !crate::util::ct_eq(reset.hash.as_bytes(), auth::token_hash(code).as_bytes())
+                    || old.account_pub == req.account_pub
+                    || old.recovery_auth_pub == req.recovery_auth_pub
+                    || old.auth_pub == auth_pub
+                {
+                    return Err(ApiError::Unauthorized);
+                }
+                if let Some(previous) =
+                    tx.get_json::<String>(&format!("id/oidc-user/{}", old.id))?
+                    && oidc.as_ref().is_some_and(|g| g.binding != previous)
+                {
+                    return Err(ApiError::Unauthorized);
+                }
+                tx.del(&format!("id/reset/{}", old.id))?;
+                old.id.clone()
+            }
+            (Some(_), None) => return Err(ApiError::Conflict("username_taken", json!({}))),
+            (None, Some(_)) => return Err(ApiError::Unauthorized),
+        };
+        if let Some(grant) = &oidc {
+            bind_oidc(tx, &uid, &grant.binding)?;
         }
         let user = User {
-            id: random_id(),
+            id: uid,
             username: username.clone(),
-            display_name: display_name.clone(),
-            kdf: req.kdf.clone(),
-            auth_pub: req.auth_pub.clone(),
+            display_name: old
+                .as_ref()
+                .map(|u| u.display_name.clone())
+                .unwrap_or_else(|| display_name.clone()),
+            kdf: kdf.clone(),
+            auth_pub: auth_pub.clone(),
             recovery_auth_pub: req.recovery_auth_pub.clone(),
-            wrapped_ak: req.wrapped_ak.clone(),
+            wrapped_ak: wrapped_ak.clone(),
             recovery_wrapped_ak: req.recovery_wrapped_ak.clone(),
             account_pub: req.account_pub.clone(),
-            created: now_ms(),
+            created: old.as_ref().map(|u| u.created).unwrap_or_else(now_ms),
         };
         tx.put_json(&format!("id/user/{}", user.id), &user)?;
         tx.put(&name_key, user.id.as_bytes())?;
         let device = store_device(tx, &user, &req.device)?;
-        let (token, session) =
-            auth::issue(tx, &user.id, Some(&device.id), false, "passphrase", ttl)?;
+        let (token, session) = auth::issue(tx, &user.id, Some(&device.id), false, method, ttl)?;
         audit::record(
             tx,
             &hk,
             &user.id,
-            "account_created",
+            if old.is_some() {
+                "identity_reprovisioned"
+            } else {
+                "account_created"
+            },
             Some(&device.id),
             ip.0,
             json!({ "label": device.label }),
@@ -327,7 +389,6 @@ pub async fn register(
         Ok((token, session, user))
     })?;
 
-    st.sessions.insert(session.hash.clone(), session.clone());
     Ok(Json(json!({
         "token": token,
         "expires": session.expires,
@@ -341,13 +402,45 @@ pub struct StartReq {
     username: String,
     #[serde(default)]
     method: Option<String>,
+    oidc_grant: Option<String>,
 }
 
 fn method_of(raw: Option<&str>) -> ApiResult<&'static str> {
     match raw.unwrap_or("passphrase") {
         "passphrase" => Ok("passphrase"),
         "recovery" => Ok("recovery"),
+        "oidc" => Ok("oidc"),
         _ => Err(ApiError::bad("unknown sign-in method")),
+    }
+}
+
+fn enabled_method(st: &AppState, method: &str) -> ApiResult<()> {
+    if if method == "oidc" {
+        st.cfg.oidc.is_some()
+    } else {
+        st.cfg.passphrase
+    } {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden("This sign-in method is disabled."))
+    }
+}
+
+fn challenge_method(method: &str, grant: Option<&str>) -> ApiResult<String> {
+    if method == "oidc" {
+        let secret = grant.ok_or(ApiError::Unauthorized)?;
+        return Ok(format!("oidc:{}", auth::token_hash(secret)));
+    }
+    Ok(method.to_string())
+}
+
+fn decoy_kdf(hk: &[u8; 32], username: &str) -> Kdf {
+    Kdf {
+        alg: "argon2id".into(),
+        m: 65_536,
+        t: 3,
+        p: 1,
+        salt: b64(&hmac_sha256(hk, &[b"decoy-salt", username.as_bytes()])[..16]),
     }
 }
 
@@ -364,21 +457,15 @@ pub async fn auth_start(
     }
     let username = normalize_username(&req.username)?;
     let method = method_of(req.method.as_deref())?;
+    enabled_method(&st, method)?;
     let hk = st.hmac_key()?;
     let user = st.tx(|tx| user_by_name(tx, &hk, &username))?;
-    let kdf = match user {
-        Some(u) => u.kdf,
-        None => Kdf {
-            alg: "argon2id".into(),
-            m: 65_536,
-            t: 3,
-            p: 1,
-            salt: b64(&hmac_sha256(&hk, &[b"decoy-salt", username.as_bytes()])[..16]),
-        },
-    };
+    let kdf = user
+        .map(|u| u.kdf)
+        .unwrap_or_else(|| decoy_kdf(&hk, &username));
     Ok(Json(json!({
         "kdf": kdf,
-        "challenge": make_challenge(&hk, &username, method),
+        "challenge": make_challenge(&hk, &username, &challenge_method(method, req.oidc_grant.as_deref())?),
     })))
 }
 
@@ -389,6 +476,7 @@ pub struct FinishReq {
     method: Option<String>,
     challenge: String,
     signature: String,
+    oidc_grant: Option<String>,
     #[serde(default)]
     device_id: Option<String>,
 }
@@ -401,25 +489,45 @@ pub async fn auth_finish(
 ) -> ApiResult<Json<Value>> {
     let username = normalize_username(&req.username)?;
     let method = method_of(req.method.as_deref())?;
+    enabled_method(&st, method)?;
     // Ten wrong guesses per account per minute, wherever they come from.
     let fail_key = format!("auth-fail:{username}");
     let hk = st.hmac_key()?;
-    check_challenge(&st, &hk, &username, method, &req.challenge)?;
+    let challenge_binding = challenge_method(method, req.oidc_grant.as_deref())?;
+    check_challenge(&st, &hk, &username, &challenge_binding, &req.challenge)?;
     let signature = unb64_n::<64>(&req.signature).map_err(|_| ApiError::Unauthorized)?;
     if let Some(d) = &req.device_id {
         check_id(d)?;
     }
 
+    let grant = if method == "oidc" {
+        Some(st.oidc.take(
+            req.oidc_grant.as_deref().ok_or(ApiError::Unauthorized)?,
+            None,
+        )?)
+    } else {
+        None
+    };
     let message = format!("airlock-auth-v1\n{method}\n{username}\n{}", req.challenge);
     let ttl = st.cfg.token_ttl_ms;
     let outcome = st.tx(|tx| {
         let Some(user) = user_by_name(tx, &hk, &username)? else {
             return Ok(None);
         };
-        let key = if method == "recovery" {
-            &user.recovery_auth_pub
-        } else {
+        if tx.get(&format!("id/reset/{}", user.id))?.is_some()
+            || (method == "passphrase" && user.wrapped_ak.is_empty())
+        {
+            return Ok(None);
+        }
+        if let Some(grant) = &grant
+            && tx.get_json::<String>(&grant.binding)?.as_deref() != Some(&user.id)
+        {
+            return Ok(None);
+        }
+        let key = if method == "passphrase" {
             &user.auth_pub
+        } else {
+            &user.recovery_auth_pub
         };
         if !verify_sig(&unb64_n::<32>(key)?, message.as_bytes(), &signature) {
             audit::record(
@@ -466,8 +574,7 @@ pub async fn auth_finish(
         }
         return Err(ApiError::Unauthorized);
     };
-    st.sessions.insert(session.hash.clone(), session.clone());
-    let wrapped = if method == "recovery" {
+    let wrapped = if method != "passphrase" {
         &user.recovery_wrapped_ak
     } else {
         &user.wrapped_ak
@@ -483,7 +590,6 @@ pub async fn auth_finish(
 
 pub async fn logout(State(st): State<AppState>, session: Session) -> ApiResult<Json<Value>> {
     st.tx(|tx| auth::revoke(tx, &session))?;
-    st.sessions.remove(&session.hash);
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -502,12 +608,14 @@ pub async fn change_passphrase(
     session: Session,
     ApiJson(req): ApiJson<PassphraseReq>,
 ) -> ApiResult<Json<Value>> {
+    enabled_method(&st, "passphrase")?;
     session.require_fresh()?;
     check_kdf(&req.kdf)?;
     unb64_n::<32>(&req.auth_pub)?;
     check_wrapped(&req.wrapped_ak)?;
     let hk = st.hmac_key()?;
     let gone = st.tx(|tx| {
+        auth::require_current(tx, &session)?;
         let mut user = load_user(tx, &session.uid)?.ok_or(ApiError::Unauthorized)?;
         user.kdf = req.kdf.clone();
         user.auth_pub = req.auth_pub.clone();
@@ -524,7 +632,6 @@ pub async fn change_passphrase(
         )?;
         auth::revoke_matching(tx, &user.id, None, Some(&session.hash))
     })?;
-    st.forget_sessions(&gone);
     Ok(Json(json!({ "ok": true, "signed_out": gone.len() })))
 }
 
@@ -546,6 +653,7 @@ pub async fn change_recovery(
     check_wrapped(&req.recovery_wrapped_ak)?;
     let hk = st.hmac_key()?;
     st.tx(|tx| {
+        auth::require_current(tx, &session)?;
         let mut user = load_user(tx, &session.uid)?.ok_or(ApiError::Unauthorized)?;
         user.recovery_auth_pub = req.recovery_auth_pub.clone();
         user.recovery_wrapped_ak = req.recovery_wrapped_ak.clone();
@@ -584,6 +692,7 @@ pub async fn me(State(st): State<AppState>, session: Session) -> ApiResult<Json<
             None => 0,
         };
         Ok(Json(json!({
+            "is_admin": is_admin(&st, &user),
             "user": {
                 "id": user.id,
                 "username": user.username,
@@ -616,6 +725,7 @@ pub async fn add_device(
     let hk = st.hmac_key()?;
     let ttl = st.cfg.token_ttl_ms;
     let (token, new_session) = st.tx(|tx| {
+        auth::require_current(tx, &session)?;
         let user = load_user(tx, &session.uid)?.ok_or(ApiError::Unauthorized)?;
         let device = store_device(tx, &user, &req.device)?;
         auth::revoke(tx, &session)?;
@@ -631,9 +741,6 @@ pub async fn add_device(
         )?;
         Ok(issued)
     })?;
-    st.sessions.remove(&session.hash);
-    st.sessions
-        .insert(new_session.hash.clone(), new_session.clone());
     st.push_user(
         &session.uid,
         new_session.did.as_deref(),
@@ -654,7 +761,8 @@ pub async fn revoke_device(
 ) -> ApiResult<Json<Value>> {
     check_id(&did)?;
     let hk = st.hmac_key()?;
-    let gone = st.tx(|tx| {
+    st.tx(|tx| {
+        auth::require_current(tx, &session)?;
         let path = format!("id/device/{}/{did}", session.uid);
         let device: Device = tx.get_json(&path)?.ok_or(ApiError::NotFound)?;
         tx.del(&path)?;
@@ -671,7 +779,6 @@ pub async fn revoke_device(
         )?;
         auth::revoke_matching(tx, &session.uid, Some(&did), None)
     })?;
-    st.forget_sessions(&gone);
     st.kick(&did);
     st.push_user(&session.uid, None, &json!({ "t": "devices" }));
     Ok(Json(json!({ "ok": true })))
@@ -715,7 +822,10 @@ pub async fn lookup(
     session: Session,
     ApiJson(req): ApiJson<LookupReq>,
 ) -> ApiResult<Json<Value>> {
-    if !st.limiter.hit(&format!("lookup:{}", session.uid), 60, 60_000) {
+    if !st
+        .limiter
+        .hit(&format!("lookup:{}", session.uid), 60, 60_000)
+    {
         return Err(ApiError::RateLimited);
     }
     let username = normalize_username(&req.username).map_err(|_| ApiError::NotFound)?;
@@ -755,7 +865,10 @@ pub async fn bundles(
     ApiJson(req): ApiJson<BundleReq>,
 ) -> ApiResult<Json<Value>> {
     check_id(&uid)?;
-    if !st.limiter.hit(&format!("bundles:{}", session.uid), 120, 60_000) {
+    if !st
+        .limiter
+        .hit(&format!("bundles:{}", session.uid), 120, 60_000)
+    {
         return Err(ApiError::RateLimited);
     }
     st.tx(|tx| {
@@ -797,4 +910,128 @@ pub async fn bundles(
         }
         Ok(Json(json!({ "user": public_user(&user), "bundles": out })))
     })
+}
+
+fn bind_oidc(tx: &Tx<'_>, uid: &str, binding: &str) -> ApiResult<()> {
+    let reverse = format!("id/oidc-user/{uid}");
+    if tx.get_json::<String>(binding)?.is_some_and(|id| id != uid)
+        || tx
+            .get_json::<String>(&reverse)?
+            .is_some_and(|b| b != binding)
+    {
+        return Err(ApiError::Conflict("oidc_already_linked", json!({})));
+    }
+    tx.put_json(binding, &uid)?;
+    tx.put_json(&reverse, &binding)?;
+    Ok(())
+}
+
+pub async fn link_oidc(
+    State(st): State<AppState>,
+    ip: ClientIp,
+    session: Session,
+    ApiJson(req): ApiJson<crate::oidc::Poll>,
+) -> ApiResult<Json<Value>> {
+    session.device()?;
+    session.require_fresh()?;
+    let grant = st.oidc.take(&req.grant, Some(&session))?;
+    let hk = st.hmac_key()?;
+    st.tx(|tx| {
+        auth::require_current(tx, &session)?;
+        bind_oidc(tx, &session.uid, &grant.binding)?;
+        audit::record(
+            tx,
+            &hk,
+            &session.uid,
+            "oidc_linked",
+            session.did.as_deref(),
+            ip.0,
+            json!({}),
+        )
+    })?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Reset {
+    hash: String,
+    expires: u64,
+}
+
+#[derive(Deserialize)]
+pub struct ResetReq {
+    username: String,
+}
+
+fn is_admin(st: &AppState, user: &User) -> bool {
+    st.cfg
+        .admin_keys
+        .contains(&format!("{}:{}", user.id, user.account_pub))
+}
+
+pub async fn reprovision(
+    State(st): State<AppState>,
+    ip: ClientIp,
+    session: Session,
+    ApiJson(req): ApiJson<ResetReq>,
+) -> ApiResult<Json<Value>> {
+    session.device()?;
+    session.require_fresh()?;
+    let target = normalize_username(&req.username)?;
+    let hk = st.hmac_key()?;
+    let code = hex::encode(crate::util::random_bytes::<32>());
+    let expires = now_ms() + 15 * 60_000;
+    let devices = st.tx(|tx| {
+        auth::require_current(tx, &session)?;
+        let admin = load_user(tx, &session.uid)?.ok_or(ApiError::Unauthorized)?;
+        if !is_admin(&st, &admin) {
+            return Err(ApiError::Forbidden(
+                "This operation requires a named server admin.",
+            ));
+        }
+        let user = user_by_name(tx, &hk, &target)?.ok_or(ApiError::NotFound)?;
+        if is_admin(&st, &user) {
+            return Err(ApiError::Forbidden(
+                "Recover a server admin through the deployment operator.",
+            ));
+        }
+        let ids = device_ids(tx, &user.id)?;
+        for did in &ids {
+            tx.del(&format!("id/device/{}/{did}", user.id))?;
+            tx.del_prefix(&format!("id/opk/{did}/"))?;
+            tx.del_prefix(&format!("mq/{did}/"))?;
+        }
+        auth::revoke_matching(tx, &user.id, None, None)?;
+        tx.put_json(
+            &format!("id/reset/{}", user.id),
+            &Reset {
+                hash: auth::token_hash(&code),
+                expires,
+            },
+        )?;
+        let detail = json!({ "actor": admin.id, "target": user.id, "devices_revoked": ids.len() });
+        audit::record(
+            tx,
+            &hk,
+            &admin.id,
+            "account_reprovision_requested",
+            session.did.as_deref(),
+            ip.0,
+            detail.clone(),
+        )?;
+        audit::record(
+            tx,
+            &hk,
+            &user.id,
+            "account_reprovision_requested",
+            None,
+            ip.0,
+            detail,
+        )?;
+        Ok(ids)
+    })?;
+    for did in devices {
+        st.kick(&did);
+    }
+    Ok(Json(json!({ "enrollment_code": code, "expires": expires })))
 }

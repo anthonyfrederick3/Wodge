@@ -85,11 +85,15 @@ afterAll(() => {
 });
 
 describe('accounts', () => {
-  it('signs up, resumes without a passphrase, locks and signs in again', async () => {
+  it('signs up and requires sign-in again after reload or lock', async () => {
     const b = await browser();
     expect(b.session.phase).toBe('signed-out');
     const name = unique('ada');
-    const { recoveryKey } = await b.signUp({ username: name, displayName: 'Ada', passphrase: PASS });
+    await expect(b.signUp({ username: name, displayName: 'Ada', passphrase: 'aaaaaaaaaaaa' })).rejects.toThrow('Use a strong passphrase');
+    const { recoveryKey, enroll } = await b.prepareSignUp({ username: name, displayName: 'Ada', passphrase: PASS });
+    expect(b.session.phase).toBe('signed-out');
+    expect(b.api.getToken()).toBeNull();
+    await enroll();
     expect(b.session.phase).toBe('ready');
     expect(recoveryKey).toMatch(/^(\w{4}-){7}\w{4}$/);
     const uid = b.session.unlocked!.me.uid;
@@ -100,22 +104,28 @@ describe('accounts', () => {
     const api2 = await import('../src/lib/api');
     const s2 = await import('../src/lib/session');
     api2.setBase(base);
-    const started = performance.now();
-    await s2.boot(b.storage);
-    expect(s2.session.phase).toBe('ready');
-    expect(s2.session.unlocked!.me.uid).toBe(uid);
-    expect(performance.now() - started).toBeLessThan(100);
-
-    // Locking drops the cache; the passphrase is needed again.
-    await s2.lock();
-    expect(s2.session.phase).toBe('signed-out');
     expect(await b.storage.meta.get('unlock')).toBeUndefined();
+    const token = b.api.getToken();
+    expect(token).toBeTruthy();
+    await b.storage.meta.set('unlock', { token });
+    await s2.boot(b.storage);
+    expect(s2.session.phase).toBe('signed-out');
+    expect(s2.session.unlocked).toBeNull();
+    expect(api2.getToken()).toBeNull();
+    expect(await b.storage.meta.get('unlock')).toBeUndefined();
+    await expect.poll(async () => {
+      const response = await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${token}` } });
+      return response.status;
+    }).toBe(401);
     await expect(s2.signIn(name, 'wrong passphrase entirely')).rejects.toMatchObject({ status: 401 });
     await s2.signIn(name, PASS);
+    expect(s2.session.unlocked!.me.uid).toBe(uid);
     // Same browser, same device: no second device was registered.
     expect(s2.session.unlocked!.me.deviceId).toBe(deviceId);
     const me = await api2.api('GET', '/me');
     expect(me.devices).toHaveLength(1);
+    await s2.lock();
+    expect(s2.session.phase).toBe('signed-out');
   });
 
   it('recovers with the recovery key and changes the passphrase', async () => {
@@ -128,6 +138,7 @@ describe('accounts', () => {
     // A different browser that has forgotten the passphrase.
     const other = await browser();
     await expect(other.recover(name, 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA', 'new passphrase 12345')).rejects.toMatchObject({ status: 401 });
+    await expect(other.recover(name, recoveryKey, 'elevenchars')).rejects.toThrow('Use at least 12 characters');
     await other.recover(name, recoveryKey, 'a brand new passphrase');
     expect(other.session.phase).toBe('ready');
     const recovered = new other.Vault(other.session.unlocked!);
@@ -137,6 +148,7 @@ describe('accounts', () => {
     // The old passphrase is dead, the new one works, and it can be changed again.
     const third = await browser();
     await expect(third.signIn(name, PASS)).rejects.toMatchObject({ status: 401 });
+    await expect(other.changePassphrase('a brand new passphrase', 'aaaaaaaaaaaa')).rejects.toThrow('Use a strong passphrase');
     await other.changePassphrase('a brand new passphrase', 'yet another passphrase');
     await third.signIn(name, 'yet another passphrase');
     expect(third.session.phase).toBe('ready');

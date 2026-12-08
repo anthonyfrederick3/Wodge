@@ -9,6 +9,7 @@ mod error;
 mod files;
 mod identity;
 mod messaging;
+mod oidc;
 mod physical;
 mod shamir;
 mod state;
@@ -19,7 +20,7 @@ mod util;
 mod vault;
 
 use axum::{
-    Router,
+    Json, Router,
     extract::Request,
     http::{HeaderValue, header},
     middleware::{self, Next},
@@ -46,6 +47,11 @@ pub fn app(st: AppState) -> Router {
         .route("/sys/rotate", post(sys::rotate))
         .route("/sys/status", get(sys::status))
         .route("/sys/audit", get(audit::list_system))
+        .route("/auth/oidc/start", post(oidc::start))
+        .route("/auth/oidc/callback", get(oidc::callback))
+        .route("/auth/oidc/status", post(oidc::status))
+        .route("/auth/oidc/link", post(identity::link_oidc))
+        .route("/admin/reprovision", post(identity::reprovision))
         .route("/auth/register", post(identity::register))
         .route("/auth/start", post(identity::auth_start))
         .route("/auth/finish", post(identity::auth_finish))
@@ -86,7 +92,9 @@ pub fn app(st: AppState) -> Router {
         .precompressed_gzip()
         .not_found_service(ServeFile::new(web.join("404.html")));
 
+    let runtime = st.cfg.runtime.clone();
     Router::new()
+        .route("/config.json", get(move || async move { Json(runtime) }))
         .nest("/v1", api)
         .fallback_service(files)
         .layer(middleware::from_fn(security_headers))
@@ -114,7 +122,10 @@ async fn security_headers(req: Request, next: Next) -> Response {
         .map(str::to_owned);
     let mut res = next.run(req).await;
     let h = res.headers_mut();
-    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     h.insert("x-frame-options", HeaderValue::from_static("DENY"));
     h.insert(
@@ -129,7 +140,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
         "permissions-policy",
         HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
     );
-    if path.starts_with("/v1/") {
+    if path == "/config.json" || path.starts_with("/v1/") {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     } else if path.starts_with("/_astro/") {
         // File names contain a content hash, so they never change.
@@ -235,7 +246,10 @@ async fn shutdown_signal() {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_target(false).compact().init();
+    tracing_subscriber::fmt()
+        .with_target(false)
+        .compact()
+        .init();
     let started = std::time::Instant::now();
     let cfg = Config::from_env()?;
     let st = AppState::new(cfg)?;

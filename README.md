@@ -63,52 +63,12 @@ only work on HTTPS or localhost.
 ## Use from another PC
 
 By default the server only accepts connections from the machine it runs on.
-Opening it up to other PCs on the same network takes two steps: check that the
-other PC can reach the server at all, then put HTTPS in front of it. Over
-plain `http://` from another PC the page loads, but sign-in and encryption do
-not work, because browsers only allow the crypto the app uses on HTTPS or
-localhost.
+To use AstroNote from another PC, leave the backend on the default loopback
+address and expose HTTPS through Caddy. Start AstroNote without development
+mode and set `ASTRONOTE_TLS_PROXY=1`.
 
 The commands are for a server PC running Windows. Run them in PowerShell from
 the project folder. `192.168.1.50` stands for the server PC's real address.
-
-### 1. Check that the other PC can reach the server
-
-On the server PC, stop AstroNote if it is running, then start it listening on
-every network interface:
-
-```powershell
-$env:ASTRONOTE_ADDR = "0.0.0.0:8787"
-```
-
-```powershell
-.\target\release\astronote-server.exe
-```
-
-The variable lasts for that PowerShell window. If you run in development
-mode, set `$env:ASTRONOTE_DEV = "1"` as well, and remember what that mode is:
-anyone on the network who can reach the port can reach a server that unseals
-itself.
-
-Allow inbound TCP 8787 from the local network. This one needs PowerShell
-opened as Administrator:
-
-```powershell
-New-NetFirewallRule -DisplayName "AstroNote 8787" -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Action Allow
-```
-
-Find the server PC's address. It is the "IPv4 Address" of the adapter that is
-connected to the network:
-
-```powershell
-ipconfig
-```
-
-On the other PC, open `http://192.168.1.50:8787`. If the AstroNote page loads,
-the network path works. Stop there: signing in needs the HTTPS address from
-the next step.
-
-### 2. Add HTTPS with Caddy
 
 [Caddy](https://caddyserver.com/docs/install) is a web server that issues its
 own certificates. `deploy/Caddyfile` runs it on the server PC, in front of
@@ -175,14 +135,6 @@ AstroNote.
 
 6. On the other PC, open `https://192.168.1.50` and sign in.
 
-Once HTTPS works, close the plain port again. Caddy reaches AstroNote on
-`127.0.0.1`, so restart AstroNote without `ASTRONOTE_ADDR` and remove the first
-firewall rule:
-
-```powershell
-Remove-NetFirewallRule -DisplayName "AstroNote 8787"
-```
-
 Things to know:
 
 - The browser treats `https://192.168.1.50` and `http://localhost:8787` as
@@ -210,18 +162,64 @@ Set with environment variables.
 | `ASTRONOTE_FSYNC`           | on               | Flush each chunk to disk before acknowledging it    |
 | `ASTRONOTE_TRANSFER_DAYS`   | `30`             | How long a sent file or share link stays available  |
 
-Flags accept `1`, `true`, `yes` or `on`.
+Flags accept `1`, `true`, `yes` or `on` to enable and `0`, `false`,
+`no` or `off` to disable. Invalid settings stop startup.
+
+- `ASTRONOTE_TLS_PROXY=1` confirms that a TLS-terminating proxy is configured.
+  This is required for a non-loopback bind. Restrict access to the HTTP
+  backend to the proxy. Development mode requires a direct loopback listener.
+- Set `ASTRONOTE_BOARDS_URL`, `ASTRONOTE_DESIGN_URL` or `ASTRONOTE_GIT_URL`
+  to advertise an optional service to clients. Use browser-facing HTTPS URLs
+  without credentials, query strings or fragments. Unset or empty values
+  disable the corresponding service.
+
+The server serves these public capabilities and its supported sign-in methods
+from `/config.json`. Currently the supported method is passphrase sign-in.
+The browser loads this file on startup without contacting optional services.
+
+### Sign-in and account recovery
+
+Passphrase sign-in is enabled by default. Set `ASTRONOTE_PASSPHRASE=0`
+to disable it after existing accounts have linked their organization identity.
+New passphrases must be at least 12 characters and reach the top strength score.
+
+To enable OIDC, set `ASTRONOTE_OIDC=1` and provide
+`ASTRONOTE_OIDC_ISSUER`, `ASTRONOTE_OIDC_CLIENT_ID`,
+`ASTRONOTE_OIDC_CLIENT_SECRET`, and `ASTRONOTE_PUBLIC_ORIGIN`.
+Register the exact HTTPS redirect URI
+`<public origin>/v1/auth/oidc/callback` in the provider and allow the
+authorization code flow with PKCE. The provider must publish OIDC discovery
+and support a confidential client authenticated with its client secret.
+Link an existing account from Settings before turning off passphrase sign-in.
+After the provider verifies identity, the recovery key unlocks encryption
+keys locally. Keep the recovery key somewhere safe outside the browser.
+
+Browser reload requires a new sign-in. Upgrading invalidates existing user
+sessions so a token from the old unlock cache cannot be reused. New
+application data stays in browser
+memory. Existing local-only conversations from older versions are retained
+until explicitly removed from Settings. Vault and file listings are fetched
+again after sign-in. Server-backed encrypted chat history is tracked in #56.
+
+To give a named account permission to re-provision users, copy its public
+identity from Settings and add it to the server's
+`ASTRONOTE_ADMIN_ACCOUNT_KEYS` environment variable. This is a
+space-separated list of `user-id:public-account-key` pairs. Restart the
+server to apply changes. A freshly signed-in admin can revoke a user's
+sessions and devices from Settings and obtain a single-use enrollment code
+valid for 15 minutes. The user enters that code at sign-in to create a new
+identity. Prior encrypted data remains encrypted to the old identity.
 
 ## Docker
 
 ```bash
-docker compose -f deploy/docker-compose.yml up --build
+ASTRONOTE_TLS_PROXY=1 docker compose -f deploy/docker-compose.yml up --build
 ```
 
-The image runs without development mode, so the first visit shows the setup
-screen. Data lives in the `astronote-data` volume. Put a TLS-terminating proxy
-in front of port 8787; `deploy/Caddyfile` is one for a local network (see
-[Use from another PC](#use-from-another-pc)).
+Configure a TLS-terminating proxy before running Compose. Compose publishes
+the HTTP backend on the host's loopback address so a host proxy such as
+`deploy/Caddyfile` can reach it. The first visit shows the setup screen.
+Data lives in the `astronote-data` volume.
 
 ## Tests
 
@@ -290,7 +288,7 @@ web/src/
   lib/          client library, no UI
     crypto/     primitives, key hierarchy, Double Ratchet, file encryption, KDF worker
     store/      IndexedDB storage and the sealed (encrypted) local store
-    session.ts  sign-up, sign-in, recovery, lock, unlock cache
+    session.ts  sign-up, sign-in, recovery, lock
     vault.ts    vault items, sync, history, password generator
     files.ts    upload and download pipeline, worker pool, share links
     messaging.ts  contacts, sessions, fan-out, receipts, live connection

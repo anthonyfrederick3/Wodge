@@ -4,7 +4,6 @@
 (function () {
   var root = document.documentElement;
   var theme = 'dark';
-  var view = 'gate';
   try {
     // The app was first called Airlock: carry a saved theme choice over once.
     var old = localStorage.getItem('airlock-theme');
@@ -17,12 +16,10 @@
     if (theme !== 'light' && theme !== 'dark') {
       theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     }
-    // A hint only: whether this browser was unlocked a moment ago. It decides
-    // which skeleton is drawn while the real check runs.
-    if (localStorage.getItem('astronote-unlocked') === '1') view = 'app';
+    localStorage.removeItem('astronote-unlocked');
   } catch (e) {
     theme = 'dark';
   }
   root.classList.toggle('light-theme', theme === 'light');
-  root.dataset.view = view;
+  root.dataset.view = 'gate';
 })();

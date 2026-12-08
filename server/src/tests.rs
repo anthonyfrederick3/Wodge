@@ -1,5 +1,5 @@
 //! API tests. They drive the real router in-process with a real barrier, an
-//! in-memory database and a temporary chunk directory.
+//! temporary database and chunk directory.
 
 use axum::{
     Router,
@@ -22,8 +22,14 @@ struct Harness {
 
 impl Harness {
     fn sealed() -> Self {
+        Self::configured(|_| {})
+    }
+
+    fn configured(configure: impl FnOnce(&mut crate::config::Config)) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let st = AppState::for_tests(dir.path());
+        let mut cfg = crate::config::Config::for_tests(dir.path());
+        configure(&mut cfg);
+        let st = AppState::new(cfg).unwrap();
         Harness {
             app: crate::app(st.clone()),
             st,
@@ -31,12 +37,22 @@ impl Harness {
         }
     }
 
-    async fn ready() -> (Self, Value) {
-        let h = Self::sealed();
-        let (status, init) = h
-            .json("POST", "/v1/sys/init", None, json!({ "shares": 3, "threshold": 2 }))
+    async fn init(&self) -> Value {
+        let (status, init) = self
+            .json(
+                "POST",
+                "/v1/sys/init",
+                None,
+                json!({ "shares": 3, "threshold": 2 }),
+            )
             .await;
         assert_eq!(status, 200, "{init}");
+        init
+    }
+
+    async fn ready() -> (Self, Value) {
+        let h = Self::sealed();
+        let init = h.init().await;
         (h, init)
     }
 
@@ -232,7 +248,6 @@ async fn a_sealed_server_answers_only_health_and_unseal() {
     // Sealed: a valid token gets nothing, and the token cache is gone.
     let (status, body) = h.get("/v1/me", Some(&alice.token)).await;
     assert_eq!(status, 503, "{body}");
-    assert!(h.st.sessions.is_empty());
 
     let (_, step) = h
         .json("POST", "/v1/sys/unseal", None, json!({ "share": shares[2] }))
@@ -397,10 +412,13 @@ async fn recovery_and_passphrase_change() {
     // A token that is no longer fresh cannot change the passphrase.
     let token = ok["token"].as_str().unwrap().to_string();
     let hash = crate::auth::token_hash(&token);
-    h.st.sessions.alter(&hash, |_, mut s| {
-        s.issued -= crate::auth::FRESH_MS + 1;
-        s
-    });
+    h.st.tx(|tx| {
+        let path = format!("auth/token/{hash}");
+        let mut session: crate::auth::Session = tx.get_json(&path)?.unwrap();
+        session.issued -= crate::auth::FRESH_MS + 1;
+        tx.put_json(&path, &session)
+    })
+    .unwrap();
     let (status, _) = h
         .json(
             "POST",
@@ -796,4 +814,367 @@ async fn stored_records_are_ciphertext_and_the_audit_chain_verifies() {
         .json("POST", "/v1/users/lookup", Some(&alice.token), json!({ "username": "alice" }))
         .await;
     assert_eq!(status, 404);
+}
+
+#[tokio::test]
+async fn runtime_config_is_public_uncached_and_available_while_sealed() {
+    let harness = Harness::sealed();
+    let response = harness.app.oneshot(
+        Request::builder().uri("/config.json").body(Body::empty()).unwrap(),
+    ).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({
+            "signInMethods": ["passphrase"],
+            "features": {"boards": null, "design": null, "git": null}
+        })
+    );
+}
+
+#[tokio::test]
+async fn reprovision_requires_named_admin_and_replaces_the_identity_once() {
+    let admin_key = key();
+    let uid = "deployment-admin";
+    let admin_pub = b64(admin_key.verifying_key().to_bytes());
+    let h = Harness::configured(|cfg| cfg.admin_keys = vec![format!("{uid}:{admin_pub}")]);
+    let init = h.init().await;
+    let before = register(&h, "resettable").await;
+    let example_admin = register(&h, "owner").await;
+    let actor =
+        h.st.tx(|tx| {
+            let mut owner = crate::identity::load_user(tx, &example_admin.uid)?.unwrap();
+            owner.id = uid.into();
+            owner.account_pub = admin_pub.clone();
+            tx.put_json(&format!("id/user/{uid}"), &owner)?;
+            crate::auth::issue(
+                tx,
+                uid,
+                Some(&example_admin.did),
+                false,
+                "passphrase",
+                60_000,
+            )
+        })
+        .unwrap()
+        .0;
+
+    let route = "/v1/admin/reprovision";
+    for unauthorized in [&before.token, init["operator_token"].as_str().unwrap()] {
+        let (status, _) = h
+            .json(
+                "POST",
+                route,
+                Some(unauthorized),
+                json!({ "username": before.name }),
+            )
+            .await;
+        assert_eq!(status, 403);
+    }
+    let (status, out) = h
+        .json(
+            "POST",
+            route,
+            Some(&actor),
+            json!({ "username": before.name }),
+        )
+        .await;
+    assert_eq!(status, 200, "{out}");
+    assert_eq!(h.get("/v1/me", Some(&before.token)).await.0, 401);
+    assert_eq!(
+        sign_in(&h, &before.name, &before.recovery, "recovery", None)
+            .await
+            .0,
+        401
+    );
+    assert!(
+        h.st.tx(|tx| crate::identity::device_ids(tx, &before.uid))
+            .unwrap()
+            .is_empty()
+    );
+
+    let (auth, recovery, account) = (key(), key(), key());
+    let mut registration = json!({
+        "username": before.name,
+        "display_name": "Ignored during replacement",
+        "kdf": kdf(),
+        "auth_pub": b64(auth.verifying_key().to_bytes()),
+        "wrapped_ak": b64([27u8; 72]),
+        "recovery_auth_pub": b64(recovery.verifying_key().to_bytes()),
+        "recovery_wrapped_ak": b64([28u8; 72]),
+        "account_pub": b64(account.verifying_key().to_bytes()),
+        "device": device_req(&account, &device_id()),
+        "enrollment_code": "wrong",
+    });
+    assert_eq!(
+        h.json("POST", "/v1/auth/register", None, registration.clone())
+            .await
+            .0,
+        401
+    );
+    registration["enrollment_code"] = out["enrollment_code"].clone();
+    let (status, replacement) = h
+        .json("POST", "/v1/auth/register", None, registration.clone())
+        .await;
+    assert_eq!(status, 200, "{replacement}");
+    assert_eq!(replacement["user"]["id"], before.uid);
+    assert_ne!(
+        replacement["user"]["account_pub"],
+        b64(before.account.verifying_key().to_bytes())
+    );
+    assert_eq!(
+        h.json("POST", "/v1/auth/register", None, registration)
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        sign_in(&h, &before.name, &before.auth, "passphrase", None)
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        sign_in(&h, &before.name, &auth, "passphrase", None).await.0,
+        200
+    );
+
+    let (_, audit) = h.get("/v1/audit", Some(&actor)).await;
+    let entries = audit["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|e| {
+        let body = e["body"].as_str().unwrap();
+        body.contains("account_reprovision_requested")
+            && body.contains(&before.uid)
+            && !body.contains(out["enrollment_code"].as_str().unwrap())
+    }));
+}
+
+#[tokio::test]
+async fn oidc_only_uses_a_browser_bound_grant_and_local_key_proof() {
+    use axum::{
+        Form, Json,
+        routing::{get, post},
+    };
+    use hmac::{Hmac, KeyInit, Mac};
+    use openidconnect::{ClientId, ClientSecret, IssuerUrl, RedirectUrl, url::Url};
+    use sha2::Sha256;
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+
+    const SECRET: &str = "0123456789abcdef0123456789abcdef";
+    let provider = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let issuer = format!("http://{}", provider.local_addr().unwrap());
+    let expected_pkce = Arc::new(Mutex::new(String::new()));
+    let token_pkce = Arc::clone(&expected_pkce);
+    let metadata = json!({
+        "issuer": issuer,
+        "authorization_endpoint": format!("{issuer}/authorize"),
+        "token_endpoint": format!("{issuer}/token"),
+        "jwks_uri": format!("{issuer}/jwks"),
+        "response_types_supported": ["code"],
+        "subject_types_supported": ["public"],
+        "id_token_signing_alg_values_supported": ["HS256"],
+    });
+    let mock = Router::new()
+        .route("/.well-known/openid-configuration", get(move || async move { Json(metadata) }))
+        .route("/jwks", get(|| async { Json(json!({"keys": []})) }))
+        .route("/token", post(move |Form(values): Form<HashMap<String, String>>| async move {
+            assert_eq!(b64(sha256(values["code_verifier"].as_bytes())), *token_pkce.lock().unwrap());
+            Json(json!({ "access_token": "unused", "token_type": "Bearer", "id_token": values["code"] }))
+        }));
+    let provider_task = tokio::spawn(async move { axum::serve(provider, mock).await.unwrap() });
+    let h = Harness::configured(|cfg| {
+        cfg.passphrase = false;
+        cfg.runtime.sign_in_methods = vec!["oidc"];
+        cfg.oidc = Some(crate::oidc::Settings {
+            issuer: IssuerUrl::new(issuer.clone()).unwrap(),
+            client_id: ClientId::new("astro-test".into()),
+            secret: ClientSecret::new(SECRET.into()),
+            redirect: RedirectUrl::new("https://astro.test/v1/auth/oidc/callback".into()).unwrap(),
+        });
+    });
+    h.init().await;
+    assert_eq!(
+        h.get("/config.json", None).await.1["signInMethods"],
+        json!(["oidc"])
+    );
+    for method in ["passphrase", "recovery"] {
+        assert_eq!(
+            h.json(
+                "POST",
+                "/v1/auth/start",
+                None,
+                json!({ "username": "sso-user", "method": method })
+            )
+            .await
+            .0,
+            403
+        );
+    }
+
+    let provider_login = |subject: &'static str, actor: Option<String>| {
+        let issuer = issuer.clone();
+        let expected_pkce = &expected_pkce;
+        let h = &h;
+        async move {
+            let start = Harness::request("POST", "/v1/auth/oidc/start", actor.as_deref())
+                .body(Body::empty())
+                .unwrap();
+            let response = h.app.clone().oneshot(start).await.unwrap();
+            assert_eq!(response.status(), 200);
+            let cookie = response.headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned();
+            let start: Value =
+                serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            let url = Url::parse(start["url"].as_str().unwrap()).unwrap();
+            let query: HashMap<_, _> = url.query_pairs().into_owned().collect();
+            assert_eq!(query["code_challenge_method"], "S256");
+            *expected_pkce.lock().unwrap() = query["code_challenge"].clone();
+
+            let now = crate::util::now_ms() / 1000;
+            let claims = json!({
+                "iss": issuer, "sub": subject, "aud": "astro-test",
+                "iat": now, "exp": now + 300, "nonce": query["nonce"],
+            });
+            let unsigned = format!("{}.{}", b64(br#"{"alg":"HS256"}"#), b64(claims.to_string()));
+            let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(SECRET.as_bytes()).unwrap();
+            mac.update(unsigned.as_bytes());
+            let jwt = format!("{unsigned}.{}", b64(mac.finalize().into_bytes()));
+            let callback = format!("/v1/auth/oidc/callback?state={}&code={jwt}", query["state"]);
+            assert_eq!(h.get(&callback, None).await.0, 401);
+            let bound_request = || {
+                Harness::request("GET", &callback, None)
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap()
+            };
+            let (status, raw) = h.send(bound_request()).await;
+            assert_eq!(status, 200, "{}", String::from_utf8_lossy(&raw));
+            assert_eq!(h.send(bound_request()).await.0, 401);
+            start["grant"].as_str().unwrap().to_owned()
+        }
+    };
+
+    let grant = provider_login("provider-user", None).await;
+    let (account, recovery) = (key(), key());
+    let did = device_id();
+    let registration = json!({
+        "username": "sso-user",
+        "display_name": "SSO user",
+        "oidc_grant": grant,
+        "recovery_auth_pub": b64(recovery.verifying_key().to_bytes()),
+        "recovery_wrapped_ak": b64([8u8; 72]),
+        "account_pub": b64(account.verifying_key().to_bytes()),
+        "device": device_req(&account, &did),
+    });
+    let (status, user) = h
+        .json("POST", "/v1/auth/register", None, registration.clone())
+        .await;
+    assert_eq!(status, 200, "{user}");
+    assert_eq!(
+        h.json("POST", "/v1/auth/register", None, registration)
+            .await
+            .0,
+        401
+    );
+
+    let prove = |grant: String, signer: SigningKey| {
+        let h = &h;
+        let did = did.clone();
+        async move {
+            let (_, start) = h
+                .json(
+                    "POST",
+                    "/v1/auth/start",
+                    None,
+                    json!({"username": "sso-user", "method": "oidc", "oidc_grant": grant}),
+                )
+                .await;
+            let challenge = start["challenge"].as_str().unwrap();
+            let message = format!("airlock-auth-v1\noidc\nsso-user\n{challenge}");
+            h.json("POST", "/v1/auth/finish", None, json!({
+                "username": "sso-user", "method": "oidc", "challenge": challenge,
+                "oidc_grant": grant, "device_id": did, "signature": b64(signer.sign(message.as_bytes()).to_bytes())
+            })).await
+        }
+    };
+    assert_eq!(
+        prove(provider_login("other-user", None).await, recovery.clone())
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        prove(provider_login("provider-user", None).await, key())
+            .await
+            .0,
+        401
+    );
+    let grant = provider_login("provider-user", None).await;
+    let (status, signed_in) = prove(grant.clone(), recovery.clone()).await;
+    assert_eq!(status, 200, "{signed_in}");
+    assert_eq!(signed_in["device_id"], did);
+    assert_eq!(signed_in["wrapped_ak"], b64([8u8; 72]));
+    assert_eq!(prove(grant, recovery).await.0, 401);
+    let actor = signed_in["token"].as_str().unwrap();
+    let link = provider_login("provider-user", Some(actor.to_owned())).await;
+    assert_eq!(
+        h.json(
+            "POST",
+            "/v1/auth/oidc/link",
+            Some(actor),
+            json!({"grant": link})
+        )
+        .await
+        .0,
+        200
+    );
+    let other = provider_login("other-user", Some(actor.to_owned())).await;
+    assert_eq!(
+        h.json(
+            "POST",
+            "/v1/auth/oidc/link",
+            Some(actor),
+            json!({"grant": other})
+        )
+        .await
+        .0,
+        409
+    );
+    provider_task.abort();
+}
+
+#[tokio::test]
+async fn upgrading_invalidates_sessions_that_could_have_been_cached() {
+    let (h, init) = Harness::ready().await;
+    let user = register(&h, "legacy-web").await;
+    let operator = init["operator_token"].as_str().unwrap();
+    for token in [&user.token, operator] {
+        let hash = crate::auth::token_hash(token);
+        h.st.tx(|tx| {
+            let path = format!("auth/token/{hash}");
+            let mut stored = tx.get_json::<Value>(&path)?.unwrap();
+            stored.as_object_mut().unwrap().remove("web_policy");
+            tx.put_json(&path, &stored)
+        })
+        .unwrap();
+    }
+    assert_eq!(h.get("/v1/me", Some(&user.token)).await.0, 401);
+    assert_eq!(h.get("/v1/sys/status", Some(operator)).await.0, 200);
+    assert_eq!(
+        sign_in(&h, &user.name, &user.auth, "passphrase", Some(&user.did))
+            .await
+            .0,
+        200
+    );
 }

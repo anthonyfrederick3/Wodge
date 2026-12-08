@@ -4,21 +4,25 @@
 import { type TemplateResult, html, nothing, render } from 'lit-html';
 import { ifDefined } from 'lit-html/directives/if-defined.js';
 import { ApiError, api, explain } from '../lib/api';
+import { canSignInWith } from '../lib/config';
+import { verifyWithProvider, type OidcGrant } from '../lib/oidc';
 import { warmKdf } from '../lib/crypto/keys';
 import { CryptoError } from '../lib/crypto/primitives';
 import {
   TooManyDevices,
+  passphraseProblem,
   passphraseStrength,
   recover,
   refreshHealth,
   session,
   signIn,
-  signUp,
+  signInWithOidc,
+  prepareSignUp,
   usernameProblem,
 } from '../lib/session';
 import { copy, fmtAgo, focusField, onEnter, saveText, segments, valueOf } from './ui';
 
-type Mode = 'signin' | 'signup' | 'recover';
+type Mode = 'signin' | 'signup' | 'recover' | 'oidc';
 
 interface InitResult {
   shares: string[];
@@ -42,8 +46,12 @@ const state = {
   displayName: '',
   passphrase: '',
   recoveryKey: '',
-  /** A recovery key waiting to be written down. Holds the gate open. */
+  enrollmentCode: '',
+  oidc: null as OidcGrant | null,
+  reprovision: false,
+  /** Keep the prepared keys in memory until the person saves the recovery key. */
   newKey: null as string | null,
+  enroll: null as (() => Promise<void>) | null,
   keySaved: false,
   devices: null as TooManyDevices | null,
   preset: PRESETS[2].label,
@@ -74,6 +82,9 @@ function update(): void {
 
 function setMode(mode: Mode): void {
   state.mode = mode;
+  state.oidc = null;
+  state.reprovision = false;
+  state.enrollmentCode = '';
   state.modeChosen = true;
   state.error = null;
   state.errors = {};
@@ -84,6 +95,7 @@ function setMode(mode: Mode): void {
 
 function describe(e: unknown, mode: Mode): string {
   if (e instanceof ApiError && e.status === 401) {
+    if (mode === 'oidc') return 'The recovery key or organization sign-in could not be verified. Start organization sign-in again.';
     return mode === 'recover' ? 'That recovery key does not belong to this username.' : 'Wrong username or passphrase.';
   }
   if (e instanceof ApiError && e.code === 'username_taken') return 'That username is taken. If it is yours, sign in instead.';
@@ -119,36 +131,65 @@ function submitSignIn(): void {
 }
 
 function submitSignUp(): void {
-  const strength = passphraseStrength(state.passphrase);
   state.errors = {
     username: usernameProblem(state.username) ?? undefined,
-    passphrase: strength.score < 2 ? 'Use at least 10 characters. A sentence works well.' : undefined,
+    passphrase: canSignInWith('passphrase') ? passphraseProblem(state.passphrase) ?? undefined : undefined,
   };
-  if (state.errors.username || state.errors.passphrase) return update();
+  if (state.reprovision && !state.enrollmentCode.trim()) state.errors.enrollmentCode = 'Enter the code from your admin.';
+  if (Object.values(state.errors).some(Boolean)) return update();
+  if (!canSignInWith('passphrase') && !state.oidc) return;
   void run('Creating your keys…', 'signup', async () => {
-    // The app is unlocked as soon as the account exists; keep this screen up
-    // until the recovery key has been written down.
-    state.newKey = '';
-    try {
-      const { recoveryKey } = await signUp({ username: state.username, displayName: state.displayName, passphrase: state.passphrase });
-      state.newKey = recoveryKey;
-      state.keySaved = false;
-    } catch (e) {
-      state.newKey = null;
-      throw e;
-    }
+    const { recoveryKey, enroll } = await prepareSignUp({
+      username: state.username,
+      displayName: state.displayName,
+      passphrase: canSignInWith('passphrase') ? state.passphrase : undefined,
+      oidcGrant: state.oidc?.grant,
+      enrollmentCode: state.reprovision ? state.enrollmentCode.trim() : undefined,
+    });
+    state.oidc = null;
+    state.enrollmentCode = '';
+    state.newKey = recoveryKey;
+    state.enroll = enroll;
+    state.keySaved = false;
   });
 }
 
 function submitRecover(): void {
-  const strength = passphraseStrength(state.passphrase);
   state.errors = {
     username: state.username.trim() ? undefined : 'Enter your username.',
     recoveryKey: state.recoveryKey.replace(/[^a-z0-9]/gi, '').length >= 32 ? undefined : 'A recovery key has 8 groups of 4 characters.',
-    passphrase: strength.score < 2 ? 'Use at least 10 characters. A sentence works well.' : undefined,
+    passphrase: passphraseProblem(state.passphrase) ?? undefined,
   };
   if (Object.values(state.errors).some(Boolean)) return update();
   void run('Recovering…', 'recover', () => recover(state.username, state.recoveryKey, state.passphrase));
+}
+
+function startOidc(): void {
+  const reprovision = state.reprovision;
+  void run('Waiting for your organization…', 'oidc', async () => {
+    const verified = await verifyWithProvider();
+    state.oidc = verified;
+    if (verified.username) state.username = verified.username;
+    state.mode = verified.username && !reprovision ? 'oidc' : 'signup';
+    state.modeChosen = true;
+    state.focus = true;
+  });
+}
+
+function submitOidc(): void {
+  const verified = state.oidc;
+  if (!verified?.username || !state.recoveryKey.trim()) return;
+  void run('Unlocking…', 'oidc', async () => {
+    await signInWithOidc(verified.username!, state.recoveryKey, verified.grant);
+    state.oidc = null;
+    state.mode = 'signin';
+  });
+}
+
+function beginReprovision(): void {
+  setMode('signup');
+  state.reprovision = true;
+  update();
 }
 
 // ----------------------------------------------------------------- views
@@ -214,44 +255,73 @@ function signInView(): TemplateResult {
   return html`<div class="gate-card">
     <header>
       <h1>${known ? `Welcome back, ${known.displayName}` : 'Sign in to AstroNote'}</h1>
-      <p class="muted">Your passphrase stays in this browser. It unlocks the keys that decrypt your data here.</p>
+      <p class="muted">Unlock your keys to decrypt your data in this browser.</p>
     </header>
     ${session.notice ? html`<div class="callout"><rux-status status="standby"></rux-status><span>${session.notice}</span></div>` : nothing}
-    ${modeSwitch()}
-    <form class="stack" @submit=${(e: Event) => e.preventDefault()} @keydown=${onEnter(submitSignIn)}>
-      ${usernameField('username')} ${passphraseField('Passphrase', 'current-password', false)} ${errorBox(state.error)}
-      <rux-button class="block" ?disabled=${!!state.busy} @click=${submitSignIn}>${state.busy ?? 'Unlock'}</rux-button>
-    </form>
-    <div class="gate-foot">
+    ${canSignInWith('passphrase') ? html`
+      ${modeSwitch()}
+      <form class="stack" @submit=${(e: Event) => e.preventDefault()} @keydown=${onEnter(submitSignIn)}>
+        ${usernameField('username')} ${passphraseField('Passphrase', 'current-password', false)}
+        <rux-button class="block" ?disabled=${!!state.busy} @click=${submitSignIn}>Unlock</rux-button>
+      </form>
       <button type="button" class="linkish" @click=${() => setMode('recover')}>Forgot your passphrase?</button>
-    </div>
+    ` : nothing}
+    ${canSignInWith('oidc') ? oidcButton() : nothing}
+    ${errorBox(state.error)}
+    <button type="button" class="linkish" @click=${beginReprovision}>I have an enrollment code</button>
     ${devNote()}
   </div>`;
 }
 
+function oidcButton(): TemplateResult {
+  return html`<rux-button ?disabled=${!!state.busy} @click=${startOidc}>
+    ${state.busy ?? 'Sign in with your organization'}
+  </rux-button>`;
+}
+
+function oidcUnlockView(): TemplateResult {
+  return html`<div class="gate-card">
+    <h1>Unlock your account</h1>
+    <p class="muted">Enter the recovery key for ${state.oidc?.username}.</p>
+    <rux-input label="Recovery key" type="password" autocomplete="off" .value=${state.recoveryKey}
+      @ruxinput=${(e: Event) => (state.recoveryKey = valueOf(e))}
+      @keydown=${onEnter(submitOidc)}></rux-input>
+    ${errorBox(state.error)}
+    <rux-button ?disabled=${!!state.busy} @click=${submitOidc}>${state.busy ?? 'Unlock'}</rux-button>
+    <button type="button" class="linkish" @click=${() => setMode('signin')}>Back to sign in</button>
+    ${oidcButton()}
+  </div>`;
+}
+
 function signUpView(): TemplateResult {
+  const passphrase = canSignInWith('passphrase');
+  const enrolled = passphrase || !!state.oidc;
   return html`<div class="gate-card">
     <header>
-      <h1>Create your account</h1>
-      <p class="muted">
-        Passwords, files and messages are encrypted in this browser before they are sent. The server stores only what it
-        cannot read.
-      </p>
+      <h1>${state.reprovision ? 'Set up your replacement identity' : 'Create your account'}</h1>
+      <p class="muted">${state.reprovision ? 'Use the enrollment code from your administrator to create new encryption keys.' : 'Your browser encrypts your data before sending it.'}</p>
     </header>
-    ${modeSwitch()}
-    <form class="stack" @submit=${(e: Event) => e.preventDefault()} @keydown=${onEnter(submitSignUp)}>
-      ${usernameField('username', 'People use this to send you messages and files.')}
-      <rux-input
-        label="Name"
-        name="name"
-        autocomplete="name"
-        placeholder="Optional"
-        .value=${state.displayName}
-        @ruxinput=${(e: Event) => (state.displayName = valueOf(e))}
-      ></rux-input>
-      ${passphraseField('Passphrase', 'new-password', true)} ${errorBox(state.error)}
-      <rux-button class="block" ?disabled=${!!state.busy} @click=${submitSignUp}>${state.busy ?? 'Create account'}</rux-button>
-    </form>
+    ${enrolled ? html`
+      <form class="stack" @submit=${(e: Event) => e.preventDefault()} @keydown=${onEnter(submitSignUp)}>
+        ${usernameField('username', 'People use this to find you.')}
+        ${state.reprovision ? html`
+          <rux-input label="Enrollment code" type="password" autocomplete="off"
+            ?invalid=${!!state.errors.enrollmentCode}
+            error-text=${ifDefined(state.errors.enrollmentCode)}
+            .value=${state.enrollmentCode}
+            @ruxinput=${(e: Event) => (state.enrollmentCode = valueOf(e))}></rux-input>
+        ` : html`
+          <rux-input label="Name" autocomplete="name" placeholder="Optional" .value=${state.displayName}
+            @ruxinput=${(e: Event) => (state.displayName = valueOf(e))}></rux-input>
+        `}
+        ${passphrase ? passphraseField('Passphrase', 'new-password', true) : nothing}
+        <rux-button ?disabled=${!!state.busy} @click=${submitSignUp}>
+          ${state.busy ?? (state.reprovision ? 'Create new identity' : 'Create account')}
+        </rux-button>
+      </form>
+    ` : oidcButton()}
+    ${errorBox(state.error)}
+    <button type="button" class="linkish" @click=${() => setMode('signin')}>Back to sign in</button>
     ${devNote()}
   </div>`;
 }
@@ -293,17 +363,23 @@ function devNote(): TemplateResult | typeof nothing {
 }
 
 function newKeyView(key: string): TemplateResult {
-  const done = () => {
+  const done = () => run('Creating your account…', 'signup', async () => {
+    if (!state.keySaved || !state.enroll) return;
+    await state.enroll();
+    state.enroll = null;
     state.newKey = null;
     state.mode = 'signin';
-    update();
+  });
+  const cancel = () => {
+    state.enroll = null;
+    state.newKey = null;
+    setMode('signin');
   };
   return html`<div class="gate-card wide">
     <header>
       <h1>Save your recovery key</h1>
       <p class="muted">
-        If you forget your passphrase, this key is the only way back in. Nobody can reset it for you, because nobody else
-        can read your data. Keep it somewhere safe that is not this device.
+        Save this key before creating your account. You need it for account recovery or after organization sign-in.
       </p>
     </header>
     <div class="keybox big" aria-label="Recovery key">${key}</div>
@@ -315,7 +391,7 @@ function newKeyView(key: string): TemplateResult {
         @click=${() =>
           saveText(
             'astronote-recovery-key.txt',
-            `AstroNote recovery key for ${session.unlocked?.me.username ?? 'your account'}\n\n${key}\n\nWith your username, this key opens your account and lets its holder set a new passphrase.\nKeep it offline.\n`,
+            `AstroNote recovery key for ${state.username || 'your account'}\n\n${key}\n\nKeep this key private. It can unlock your account data.\nKeep it offline.\n`,
           )}
         >Download</rux-button
       >
@@ -328,7 +404,9 @@ function newKeyView(key: string): TemplateResult {
       }}
       >I saved my recovery key</rux-checkbox
     >
-    <rux-button class="block" ?disabled=${!state.keySaved} @click=${done}>Open my vault</rux-button>
+    ${errorBox(state.error)}
+    <rux-button class="block" ?disabled=${!state.keySaved || !!state.busy} @click=${done}>${state.busy ?? 'Create account'}</rux-button>
+    <button type="button" class="linkish" ?disabled=${!!state.busy} @click=${cancel}>Cancel</button>
   </div>`;
 }
 
@@ -580,6 +658,7 @@ function view(): TemplateResult | typeof nothing {
       if (state.devices) return devicesView(state.devices);
       if (state.mode === 'signup') return signUpView();
       if (state.mode === 'recover') return recoverView();
+      if (state.mode === 'oidc') return oidcUnlockView();
       return signInView();
   }
 }
@@ -592,8 +671,7 @@ export function renderGate(): void {
     state.error = null;
     state.focus = true;
     if (phase === 'signed-out') {
-      // A browser that has never held an account most likely needs a new one.
-      if (!state.modeChosen) state.mode = session.remembered ? 'signin' : 'signup';
+      if (!state.modeChosen) state.mode = 'signin';
       if (!state.username && session.remembered) state.username = session.remembered.username;
       warmKdf();
     }
