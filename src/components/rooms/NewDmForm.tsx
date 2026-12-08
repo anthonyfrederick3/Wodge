@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useCreateDm } from "../../hooks/rooms/useCreateDm";
 import { Button } from "../primitives/Button";
 import { InlineError } from "../primitives/InlineError";
-import { Input } from "../primitives/Input";
+import { PeoplePicker } from "./PeoplePicker";
 
 /**
- * Start a direct message with a user id. On success it clears the field and
+ * Start a direct message with a user id (suggested by name as you type). On success it clears the field and
  * hands the new room id to `onCreated` (the App navigates to it). Failures
  * (invalid user, server error) surface inline.
  */
@@ -32,15 +32,13 @@ export function NewDmForm({ onCreated }: { onCreated: (roomId: string) => void }
       }}
     >
       <div className="flex min-w-0 gap-2">
-        <Input
+        <PeoplePicker
           value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-          }}
-          placeholder="bob or @user:server"
-          aria-label="User id to message"
+          onChange={setValue}
+          placeholder="Name or @user:server"
+          ariaLabel="User id to message"
           invalid={createDm.isError}
-          // min-w-0 lets the input shrink in this flex row (avoids the input's
+          // min-w-0 lets the field shrink in this flex row (avoids the input's
           // intrinsic min-width forcing the rail to overflow horizontally).
           className="min-w-0 flex-1"
         />

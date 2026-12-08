@@ -543,6 +543,16 @@ pub struct PublicRoomDto {
     pub member_count: u64,
 }
 
+/// A person found by `search_users` (contract `UserSearchResultDTO`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSearchResultDto {
+    pub user_id: String,
+    pub display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_mxc: Option<String>,
+}
+
 /// One page of public-directory results (contract `Page<PublicRoomDTO>`).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

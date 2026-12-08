@@ -36,7 +36,7 @@ describe("NewRoomForm", () => {
 
     await user.type(screen.getByRole("textbox", { name: /channel name/i }), "Project X");
     await user.type(
-      screen.getByRole("textbox", { name: /invite people/i }),
+      screen.getByRole("combobox", { name: /invite people/i }),
       "@bob:agency.gov, @carol:agency.gov",
     );
     await user.click(screen.getByRole("button", { name: /create channel/i }));

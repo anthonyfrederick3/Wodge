@@ -59,6 +59,7 @@ import type {
   AdminUserUpdate,
   MemberDTO,
   PowerLevelsDTO,
+  UserSearchResultDTO,
 } from "@chat/contracts/dtos/admin";
 import type { Page } from "@chat/contracts/dtos/page";
 import { paginate } from "../pagination";
@@ -2056,6 +2057,41 @@ export class WebDataLayer implements MatrixDataLayer {
     const dto: RoomDTO = room ? roomToDto(room, client) : minimalDmDto(roomId, target);
     this.emit({ type: "room.updated", roomId: dto.id });
     return dto;
+  }
+  async searchUsers(term: string, limit: number): Promise<UserSearchResultDTO[]> {
+    const client = this.requireClient();
+    requirePositiveLimit(limit);
+    const q = term.trim();
+    if (!q) return [];
+    const me = client.getUserId();
+    const found = new Map<string, UserSearchResultDTO>();
+    const add = (userId: string, displayName?: string | null, avatarMxc?: string | null) => {
+      if (userId === me || found.has(userId) || found.size >= limit) return;
+      const name = displayName?.trim() ?? "";
+      found.set(userId, {
+        userId,
+        displayName: name !== "" ? name : localpartOf(userId),
+        ...(avatarMxc ? { avatarMxc } : {}),
+      });
+    };
+    try {
+      // The homeserver's directory ranks its own matches, so they come first.
+      const res = await client.searchUserDirectory({ term: q, limit });
+      for (const u of res.results) add(u.user_id, u.display_name, u.avatar_url);
+    } catch {
+      // Directory unavailable (disabled, rate-limited, offline): fall through
+      // to the people this client already knows, so typing still suggests.
+    }
+    // People from rooms already synced, which a restrictive directory may omit.
+    const needle = q.toLowerCase();
+    for (const user of client.getUsers()) {
+      if (found.size >= limit) break;
+      const name = user.displayName ?? "";
+      if (user.userId.toLowerCase().includes(needle) || name.toLowerCase().includes(needle)) {
+        add(user.userId, name, user.avatarUrl);
+      }
+    }
+    return [...found.values()];
   }
   async searchPublicRooms(
     query: string,

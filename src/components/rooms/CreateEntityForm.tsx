@@ -3,6 +3,7 @@ import { parseInviteList } from "../../lib/format";
 import { Button } from "../primitives/Button";
 import { InlineError } from "../primitives/InlineError";
 import { Input } from "../primitives/Input";
+import { PeoplePicker } from "./PeoplePicker";
 import { VisibilityToggle, type Visibility } from "../primitives/VisibilityToggle";
 
 /** The create mutation a {@link CreateEntityForm} drives (room or space). */
@@ -95,13 +96,12 @@ export function CreateEntityForm<T>({
         {visibility === "private" ? privateHint : publicHint}
       </p>
 
-      <Input
+      <PeoplePicker
+        multiple
         value={invite}
-        onChange={(e) => {
-          setInvite(e.target.value);
-        }}
-        placeholder="Invite people (comma-separated)"
-        aria-label="Invite people"
+        onChange={setInvite}
+        placeholder="Invite people (type a name; comma-separated)"
+        ariaLabel="Invite people"
       />
 
       {showEncryptionToggle && (

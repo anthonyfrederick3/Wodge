@@ -29,6 +29,7 @@ import type {
   AdminUserUpdate,
   MemberDTO,
   PowerLevelsDTO,
+  UserSearchResultDTO,
 } from "@chat/contracts/dtos/admin";
 import type { Page } from "@chat/contracts/dtos/page";
 import type { PushStatusDTO } from "@chat/contracts/dtos/push";
@@ -947,6 +948,39 @@ export class InMemoryDataLayer implements MatrixDataLayer {
   ): Promise<Page<PublicRoomDTO>> {
     this.requireSession();
     return paginate(filterDirectory(this.spaceDirectory, query), cursor, limit);
+  }
+
+  async searchUsers(term: string, limit: number): Promise<UserSearchResultDTO[]> {
+    const session = this.requireSession();
+    requirePositiveLimit(limit);
+    const needle = term.trim().toLowerCase();
+    if (!needle) return [];
+    // Everyone this layer knows of: members of any room, plus server accounts.
+    const people = new Map<string, UserSearchResultDTO>();
+    for (const list of this.members.values()) {
+      for (const m of list) {
+        if (!people.has(m.userId)) {
+          people.set(m.userId, {
+            userId: m.userId,
+            displayName: m.displayName,
+            ...(m.avatarMxc ? { avatarMxc: m.avatarMxc } : {}),
+          });
+        }
+      }
+    }
+    for (const u of this.adminUsers.values()) {
+      if (!people.has(u.userId) && !u.deactivated) {
+        people.set(u.userId, { userId: u.userId, displayName: u.displayName ?? u.userId });
+      }
+    }
+    people.delete(session.userId);
+    return [...people.values()]
+      .filter(
+        (p) =>
+          p.userId.toLowerCase().includes(needle) || p.displayName.toLowerCase().includes(needle),
+      )
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .slice(0, limit);
   }
 
   async createDm(userId: string): Promise<RoomDTO> {
