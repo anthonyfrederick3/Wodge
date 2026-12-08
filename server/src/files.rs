@@ -125,7 +125,10 @@ fn readable(
             Some(rec) if rec.link && has_capability(&rec, headers) => Ok(rec),
             _ => {
                 // Slow down anyone guessing links.
-                if st.limiter.hit(&format!("link-miss:{}", ip.key()), 30, 60_000) {
+                if st
+                    .limiter
+                    .hit(&format!("link-miss:{}", ip.key()), 30, 60_000)
+                {
                     Err(ApiError::Unauthorized)
                 } else {
                     Err(ApiError::RateLimited)
@@ -212,12 +215,7 @@ pub async fn create(
 
 /// Stream one request body to disk. Memory use is one buffer, whatever the
 /// chunk size.
-async fn write_body(
-    path: &std::path::Path,
-    body: Body,
-    max: usize,
-    fsync: bool,
-) -> ApiResult<u64> {
+async fn write_body(path: &std::path::Path, body: Body, max: usize, fsync: bool) -> ApiResult<u64> {
     let file = tokio::fs::File::create(path).await?;
     let mut writer = tokio::io::BufWriter::with_capacity(1 << 20, file);
     let mut stream = body.into_data_stream();
@@ -338,11 +336,7 @@ pub async fn complete(
         tx.put_json(&path, &rec)?;
         Ok(rec)
     })?;
-    st.push_user(
-        &session.uid,
-        session.did.as_deref(),
-        &ServerMsg::Files,
-    );
+    st.push_user(&session.uid, session.did.as_deref(), &ServerMsg::Files);
     Ok(Json(public(&rec)))
 }
 
@@ -384,11 +378,7 @@ pub async fn set_link(
         }
         Ok(rec)
     })?;
-    st.push_user(
-        &session.uid,
-        session.did.as_deref(),
-        &ServerMsg::Files,
-    );
+    st.push_user(&session.uid, session.did.as_deref(), &ServerMsg::Files);
     Ok(Json(public(&rec)))
 }
 
@@ -458,11 +448,7 @@ pub async fn delete(
     })?;
     st.blobs.remove(&id).await?;
     if rec.state == "ready" {
-        st.push_user(
-            &session.uid,
-            session.did.as_deref(),
-            &ServerMsg::Files,
-        );
+        st.push_user(&session.uid, session.did.as_deref(), &ServerMsg::Files);
     }
     Ok(Json(dto::DONE))
 }

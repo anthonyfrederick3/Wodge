@@ -171,7 +171,10 @@ pub async fn rotate(
     Ok(Json(dto::Rotated { term }))
 }
 
-pub async fn status(State(st): State<AppState>, _op: Operator) -> ApiResult<Json<dto::ServerStatus>> {
+pub async fn status(
+    State(st): State<AppState>,
+    _op: Operator,
+) -> ApiResult<Json<dto::ServerStatus>> {
     let keyring = st.barrier.keyring()?;
     let counts = st.tx(|tx| {
         Ok(dto::Counts {
@@ -189,7 +192,9 @@ pub async fn status(State(st): State<AppState>, _op: Operator) -> ApiResult<Json
     let terms = keyring.terms().into_iter();
     Ok(Json(dto::ServerStatus {
         term: keyring.active_term(),
-        terms: terms.map(|(term, created)| dto::Term { term, created }).collect(),
+        terms: terms
+            .map(|(term, created)| dto::Term { term, created })
+            .collect(),
         encryptions_since_unseal: keyring.encryptions.load(Ordering::Relaxed),
         uptime_s: st.started.elapsed().as_secs(),
         connections: st.conns.len(),

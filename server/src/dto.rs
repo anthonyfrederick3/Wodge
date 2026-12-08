@@ -248,10 +248,14 @@ pub enum ServerMsg {
         prekeys: u64,
     },
     /// Queued envelopes, oldest first.
-    Batch { items: Vec<Envelope> },
+    Batch {
+        items: Vec<Envelope>,
+    },
     /// The queue has been sent.
     Synced,
-    Msg { env: Envelope },
+    Msg {
+        env: Envelope,
+    },
     Sent {
         rid: u64,
         #[serde(flatten)]
@@ -262,18 +266,25 @@ pub enum ServerMsg {
         #[serde(flatten)]
         error: ErrorBody,
     },
-    Pong { n: u64, time: u64 },
+    Pong {
+        n: u64,
+        time: u64,
+    },
     /// Another connection of the same device took over.
     Replaced,
     /// Another device of this account changed something.
-    Vault { rev: u64 },
+    Vault {
+        rev: u64,
+    },
     Files,
     Devices,
     Error {
         #[serde(flatten)]
         error: ErrorBody,
     },
-    Invalid { message: String },
+    Invalid {
+        message: String,
+    },
 }
 
 impl ServerMsg {
@@ -395,7 +406,10 @@ mod parity {
         }
 
         fn fields(&self, name: &str) -> Vec<(String, String, bool)> {
-            let fields = self.types.get(name).unwrap_or_else(|| panic!("{name} is not in wire.json"));
+            let fields = self
+                .types
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} is not in wire.json"));
             let fields = fields.as_object().unwrap().iter();
             fields
                 .map(|(k, ty)| {
@@ -414,7 +428,8 @@ mod parity {
         /// a missing, extra, renamed or retyped field on either side shows.
         fn check<T: Serialize + DeserializeOwned>(&mut self, name: &str) -> T {
             let trip = |v: &Value| {
-                let typed: T = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{name}: {e}\n{v}"));
+                let typed: T = serde_json::from_value(v.clone())
+                    .unwrap_or_else(|e| panic!("{name}: {e}\n{v}"));
                 assert_eq!(&serde_json::to_value(&typed).unwrap(), v, "{name}");
                 typed
             };
@@ -531,8 +546,8 @@ mod parity {
             "ClientMsg.ping": messaging::ClientMsg,
         }
         for t in [
-            "ready", "batch", "synced", "msg", "sent", "failed", "pong", "replaced", "vault", "files",
-            "devices", "error", "invalid",
+            "ready", "batch", "synced", "msg", "sent", "failed", "pong", "replaced", "vault",
+            "files", "devices", "error", "invalid",
         ] {
             let msg: ServerMsg = s.check(&format!("ServerMsg.{t}"));
             assert_eq!(event_name(&msg), t);

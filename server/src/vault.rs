@@ -150,7 +150,10 @@ pub async fn put(
             ));
         }
         if existing.is_none() && tx.count(&format!("kv/{uid}/m/"))? >= MAX_ITEMS {
-            return Err(ApiError::Conflict("vault_full", json!({ "max": MAX_ITEMS })));
+            return Err(ApiError::Conflict(
+                "vault_full",
+                json!({ "max": MAX_ITEMS }),
+            ));
         }
         let now = now_ms();
         let v = current + 1;

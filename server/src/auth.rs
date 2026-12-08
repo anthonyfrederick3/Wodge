@@ -231,7 +231,9 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
 
 impl ClientIp {
     pub fn key(&self) -> String {
-        self.0.map(|ip| ip.to_string()).unwrap_or_else(|| "-".into())
+        self.0
+            .map(|ip| ip.to_string())
+            .unwrap_or_else(|| "-".into())
     }
 }
 

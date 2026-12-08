@@ -275,7 +275,8 @@ impl Barrier {
             &seal_raw(&unseal_key, b"airlock/root-key", &root[..]),
         )?;
         core_put(&tx, "keyring", &keyring.to_wrapped())?;
-        let parts = shamir::split(&unseal_key[..], shares, threshold).map_err(ApiError::internal)?;
+        let parts =
+            shamir::split(&unseal_key[..], shares, threshold).map_err(ApiError::internal)?;
         tx.commit()?;
 
         *self.keyring.write() = Some(Arc::new(keyring));
@@ -407,7 +408,10 @@ mod tests {
         assert_eq!(barrier.unseal(&store, &shares[1]).unwrap().progress, 2);
         // The third one opens it.
         assert!(!barrier.unseal(&store, &shares[4]).unwrap().sealed);
-        assert_eq!(barrier.keyring().unwrap().decrypt("p", &ct).unwrap(), b"secret");
+        assert_eq!(
+            barrier.keyring().unwrap().decrypt("p", &ct).unwrap(),
+            b"secret"
+        );
 
         // A forged share is rejected and clears the attempt.
         barrier.seal();

@@ -198,7 +198,9 @@ async fn run(socket: WebSocket, st: AppState) {
         }
         other => {
             let err = other.err().unwrap_or(ApiError::Unauthorized);
-            let _ = sink.send(text(ServerMsg::Error { error: err.body() })).await;
+            let _ = sink
+                .send(text(ServerMsg::Error { error: err.body() }))
+                .await;
             let _ = sink.close().await;
             return;
         }
@@ -229,9 +231,7 @@ async fn run(socket: WebSocket, st: AppState) {
         let _ = sink.close().await;
     });
 
-    let prekeys = st
-        .tx(|tx| tx.count(&format!("id/opk/{did}/")))
-        .unwrap_or(0);
+    let prekeys = st.tx(|tx| tx.count(&format!("id/opk/{did}/"))).unwrap_or(0);
     let _ = out.send(text(ServerMsg::Ready {
         device: did.clone(),
         time: now_ms(),
@@ -269,7 +269,10 @@ async fn run(socket: WebSocket, st: AppState) {
             }) => {
                 let reply = match send(&st, &session, SendReq { peer, recipients }) {
                     Ok(sent) => ServerMsg::Sent { rid, sent },
-                    Err(e) => ServerMsg::Failed { rid, error: e.body() },
+                    Err(e) => ServerMsg::Failed {
+                        rid,
+                        error: e.body(),
+                    },
                 };
                 let _ = out.send(text(reply));
             }
