@@ -55,6 +55,8 @@ export type AuditAction =
   | "user_created"
   | "user_deactivated"
   | "user_password_reset"
+  | "user_admin_changed"
+  | "user_profile_cleared"
   // Push
   | "push_token_registered"
   | "push_token_invalidated";

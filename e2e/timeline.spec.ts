@@ -44,6 +44,13 @@ test.describe("timeline virtualization (scaleroom)", () => {
 
     // Anchor-on-prepend: the message stays put. Poll so we compare once the refetch +
     // anchor layout effect have settled (older rows prepend ABOVE, off-screen).
+    //
+    // Tolerance note: the residual is the virtualizer's estimate→measure settling of the
+    // overscan rows above the anchor (estimateSize is a rough 84px; real rows measure a
+    // frame later), so the exact px is environment-sensitive — observed <120 on local
+    // macOS Chromium but a deterministic ~136 on headless Linux CI. A *broken* anchor
+    // drifts by the whole prepended page (~thousands of px), so a generous 200px bound
+    // still cleanly distinguishes "anchored" from "jumped" without being flaky per-env.
     await expect
       .poll(
         async () => {
@@ -52,7 +59,7 @@ test.describe("timeline virtualization (scaleroom)", () => {
         },
         { timeout: 5000 },
       )
-      .toBeLessThan(120);
+      .toBeLessThan(200);
 
     // The window actually grew: scrolling back to the top now reveals deeper history
     // (message 200 was not loaded before) — still windowed until it enters the viewport.

@@ -4,15 +4,27 @@
     "defaultUrl": "https://REPLACE-WITH-YOUR-HOMESERVER"
   },
   "branding": {
-    "appName": "Chat"
+    "appName": "AstroNote"
   },
   "features": {
     "allowPasswordLogin": true,
     "allowSso": false
   },
-  "boards": {
-    "editPowerLevel": 0,
-    "managerPowerLevel": 50
-  },
-  "boardServiceUserId": "@jam-sync:REPLACE-WITH-YOUR-SERVER-NAME"
+  "addons": {
+    "boards": {
+      "serviceUserId": "@jam-sync:REPLACE-WITH-YOUR-SERVER-NAME",
+      "editPowerLevel": 0,
+      "managerPowerLevel": 50
+    },
+    "design": {
+      "serviceUserId": "@design-sync:REPLACE-WITH-YOUR-SERVER-NAME"
+    },
+    "forge": {
+      "origin": "https://forge.REPLACE-WITH-YOUR-SERVER-NAME"
+    },
+    "workspace": {
+      "origin": "https://workspace.REPLACE-WITH-YOUR-SERVER-NAME",
+      "serviceUserId": "@workspace-sync:REPLACE-WITH-YOUR-SERVER-NAME"
+    }
+  }
 }

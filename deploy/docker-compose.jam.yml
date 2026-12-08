@@ -26,7 +26,7 @@ services:
   jam-sync:
     build:
       # The repo root, not jam-sync/: the relay's file: dependencies
-      # (board-identity, chat-acl-bridge) live beside it.
+      # (board-identity, chat-acl-bridge, chat-gateway-kit) live beside it.
       context: ..
       dockerfile: jam-sync/Dockerfile
     restart: unless-stopped

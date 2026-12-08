@@ -64,7 +64,13 @@ const roomDetail = (id: string, name: string): RoomDetailDTO => ({
   spaceIds: [],
 });
 
-const setup = () => {
+// The board/design tiers are wired (enabled) by default so board-functionality
+// tests exercise the normal, enabled path. A test that needs a tier OFF passes the
+// flag — under the registry, an unwired tier hides its create affordance.
+const SERVICE_BOARD = "@jam-sync:agency.gov";
+const SERVICE_DESIGN = "@design-sync:agency.gov";
+
+const setup = ({ board = true, design = true }: { board?: boolean; design?: boolean } = {}) => {
   const layer = new InMemoryDataLayer({ session: SESSION });
   layer.seed({
     rooms: [roomDetail(ROOM_A, "Room A"), roomDetail(ROOM_B, "Room B")],
@@ -93,6 +99,8 @@ const setup = () => {
       media.set(mxc, blob);
       return Promise.resolve(mxc);
     },
+    ...(board ? { boardServiceUserId: SERVICE_BOARD } : {}),
+    ...(design ? { designServiceUserId: SERVICE_DESIGN } : {}),
   };
   return { layer, host, uploaded, resolvedMedia };
 };
@@ -631,6 +639,7 @@ describe("ActivitiesPanel", () => {
     const host = {
       layer: layer as MatrixDataLayer,
       userId: SESSION.userId,
+      boardServiceUserId: SERVICE_BOARD,
       uploadMedia: () =>
         new Promise<string>((resolve) => {
           release.push(() => {
@@ -697,6 +706,7 @@ describe("ActivitiesPanel", () => {
     const host = {
       layer: layer as MatrixDataLayer,
       userId: SESSION.userId,
+      boardServiceUserId: SERVICE_BOARD,
       uploadMedia: () => Promise.reject(new Error("media rejected")),
     };
     renderPanel(<ActivitiesPanel engine={createFakeEngine()} roomId={ROOM_A} {...host} />, layer);
@@ -720,6 +730,7 @@ describe("ActivitiesPanel", () => {
     const host = {
       layer: layer as MatrixDataLayer,
       userId: SESSION.userId,
+      boardServiceUserId: SERVICE_BOARD,
       uploadMedia: () => {
         uploads += 1;
         return new Promise<string>((resolve) => {
@@ -750,6 +761,7 @@ describe("ActivitiesPanel", () => {
     const host = {
       layer: layer as MatrixDataLayer,
       userId: SESSION.userId,
+      boardServiceUserId: SERVICE_BOARD,
       uploadMedia: () =>
         new Promise<string>((_resolve, r) => {
           reject = r as (error: Error) => void;
@@ -2201,10 +2213,10 @@ describe("ActivitiesPanel — the design service invite", () => {
     });
   });
 
-  it("does not invite or degrade when no design tier is configured", async () => {
-    const { host, layer } = setup();
-    const invites = recordInvites(layer);
-    // No designServiceUserId prop: the design tier is absent.
+  it("offers no New design board affordance when the design tier is off", async () => {
+    // Registry semantics: design off (no service wired) hides the whole surface, so
+    // there is no design-board affordance to invite or degrade in the first place.
+    const { host, layer } = setup({ design: false });
     renderPanel(
       <ActivitiesPanel
         engine={createFakeEngine({ kind: "jam" })}
@@ -2217,12 +2229,41 @@ describe("ActivitiesPanel — the design service invite", () => {
 
     await screen.findByText(/can.t create boards here/i);
     await userEvent.click(screen.getByRole("button", { name: "Enable boards" }));
-    await createDesignBoard();
-    await screen.findByText("Design one");
-    await new Promise((r) => setTimeout(r, 0));
+    // The board (jam) tier is still on, so + New exists — but the design item is gone.
+    await userEvent.click(await screen.findByRole("button", { name: "+ New" }));
+    expect(screen.getByRole("menuitem", { name: /new jam board/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /new design board/i })).toBeNull();
+  });
 
-    expect(invites).toEqual([]);
-    expect(screen.queryByText(/design service couldn.t be added/i)).toBeNull();
+  it("offers no New jam board affordance when the board tier is off", async () => {
+    // Boards off (no relay wired): the jam affordance is gone; design remains.
+    const { host, layer } = setup({ board: false });
+    renderPanel(
+      <ActivitiesPanel
+        engine={createFakeEngine({ kind: "jam" })}
+        designEngine={createFakeEngine({ kind: "design" })}
+        roomId={ROOM_A}
+        {...host}
+      />,
+      layer,
+    );
+
+    await screen.findByText(/can.t create boards here/i);
+    await userEvent.click(screen.getByRole("button", { name: "Enable boards" }));
+    await userEvent.click(await screen.findByRole("button", { name: "+ New" }));
+    expect(screen.queryByRole("menuitem", { name: /new jam board/i })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: /new design board/i })).toBeInTheDocument();
+  });
+
+  it("leaves no board surface when every board tier is off", async () => {
+    // Off hides the whole surface: no Boards section, no "Enable boards", no + New.
+    const { host, layer } = setup({ board: false, design: false });
+    renderPanel(<ActivitiesPanel engine={createFakeEngine()} roomId={ROOM_A} {...host} />, layer);
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: /^Boards$/ })).toBeNull();
+    });
+    expect(screen.queryByText(/can.t create boards here/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "+ New" })).toBeNull();
   });
 
   it("invites BOTH principals independently — board service on enable, design service on the first design board", async () => {
@@ -2258,5 +2299,105 @@ describe("ActivitiesPanel — the design service invite", () => {
     // The board service was invited exactly once, by the enable: a design
     // board's creation never re-touches it.
     expect(invites.filter((id) => id === BOARD)).toHaveLength(1);
+  });
+});
+
+describe("ActivitiesPanel — workspace", () => {
+  const WORKSPACE_ORIGIN = "https://cryptpad.example.org";
+
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => "blob:workspace");
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  const setupWorkspace = () => {
+    const layer = new InMemoryDataLayer({ session: SESSION });
+    layer.seed({
+      // Workspace requires E2EE — the pad seals its session key in a megolm event.
+      rooms: [
+        {
+          ...roomDetail(ROOM_A, "Room A"),
+          encryption: { kind: "e2ee", algorithm: "m.megolm.v1.aes-sha2" },
+        },
+      ],
+      powerLevels: { [ROOM_A]: adminPowerLevels() },
+      // A room's document list is for its MEMBERS, so the acting user has to be one.
+      members: {
+        [ROOM_A]: [
+          {
+            userId: SESSION.userId,
+            displayName: "Alice",
+            powerLevel: 100,
+            role: "admin",
+            presence: "online",
+            membership: "join",
+          },
+        ],
+      },
+    });
+    const host = {
+      layer: layer as MatrixDataLayer,
+      userId: SESSION.userId,
+      uploadMedia: () => Promise.resolve("mxc://agency.gov/x"),
+    };
+    return { layer, host };
+  };
+
+  /** A document shared into this room, as the room's Workspace list reads it. */
+  const seedDoc = async (layer: InMemoryDataLayer, title: string) => {
+    const doc = await layer.createWorkspaceDoc("doc", title, "");
+    await layer.grantWorkspaceAccess(doc.docId, { kind: "room", value: ROOM_A }, "edit");
+    return doc;
+  };
+
+  it("offers New document, creates one and opens its editor", async () => {
+    const { layer, host } = setupWorkspace();
+    renderPanel(
+      <ActivitiesPanel
+        engine={createFakeEngine()}
+        roomId={ROOM_A}
+        workspaceOrigin={WORKSPACE_ORIGIN}
+        {...host}
+      />,
+      layer,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "+ New" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /new document/i }));
+    // The pad opens: the host iframe mounts, pinned to the configured CryptPad origin.
+    const frame = await screen.findByTitle("Untitled document");
+    expect(frame.getAttribute("src")).toContain(
+      `cryptPadOrigin=${encodeURIComponent(WORKSPACE_ORIGIN)}`,
+    );
+    // …and it was created in gateway custody and shared into this room.
+    await waitFor(async () => {
+      expect(await layer.listWorkspaceDocsForRoom(ROOM_A)).toHaveLength(1);
+    });
+  });
+
+  it("lists a document shared into this room and opens it", async () => {
+    const { layer, host } = setupWorkspace();
+    await seedDoc(layer, "Meeting notes");
+    renderPanel(
+      <ActivitiesPanel
+        engine={createFakeEngine()}
+        roomId={ROOM_A}
+        workspaceOrigin={WORKSPACE_ORIGIN}
+        {...host}
+      />,
+      layer,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /meeting notes/i }));
+    expect(await screen.findByTitle("Meeting notes")).toBeInTheDocument();
+  });
+
+  it("shows no workspace section or item when the tier is off", async () => {
+    const { layer, host } = setupWorkspace();
+    await seedDoc(layer, "Hidden pad");
+    // No workspaceOrigin ⇒ tier off ⇒ the whole surface hides, even with a document present.
+    renderPanel(<ActivitiesPanel engine={createFakeEngine()} roomId={ROOM_A} {...host} />, layer);
+    await waitFor(() => {
+      expect(screen.queryByText("Workspace")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /hidden pad/i })).not.toBeInTheDocument();
   });
 });

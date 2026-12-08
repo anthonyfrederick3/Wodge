@@ -236,4 +236,26 @@ export const DENIED_WITH_REASON: ReadonlyMap<string, string> = new Map([
     "get-file-libraries",
     "the editor needs it, but its response names linked-library files outside the ticket's scope — allowing it requires filtering the response, which is not built. Denied until it is, rather than allowed with a filter flag nothing honours",
   ],
+  [
+    "update-profile-props",
+    "persists the caller's own editor UI prefs; not on the open-and-edit path, answered with a no-op empty stub",
+  ],
+]);
+
+/**
+ * A benign, EMPTY response for methods the editor issues on boot that are DENIED
+ * at the data level (each is also in DENIED_WITH_REASON) but that we answer with
+ * an empty collection/map instead of a 403 — so the embedded editor renders
+ * QUIETLY instead of logging a failed request, while NOTHING sensitive leaves (an
+ * empty result carries no data). Still a denial: the call never reaches Penpot;
+ * only the SHAPE of the refusal changes. Bodies are transit+json empties — `[]`
+ * is an empty vector, `["^ "]` an empty map.
+ */
+export const QUIET_DENY_STUBS: ReadonlyMap<string, string> = new Map([
+  ["get-comment-threads", "[]"],
+  ["get-profiles-for-file-comments", '["^ "]'],
+  ["get-team-members", "[]"],
+  ["get-file-libraries", "[]"],
+  ["get-project", '["^ "]'],
+  ["update-profile-props", '["^ "]'],
 ]);

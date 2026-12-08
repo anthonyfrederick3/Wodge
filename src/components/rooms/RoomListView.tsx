@@ -76,7 +76,10 @@ export function RoomListView({
       errorLabel={errorLabel}
       emptyLabel={emptyMessage}
     >
-      <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
+      {/* overflow-hidden clips each row's square hover/selected background to the
+          list's rounded corners — otherwise the top and bottom rows' highlight
+          pokes out past the rounded-lg edge. */}
+      <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
         {items.map(row)}
       </ul>
     </AsyncStates>

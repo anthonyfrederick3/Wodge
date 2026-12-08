@@ -387,4 +387,77 @@
       animation: none;
     }
   }
+
+  /*
+   * Login-screen shader backdrop (dossier report's "quiet mask": strong at
+   * the edges, calm in the reading column). pointer-events none; the canvas
+   * inside is mounted by LoginBackdrop; the fallback paints CSS radial dots
+   * when WebGL2 is unavailable. Dark mode dims the whole effect.
+   */
+  .shader-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0.45;
+    --quiet-mask: linear-gradient(
+      to right,
+      black 0%,
+      black 6%,
+      rgb(0 0 0 / 70%) 16%,
+      rgb(0 0 0 / 24%) 32%,
+      rgb(0 0 0 / 14%) 50%,
+      rgb(0 0 0 / 24%) 68%,
+      rgb(0 0 0 / 70%) 84%,
+      black 94%,
+      black 100%
+    );
+    -webkit-mask-image: var(--quiet-mask);
+    mask-image: var(--quiet-mask);
+  }
+
+  .shader-backdrop canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+  }
+
+  .shader-backdrop--fallback {
+    background-image: radial-gradient(
+      circle,
+      color-mix(in oklch, var(--color-fg), transparent 55%) 0 0.75px,
+      transparent 1px
+    );
+    background-size: 6px 6px;
+    background-position: 50%;
+    opacity: 0.22;
+  }
+
+  .dark .shader-backdrop {
+    opacity: 0.35;
+  }
+
+  /*
+   * Mobile: the horizontal quiet-mask assumes a wide reading column and
+   * compresses into harsh vertical streaks on a phone. Override just the mask
+   * variable with a soft top-down fade — ambient texture up top, clean where
+   * the form sits — and ease the opacity a touch.
+   */
+  @media (max-width: 48rem) {
+    .shader-backdrop {
+      opacity: 0.3;
+      --quiet-mask: linear-gradient(
+        to bottom,
+        black 0%,
+        rgb(0 0 0 / 45%) 40%,
+        rgb(0 0 0 / 12%) 66%,
+        transparent 82%
+      );
+    }
+
+    .dark .shader-backdrop {
+      opacity: 0.22;
+    }
+  }
 }

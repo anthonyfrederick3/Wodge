@@ -206,7 +206,7 @@ pub async fn login_sso_complete(
     let mut login = probe
         .matrix_auth()
         .login_token(&token)
-        .initial_device_display_name("chat-tauri");
+        .initial_device_display_name("AstroNote (desktop)");
     // Request the per-server SSO device hint (the username is unknown until AFTER the exchange, so
     // this can't use the per-account remembered id like the password path). A repeat SSO login then
     // REUSES its device, keeping the persistent crypto store valid — invisible E2EE, no recovery

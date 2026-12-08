@@ -4,7 +4,7 @@
     "defaultUrl": "${HOMESERVER_URL}"
   },
   "branding": {
-    "appName": "Chat (test)"
+    "appName": "AstroNote (test)"
   },
   "features": {
     "allowPasswordLogin": true,

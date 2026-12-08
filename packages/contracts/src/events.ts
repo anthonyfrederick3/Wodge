@@ -12,7 +12,7 @@ import type { EventDTO, MessageContentDTO, ReactionDTO } from "./dtos/timeline";
  * accident. {@link invalidatesRoomState} is the predicate to test against,
  * rather than comparing to a kind directly.
  */
-export type RoomChangeKind = "activity" | "comments" | "permissions";
+export type RoomChangeKind = "activity" | "comments" | "workspace" | "permissions";
 
 /**
  * Whether this change may have moved anything beyond the room's own traffic.
@@ -61,6 +61,9 @@ export type DataLayerEvent =
   //                   comments invisible to the only consumer that wants them,
   //                   and calling it structural re-derives the room's whole
   //                   state surface once per comment.
+  //   "workspace"   — a workspace (CryptPad) pad was created/updated on the
+  //                   encrypted timeline. Its own kind for the same reason as
+  //                   comments: only the workspace list re-reads on it.
   //   "permissions" — `m.room.power_levels`. A consumer showing capability-gated
   //                   affordances must FAIL CLOSED on this and re-read, which it
   //                   cannot do if permission changes are indistinguishable from
@@ -93,7 +96,10 @@ export type DataLayerEvent =
   // client through sync, so a per-user surface (e.g. channel sections) stays live.
   | { type: "account_data.updated"; eventType: string }
   // Dev-only: emitted in debug builds for in-app audit verification tools.
-  | { type: "audit.emitted"; entry: AuditEntryDTO };
+  | { type: "audit.emitted"; entry: AuditEntryDTO }
+  // Workspace documents are user-owned and NOT room-scoped, so this carries no
+  // roomId — every workspace surface re-reads on it.
+  | { type: "workspace.updated" };
 
 /**
  * Helper that extracts the variant of `DataLayerEvent` matching a given `type`

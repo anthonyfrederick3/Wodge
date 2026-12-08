@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { HTMLAttributes, ReactNode } from "react";
 import { ActionMenu, ActionMenuItem } from "../primitives/ActionMenu";
+import { ChevronRightIcon, PlusIcon } from "../primitives/icons";
 
 export interface CategorySectionProps {
   /** Category id, or `"__uncategorized__"` for the catch-all. */
@@ -19,8 +20,10 @@ export interface CategorySectionProps {
   onMoveUp?: () => void;
   /** Keyboard reorder — swap with the next sibling. */
   onMoveDown?: () => void;
-  /** Spread onto the header row; the dnd-kit sortable handle is wired in later. */
+  /** dnd-kit pointer listeners for the drag handle (the collapse/name button). */
   dragHandleProps?: HTMLAttributes<HTMLElement>;
+  /** dnd-kit activator ref for the drag handle (the collapse/name button). */
+  dragHandleRef?: (node: HTMLElement | null) => void;
   children: ReactNode;
 }
 
@@ -47,6 +50,7 @@ export function CategorySection({
   onMoveUp,
   onMoveDown,
   dragHandleProps,
+  dragHandleRef,
   children,
 }: CategorySectionProps) {
   const [editing, setEditing] = useState(false);
@@ -103,7 +107,7 @@ export function CategorySection({
 
   return (
     <section aria-label={title} data-category-id={id} className="flex flex-col gap-1">
-      <div {...dragHandleProps} className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between gap-1 px-1">
         {editing ? (
           <input
             ref={inputRef}
@@ -127,26 +131,36 @@ export function CategorySection({
             className="min-w-0 flex-1 rounded bg-surface px-1 text-xs font-semibold uppercase tracking-wide text-fg outline-none ring-1 ring-accent"
           />
         ) : (
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{title}</h2>
+          // Mattermost-style: the chevron + name is ONE control — a click toggles
+          // collapse, a press-drag reorders the category. The drag handle lives on
+          // this button (not the whole row), so the ＋/⋮ controls never fight it and
+          // Enter can't hijack into a drag. Chevron points right collapsed, down open.
+          <h2 className="min-w-0 flex-1">
+            <button
+              type="button"
+              ref={dragHandleRef}
+              {...dragHandleProps}
+              aria-expanded={!collapsed}
+              onClick={onToggleCollapse}
+              className="flex w-full items-center gap-1 rounded px-0.5 py-0.5 text-left text-xs font-semibold uppercase tracking-wide text-fg-muted transition-colors hover:text-fg"
+            >
+              <ChevronRightIcon
+                aria-hidden
+                className={`h-3 w-3 shrink-0 transition-transform ${collapsed ? "" : "rotate-90"}`}
+              />
+              <span className="truncate">{title}</span>
+            </button>
+          </h2>
         )}
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            aria-label={`${collapsed ? "Expand" : "Collapse"} ${title}`}
-            aria-expanded={!collapsed}
-            onClick={onToggleCollapse}
-            className="flex h-5 w-5 items-center justify-center rounded text-xs leading-none text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
-          >
-            {collapsed ? "⌄" : "⌃"}
-          </button>
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             aria-label={`Add channel to ${title}`}
             aria-haspopup="dialog"
             onClick={onAddChannel}
-            className="flex h-5 w-5 items-center justify-center rounded text-base leading-none text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+            className="flex h-5 w-5 items-center justify-center rounded text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
           >
-            ＋
+            <PlusIcon className="h-3.5 w-3.5" />
           </button>
           {hasMenu && (
             <ActionMenu

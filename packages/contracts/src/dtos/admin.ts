@@ -90,6 +90,21 @@ export interface AdminUserDTO {
 }
 
 /**
+ * A server-admin PATCH of one account (the Synapse Admin API v2 user PUT). Only
+ * the fields present are changed; a profile field is CLEARED with an empty
+ * string — `displayName: ""` removes the display name, `avatarUrl: ""` removes
+ * the avatar. At least one field should be set.
+ */
+export interface AdminUserUpdate {
+  /** Grant (`true`) or revoke (`false`) the account's server-admin flag. */
+  admin?: boolean;
+  /** Set the display name; `""` clears it. */
+  displayName?: string;
+  /** Set the avatar `mxc://` URI; `""` clears it. */
+  avatarUrl?: string;
+}
+
+/**
  * One room as the Synapse Admin API reports it (`listAllRooms` — M8 server
  * admin): org-wide oversight, INCLUDING rooms the admin is not a member of.
  * Distinct from `RoomDTO` (the member's own view via sync).

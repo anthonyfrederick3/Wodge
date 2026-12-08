@@ -118,9 +118,14 @@ describe("Composer — outbound typing", () => {
       expect(setTyping).toHaveBeenCalledTimes(1);
       expect(setTyping).toHaveBeenLastCalledWith("!r:s", true);
 
-      // Inside the throttle window: still one call.
-      vi.advanceTimersByTime(3999);
-      await Promise.resolve();
+      // Inside the 4s window: still one call. (The throttle is a Date.now() vs
+      // ref comparison, not a timer.) Advance the fake clock and flush the
+      // awaited microtask inside act, so React Query's async mutation-state
+      // notification from the resolved setTyping settles within act, not after.
+      await act(async () => {
+        vi.advanceTimersByTime(3999);
+        await Promise.resolve();
+      });
       fireEvent.change(input, { target: { value: "hell" } });
       await act(async () => {
         await Promise.resolve();
@@ -128,8 +133,10 @@ describe("Composer — outbound typing", () => {
       expect(setTyping).toHaveBeenCalledTimes(1);
 
       // Past it: typing again re-sends.
-      vi.advanceTimersByTime(1);
-      await Promise.resolve();
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+        await Promise.resolve();
+      });
       fireEvent.change(input, { target: { value: "hello" } });
       await act(async () => {
         await Promise.resolve();

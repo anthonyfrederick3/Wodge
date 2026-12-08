@@ -9,6 +9,13 @@ describe("deriveDisplayName", () => {
   it("falls back to 'user' for a malformed id", () => {
     expect(deriveDisplayName("")).toBe("user");
   });
+
+  it("strips header-unsafe bytes so a weird localpart can't 500 every request", () => {
+    // Control chars / CR-LF removed, not passed through to the header.
+    expect(deriveDisplayName("@ab\r\ncd:hs")).toBe("abcd");
+    // Non-Latin1 removed; if nothing usable remains, the neutral fallback.
+    expect(deriveDisplayName("@\u{1f600}:hs")).toBe("user");
+  });
 });
 
 describe("deriveUsername", () => {

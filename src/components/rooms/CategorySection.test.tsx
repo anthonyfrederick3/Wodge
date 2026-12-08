@@ -35,6 +35,20 @@ describe("CategorySection", () => {
     expect(screen.queryByRole("button", { name: /general-channel/i })).toBeNull();
   });
 
+  it("toggles collapse from the title disclosure button (a click, not a drag)", async () => {
+    const user = userEvent.setup();
+    // The chevron+name is one disclosure button — named by the title, aria-expanded
+    // reflecting the open state — that a plain click toggles (drag is press-and-move).
+    const props = renderSection();
+    await user.click(screen.getByRole("button", { name: "General", expanded: true }));
+    expect(props.onToggleCollapse).toHaveBeenCalledTimes(1);
+  });
+
+  it("reflects the collapse state on the disclosure button's aria-expanded", () => {
+    renderSection({ collapsed: true });
+    expect(screen.getByRole("button", { name: "General", expanded: false })).toBeInTheDocument();
+  });
+
   it("calls onAddChannel from the quick-add + action", async () => {
     const user = userEvent.setup();
     const props = renderSection();
@@ -87,8 +101,10 @@ describe("CategorySection", () => {
     const input = screen.getByRole("textbox");
     await user.clear(input);
     await user.type(input, "Blurred name");
-    // Move focus away from the input -> blur commits the current draft.
-    await user.click(screen.getByRole("button", { name: /collapse general/i }));
+    // Move focus away from the input -> blur commits the current draft. (Click a
+    // neutral target — a child channel — not the ＋/⋮ controls, which have their own
+    // side effects.)
+    await user.click(screen.getByRole("button", { name: /general-channel/i }));
 
     expect(props.onRename).toHaveBeenCalledTimes(1);
     expect(props.onRename).toHaveBeenCalledWith("Blurred name");

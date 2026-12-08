@@ -22,15 +22,15 @@ describe("ConversationSection", () => {
     expect(screen.queryByRole("button", { name: /collapse|expand/i })).toBeNull();
   });
 
-  it("hides its children when collapsed and flips the chevron's label + state", () => {
+  it("hides its children when collapsed and flips the disclosure button's aria-expanded", () => {
     const { rerender } = render(
       <ConversationSection title="Rooms" onToggleCollapse={vi.fn()}>
         <button>general</button>
       </ConversationSection>,
     );
-    // Expanded: children visible, chevron offers "Collapse", aria-expanded true.
-    const collapse = screen.getByRole("button", { name: /collapse rooms/i });
-    expect(collapse).toHaveAttribute("aria-expanded", "true");
+    // Expanded: children visible; the chevron+title is one disclosure button
+    // (named by the title), aria-expanded true.
+    expect(screen.getByRole("button", { name: "Rooms", expanded: true })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /general/i })).toBeInTheDocument();
 
     rerender(
@@ -38,13 +38,12 @@ describe("ConversationSection", () => {
         <button>general</button>
       </ConversationSection>,
     );
-    // Collapsed: children gone, chevron offers "Expand", aria-expanded false.
-    const expand = screen.getByRole("button", { name: /expand rooms/i });
-    expect(expand).toHaveAttribute("aria-expanded", "false");
+    // Collapsed: children gone; aria-expanded false.
+    expect(screen.getByRole("button", { name: "Rooms", expanded: false })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /general/i })).toBeNull();
   });
 
-  it("calls onToggleCollapse when the chevron is clicked", async () => {
+  it("calls onToggleCollapse when the title disclosure button is clicked", async () => {
     const user = userEvent.setup();
     const onToggleCollapse = vi.fn();
     render(
@@ -52,7 +51,7 @@ describe("ConversationSection", () => {
         <div>body</div>
       </ConversationSection>,
     );
-    await user.click(screen.getByRole("button", { name: /collapse direct messages/i }));
+    await user.click(screen.getByRole("button", { name: "Direct messages", expanded: true }));
     expect(onToggleCollapse).toHaveBeenCalledTimes(1);
   });
 });

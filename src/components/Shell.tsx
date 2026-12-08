@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { useLogout, useSession } from "../hooks/auth/useSession";
 import { useSetProfileAvatar } from "../hooks/auth/useProfile";
 import { useRecoveryKeySetup } from "../hooks/encryption/useRecoveryKeySetup";
@@ -12,8 +12,6 @@ import { canManageRoom } from "../lib/rbac";
 import { filterByName } from "../lib/format";
 import { useRuntimeConfig } from "../lib/config-context";
 import { AccountMenu } from "./AccountMenu";
-import { SettingsDialog } from "./SettingsDialog";
-import { PassphraseSetupDialog } from "./encryption/PassphraseSetupDialog";
 import { RecoveryKeyEntryDialog } from "./encryption/RecoveryKeyEntryDialog";
 import { ResetEncryptionDialog } from "./encryption/ResetEncryptionDialog";
 import { Button } from "./primitives/Button";
@@ -37,6 +35,39 @@ import { SpaceRail, type SpaceSelection } from "./rooms/SpaceRail";
 import { SpaceRoomsList } from "./rooms/SpaceRoomsList";
 import { SpaceSubspacesList } from "./rooms/SpaceSubspacesList";
 import { SpaceSuggestedRooms } from "./rooms/SpaceSuggestedRooms";
+
+// Both dialogs open only on user action, and both statically reach the zxcvbn
+// password-strength dictionaries (~840 kB gzip, via PassphraseField) — far too
+// heavy for the startup path. Split them into their own chunk so the dictionaries
+// are fetched the first time a passphrase surface is shown, not on every cold
+// start (enforced by scripts/startup-bundle.mjs).
+const SettingsDialog = lazy(async () => ({
+  default: (await import("./SettingsDialog")).SettingsDialog,
+}));
+const PassphraseSetupDialog = lazy(async () => ({
+  default: (await import("./encryption/PassphraseSetupDialog")).PassphraseSetupDialog,
+}));
+
+/**
+ * Blocking placeholder shown while the passphrase-setup chunk (which carries the
+ * heavy zxcvbn dictionaries) downloads on first run. Mirrors the Dialog backdrop so
+ * the surface stays visually blocked — the app behind it is covered, not clickable —
+ * and the user sees progress instead of a blank frame. The real focus trap and scroll
+ * lock arrive with the Dialog a beat later; this only has to bridge the fetch.
+ */
+function PassphraseSetupLoading() {
+  return (
+    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/32 sm:items-center sm:p-4">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex w-full flex-col items-center justify-center gap-2 bg-surface p-8 text-sm text-fg-muted shadow-overlay sm:max-w-md sm:rounded-lg sm:border sm:border-border"
+      >
+        Preparing your recovery passphrase…
+      </div>
+    </div>
+  );
+}
 
 /**
  * Chat shell: a far-left space rail, then the conversation rail, then the open
@@ -462,26 +493,32 @@ export function Shell() {
 
       {/* Own devices: every session on the account with its verification state —
           the honesty surface for E2EE's send-to-all default (M5 slice 6). */}
-      <SettingsDialog
-        open={showSettings}
-        onClose={() => {
-          setShowSettings(false);
-        }}
-      />
+      {showSettings && (
+        <Suspense fallback={null}>
+          <SettingsDialog
+            open
+            onClose={() => {
+              setShowSettings(false);
+            }}
+          />
+        </Suspense>
+      )}
       {/* First-run E2EE: the blocking "Create a recovery passphrase" surface. The
           user chooses + confirms a passphrase; the base58 escrow it derives is
           tucked behind an "Advanced" disclosure. */}
       {recoveryKeySetup.showSetup && (
-        <PassphraseSetupDialog
-          userInputs={[session.data.userId]}
-          onSubmit={recoveryKeySetup.setup}
-          submitting={recoveryKeySetup.submittingSetup}
-          errorKind={recoveryKeySetup.setupErrorKind}
-          succeeded={recoveryKeySetup.setupSucceeded}
-          recoveryKey={recoveryKeySetup.setupRecoveryKey}
-          onDone={recoveryKeySetup.acknowledgeSetup}
-          onDismiss={recoveryKeySetup.dismissSetup}
-        />
+        <Suspense fallback={<PassphraseSetupLoading />}>
+          <PassphraseSetupDialog
+            userInputs={[session.data.userId]}
+            onSubmit={recoveryKeySetup.setup}
+            submitting={recoveryKeySetup.submittingSetup}
+            errorKind={recoveryKeySetup.setupErrorKind}
+            succeeded={recoveryKeySetup.setupSucceeded}
+            recoveryKey={recoveryKeySetup.setupRecoveryKey}
+            onDone={recoveryKeySetup.acknowledgeSetup}
+            onDismiss={recoveryKeySetup.dismissSetup}
+          />
+        </Suspense>
       )}
 
       {/* New device: prompt to restore encrypted history from the recovery code. */}

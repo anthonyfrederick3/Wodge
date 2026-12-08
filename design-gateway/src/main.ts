@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createAclBridge } from "chat-acl-bridge";
+import { optionalInt, required, requiredKey } from "chat-gateway-kit";
 import { scopeOf } from "board-identity";
 import type { GrantLike } from "./grant.js";
 import {
@@ -27,29 +28,12 @@ import { createTickets } from "./ticket.js";
  */
 
 // --- Configuration -----------------------------------------------------------
-
-const required = (name: string): string => {
-  const value = process.env[name];
-  if (value === undefined || value === "") {
-    throw new Error(`missing required environment variable ${name}`);
-  }
-  return value;
-};
-
-const optionalInt = (name: string, fallback: number): number => {
-  const value = process.env[name];
-  if (value === undefined || value === "") return fallback;
-  const parsed = Number.parseInt(value, 10);
-  if (Number.isNaN(parsed)) throw new Error(`${name} must be an integer`);
-  return parsed;
-};
-
-/** A signing key, base64, refused below 32 bytes — the same floor the ticket uses. */
-const requiredKey = (name: string): Buffer => {
-  const key = Buffer.from(required(name), "base64");
-  if (key.length < 32) throw new Error(`${name} must decode to at least 32 bytes of base64`);
-  return key;
-};
+//
+// The env readers (required/optionalInt/requiredKey) are `chat-gateway-kit`,
+// shared with forge-gateway and injectable (they take an explicit env). They are
+// the hardened forms: `requiredKey` enforces the same 32-byte floor the ticket
+// uses, and `optionalInt` rejects anything that is not a bare non-negative
+// integer.
 
 // --- board → Penpot file -----------------------------------------------------
 
@@ -185,35 +169,35 @@ const createMemoryStore = (): IdentityStore => {
 export const main = (): { close: () => Promise<void> } => {
   const fetchImpl = fetch;
 
-  const homeserver = required("HOMESERVER_URL");
-  const serviceToken = required("MATRIX_SERVICE_TOKEN");
-  const aclTtlMs = optionalInt("ACL_TTL_MS", 60_000);
+  const homeserver = required(process.env, "HOMESERVER_URL");
+  const serviceToken = required(process.env, "MATRIX_SERVICE_TOKEN");
+  const aclTtlMs = optionalInt(process.env, "ACL_TTL_MS", 60_000);
 
   const bridge = createAclBridge({
     homeserver,
     ttlMs: aclTtlMs,
     serviceToken,
     capabilities: {
-      managerPowerLevel: optionalInt("MANAGER_POWER_LEVEL", 50),
-      editPowerLevel: optionalInt("EDIT_POWER_LEVEL", 0),
+      managerPowerLevel: optionalInt(process.env, "MANAGER_POWER_LEVEL", 50),
+      editPowerLevel: optionalInt(process.env, "EDIT_POWER_LEVEL", 0),
     },
   });
 
   const tickets = createTickets({
-    key: requiredKey("TICKET_KEY"),
-    ttlMs: optionalInt("TICKET_TTL_MS", 120_000),
+    key: requiredKey(process.env, "TICKET_KEY"),
+    ttlMs: optionalInt(process.env, "TICKET_TTL_MS", 120_000),
   });
 
   const scopeContext = createScopeContext({
-    key: requiredKey("SCOPE_CONTEXT_KEY"),
-    audience: required("SCOPE_CONTEXT_AUDIENCE"),
-    ttlMs: optionalInt("SCOPE_CONTEXT_TTL_MS", 30_000),
+    key: requiredKey(process.env, "SCOPE_CONTEXT_KEY"),
+    audience: required(process.env, "SCOPE_CONTEXT_AUDIENCE"),
+    ttlMs: optionalInt(process.env, "SCOPE_CONTEXT_TTL_MS", 30_000),
   });
 
-  const upstreamOrigin = required("UPSTREAM_ORIGIN");
+  const upstreamOrigin = required(process.env, "UPSTREAM_ORIGIN");
   const adminConfig: AdminClientConfig = {
     origin: upstreamOrigin,
-    sharedKey: required("PENPOT_SHARED_KEY"),
+    sharedKey: required(process.env, "PENPOT_SHARED_KEY"),
     fetchImpl,
   };
   const admin = createPenpotAdmin(adminConfig);
@@ -228,7 +212,7 @@ export const main = (): { close: () => Promise<void> } => {
   const provisioner = createProvisioner({
     homeserver,
     serviceToken,
-    recoveryIntervalMs: optionalInt("DESIGN_INVITE_RECOVERY_MS", 30_000),
+    recoveryIntervalMs: optionalInt(process.env, "DESIGN_INVITE_RECOVERY_MS", 30_000),
     // eslint-disable-next-line no-console
     log: (message) => console.info(message),
   });
@@ -317,14 +301,14 @@ export const main = (): { close: () => Promise<void> } => {
   };
 
   const server = start({
-    port: optionalInt("PORT", 8789),
+    port: optionalInt(process.env, "PORT", 8789),
     mint,
     proxy,
     upstreamOrigin,
-    upstreamWsOrigin: required("UPSTREAM_WS_ORIGIN"),
+    upstreamWsOrigin: required(process.env, "UPSTREAM_WS_ORIGIN"),
     ...(process.env["WS_REVALIDATE_MS"] === undefined
       ? {}
-      : { wsRevalidateMs: optionalInt("WS_REVALIDATE_MS", 60_000) }),
+      : { wsRevalidateMs: optionalInt(process.env, "WS_REVALIDATE_MS", 60_000) }),
     assetOwner,
   });
 

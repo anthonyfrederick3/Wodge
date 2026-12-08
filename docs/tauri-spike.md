@@ -15,8 +15,9 @@ de-risking question for the mobile/native milestone. **Answer: yes, verified.**
 
 ## 0. What was actually run (the verification)
 
-The runnable crate lives at **`verification/tauri-spike/`** (`cargo run` against the
-throwaway Synapse from `verification/README.md`). It's a standalone `cargo` crate (not
+The throwaway probe crate that produced this output has since been **removed** — it had
+served its de-risking purpose (the verified result is recorded here). It was a standalone
+`cargo` crate, run against the local Synapse (not
 the full Tauri wrapper — the SDK slice is the risk; the webview shell is not) with
 `matrix-sdk = { version = "0.17", features = ["e2e-encryption"] }`:
 

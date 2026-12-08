@@ -1537,6 +1537,24 @@ export function makeWebBoardsHarness(): BoardsHarness {
 }
 
 /**
+ * Workspace pads over a fake `MatrixClient`.
+ *
+ * Each seeded room owns a real timeline array: `sendEvent` appends to it and
+ * `getLiveTimeline().getEvents()` reads it back, so `listWorkspacePads` sees what
+ * `putWorkspacePad` actually wrote rather than a canned fixture. The room's
+ * `hasEncryptionStateEvent()` is what the fail-closed guard reads — a plaintext
+ * room refuses the write exactly as the real SDK's send path would, instead of
+ * encrypting-that-isn't.
+ */
+/**
+ * Workspace DOCUMENT store over a fake `MatrixClient` + a stubbed media repo.
+ *
+ * `uploadContent` captures the ciphertext blob under a fresh mxc; a stubbed global
+ * `fetch` serves it back through the layer's authenticated-media path (`resolveMedia`).
+ * So the layer really encrypts on write and hash-verifies on read — the store holds
+ * ciphertext, exactly what the contract asserts.
+ */
+/**
  * Invite-policy-scoped fake client. The room's `m.room.power_levels` lives in a
  * mutable record, and `sendStateEvent` writes back into it — so a read after a
  * write sees what was actually stored, rather than what the test hoped for.

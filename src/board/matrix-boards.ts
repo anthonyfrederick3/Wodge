@@ -117,6 +117,12 @@ export const createMatrixBoardBindings = ({
   // configured bar run a retro from another Matrix client.
   const managerLevel =
     capabilityConfig?.managerPowerLevel ?? DEFAULT_BOARD_CAPABILITY_CONFIG.managerPowerLevel;
+  // Registry semantics: a board tier is enabled iff its service is wired. A disabled
+  // tier's boards must leave no trace — filtering the ONE catalogue read below makes
+  // them vanish everywhere, because rename/archive/capabilitiesForBoard all resolve
+  // the entry through it and so answer NotFound for a board of a disabled kind.
+  const boardsEnabled = boardServiceUserId !== undefined;
+  const designEnabled = designServiceUserId !== undefined;
   const deps: BoardCatalogDeps = {
     // Purpose-tagged boards are invisible to the CATALOGUE, filtered at its
     // one read path so every consumer inherits the rule: listings skip them,
@@ -124,9 +130,13 @@ export const createMatrixBoardBindings = ({
     // through this same read — answer NotFound, so no tile action can touch a
     // session-owned canvas. The Activities surface derives its view from
     // SESSIONS and the retro flows read the layer directly, which is how the
-    // object appears exactly once (room-activities design §3.1).
+    // object appears exactly once (room-activities design §3.1). A board whose
+    // KIND belongs to a disabled tier is filtered here for the same reason.
     listBoardEvents: async (roomId) =>
-      (await layer.listBoardEvents(roomId)).filter((e) => e.content.purpose === undefined),
+      (await layer.listBoardEvents(roomId)).filter((e) => {
+        if (e.content.purpose !== undefined) return false;
+        return e.content.kind === "design" ? designEnabled : boardsEnabled;
+      }),
     listBoardThumbnails: (roomId) => layer.listBoardThumbnails(roomId),
     putBoardThumbnail: (roomId, boardId, content) =>
       layer.putBoardThumbnail(roomId, boardId, content),

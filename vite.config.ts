@@ -1,24 +1,87 @@
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+// Origin isolation serves the forge from its own SAME-SITE host over HTTPS, and
+// the app must match: http://app.localtest.me is NOT a secure context (crypto /
+// E2EE break), only https is. If a locally-trusted cert is present the dev server
+// runs HTTPS; otherwise it stays HTTP (so the app still boots before the one-time
+// `mkcert` setup — see forge-gateway/README.md / dev-up.sh).
+const DEV_CERT = "dev-certs/cert.pem";
+const DEV_KEY = "dev-certs/key.pem";
+const devHttps =
+  existsSync(DEV_CERT) && existsSync(DEV_KEY)
+    ? { key: readFileSync(DEV_KEY), cert: readFileSync(DEV_CERT) }
+    : undefined;
+
+// The workspace-host page is FRAMED by the app (same-origin in this build), so it must
+// permit same-origin framing — the app's blanket `X-Frame-Options: DENY` (clickjacking
+// protection for the top-level app) would otherwise block the WorkspaceSurface iframe.
+// Set framing PER PATH: DENY everywhere, SAMEORIGIN for /workspace-host.html. Production
+// does the same in deploy/nginx.conf; a cross-origin host deploy would instead use
+// `Content-Security-Policy: frame-ancestors <app-origin>` on the host's own server.
+const workspaceHostFrameHeaders: Plugin = {
+  name: "workspace-host-frame-headers",
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const path = (req.url ?? "").split("?")[0];
+      res.setHeader("X-Frame-Options", path === "/workspace-host.html" ? "SAMEORIGIN" : "DENY");
+      next();
+    });
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), workspaceHostFrameHeaders],
   server: {
     port: 5173,
     strictPort: true,
+    ...(devHttps ? { https: devHttps } : {}),
     // Allow ephemeral Cloudflare quick-tunnel hosts (https://*.trycloudflare.com)
     // so the dev server can be reached over TLS from phones/other devices —
     // secure context is required for crypto.randomUUID (message sends). Dev-only;
-    // production serves the built app, not vite.
-    allowedHosts: [".trycloudflare.com"],
+    // production serves the built app, not vite. `.localtest.me` lets the app be
+    // reached at http://app.localtest.me:5173 — a SAME-SITE sibling of the forge
+    // origin (forge.localtest.me:8790), which the origin-isolation dev topology
+    // needs so the forge ticket cookie flows to the cross-origin iframe.
+    allowedHosts: [".trycloudflare.com", ".localtest.me"],
+    // Conservative security headers on the dev server so it behaves like the production
+    // tier (deploy/nginx.conf). X-Frame-Options is set PER PATH by the
+    // `workspace-host-frame-headers` plugin above (DENY for the app, SAMEORIGIN for the
+    // workspace-host page the app frames), not here — a blanket DENY would block that
+    // same-origin embed. The app is otherwise the top-level document: it FRAMES the
+    // cross-origin forge/design iframes, whose embeddability their OWN origins decide.
+    // Deliberately NO Content-Security-Policy / frame-ancestors here: a dev CSP would have
+    // to enumerate the HMR client and the cross-origin embeds; the production CSP lives in
+    // deploy/nginx.conf.
+    headers: {
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    },
     proxy: {
       // The board sync relay, same-origin in every environment: the web layer
       // mints at /jam-sync/ticket and the engine opens ws(s)://host/jam-sync, so
       // dev proxies exactly what deploy/nginx.conf routes in production. `ws` is
       // what upgrades the socket; the rewrite strips the prefix because the
       // relay serves /ticket and /health at its root.
+      // The workspace custody gateway, same-origin in every environment: the web
+      // layer mints at /workspace/_gateway/session and reads documents under
+      // /workspace/docs, so dev proxies exactly what deploy/nginx.conf routes in
+      // production. NOT rewritten — the gateway serves the /workspace prefix
+      // itself, so what nginx forwards and what dev forwards are identical.
+      //
+      // Anchored with a TRAILING SLASH, and that is load-bearing: a bare
+      // "/workspace" prefix also matches `/workspace-host.html`, the app's OWN
+      // page that frames the editor. It would be forwarded to the gateway and
+      // 401 there, breaking the editor entirely while every API call still
+      // worked. deploy/nginx.conf must draw the same boundary.
+      "^/workspace/": {
+        target: process.env.WORKSPACE_GATEWAY_URL ?? "http://localhost:8792",
+        changeOrigin: true,
+      },
       "/jam-sync": {
         target: "http://localhost:8787",
         changeOrigin: true,
@@ -38,17 +101,11 @@ export default defineConfig({
         changeOrigin: true,
         ws: true,
       },
-      // The git forge (Forgejo), fronted by forge-gateway (never Forgejo
-      // directly): the embed loads Forgejo under /forge and the gateway is the
-      // one holder of a Forgejo credential. Proxied UNCHANGED (Forgejo's ROOT_URL
-      // is /forge/); `ws` upgrades its live sockets. Point FORGE_TIER_URL at the
-      // gateway (default :8790). Without it running, /forge 502s — honest: the
-      // forge cannot load without the gateway.
-      "/forge": {
-        target: process.env.FORGE_TIER_URL ?? "http://localhost:8790",
-        changeOrigin: true,
-        ws: true,
-      },
+      // NB: the git forge is NO LONGER proxied here. Origin isolation serves it
+      // from its OWN origin (forge.localtest.me:8790 in dev) so a Forgejo XSS is
+      // contained by the same-origin policy — the app talks to it cross-origin
+      // (mint + iframe), never through a same-origin /forge path. See
+      // forge-gateway/README.md and src/lib/config.ts (forgeOrigin).
     },
   },
   // The Rust crypto (E2EE) WASM must NOT go through esbuild dep pre-bundling: that
@@ -70,6 +127,17 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
+    rollupOptions: {
+      // Two HTML entries: the app, and the standalone workspace-host page that runs
+      // CryptPad's Integration API in isolation and bridges it to the app over
+      // postMessage (src/workspace-host/main.ts). In production the host is served from
+      // its OWN origin for isolation; in this build it ships alongside the app and the
+      // app frames it at /workspace-host.html.
+      input: {
+        index: fileURLToPath(new URL("./index.html", import.meta.url)),
+        "workspace-host": fileURLToPath(new URL("./workspace-host.html", import.meta.url)),
+      },
+    },
     // Emitted so `npm run verify:bundle` can walk the graph the bundler actually
     // recorded, rather than parsing built JavaScript and guessing at its imports.
     manifest: true,
@@ -97,6 +165,11 @@ export default defineConfig({
       "@tanstack/react-virtual": fileURLToPath(
         new URL("./src/test-utils/react-virtual-mock.ts", import.meta.url),
       ),
+      // The real WebGL/modern-CSS shader lib can't run in jsdom — swap it for a
+      // no-op mount so LoginBackdrop stops spewing getContext / CSS-parse errors.
+      "@paper-design/shaders": fileURLToPath(
+        new URL("./src/test-utils/paper-shaders-mock.ts", import.meta.url),
+      ),
     },
     setupFiles: ["./src/test-setup.ts"],
     css: false,
@@ -114,6 +187,11 @@ export default defineConfig({
         "**/*.d.ts",
         "src/test-setup.ts",
         "src/main.tsx",
+        // The workspace-host page's browser entry — a runtime-only DOM shell (reads query
+        // params, injects the cryptpad-api.js script, wires real browser deps into
+        // createWorkspaceHost). Its logic lives in host.ts, which is unit-tested. Excluded
+        // like src/main.tsx, the analogous SPA entry.
+        "src/workspace-host/main.ts",
         // Test seam — exercised by contract tests via behavior assertions,
         // not by direct coverage of mock internals.
         "src/test-utils/**",

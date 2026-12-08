@@ -5,14 +5,6 @@
 *when/where*. Every target cites findings/07 file:line. Estimates are
 [INFERENCE] engineering judgment, grounded in the surface inventory.
 
-> **Amendment 2026-07-31 (org-first direction, see design-direction.md
-> §0.5):** message surfaces are Mattermost/Slack-style rows, not bubbles;
-> the phase-2b typing indicator ships as the status-line pattern
-> (reserved-height line above the composer) at every room size — the
-> member-count threshold and bubble variant are dropped. Delayed-stop +
-> height reservation unchanged. Phase-2b row targets (receive pop, hover
-> toolbar, failed send) apply to the row layout.
-
 Dependency rule: phases are ordered by (value × independence). Phase 0 is
 prerequisite for everything. Phases 1, 2, 4 are mutually independent after 0.
 Phase 3 lands when the AI feature lands, but its primitives ship in phase 1.

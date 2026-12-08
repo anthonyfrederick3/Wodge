@@ -133,7 +133,81 @@ using the **acting admin's own access token** (model A). So:
 - **Decision you own:** crypto-recovery / **escrow vs. pure-E2EE** (lost-security-key
   recovery). Tracked in `docs/ROADMAP.md`.
 
-## 7. Decisions the receiving team owns
+## 7. Workspace tier (CryptPad documents) — OFF until three things are true
+
+**Leave this tier off unless you have deliberately decided to run it.** It is the only
+tier that stands up a service holding document plaintext, so it is the only one with a
+governance gate rather than just a config value.
+
+### It does not turn itself on, but the example config WILL turn it on
+
+`addons.workspace.origin` in `deploy/config.example.json` is a placeholder
+(`https://workspace.REPLACE-WITH-YOUR-SERVER-NAME`) and that placeholder **parses as a
+valid origin**, so an operator who copies the example and edits only the homeserver ends
+up with the tier enabled against a host that does not exist. Set
+`addons.workspace` to `null`, or delete the block, unless you are running the tier.
+
+What accidental enablement actually costs: a broken UI surface — the Workspace hub
+renders and its calls fail. It does NOT create a document store. That needs
+`workspace-gateway` deployed with a database and credentials, which is deliberate work.
+It is still wrong, and still worth getting right before an operator files a confusing bug.
+
+### The three gates
+
+1. **AO sign-off for gateway-held plaintext.** `workspace-gateway` can read every
+   document it holds. `docs/data-at-rest-posture.md` permits this (encrypted +
+   access-controlled at rest, not operator-blind) and
+   `docs/crypto-recovery-and-archival-decision.md` already forgoes operator-blindness for
+   room content — but neither _pre-approves_ it for documents. It is a separate decision
+   and belongs to the AO, not to engineering. See
+   `docs/superpowers/specs/2026-08-29-workspace-tier-rev4-design.md` §1 and §7.
+
+2. **`identity-link`'s Synapse admin credential is hardened.** This is the sharpest
+   object in the deployment. Before it runs anywhere real:
+   - scope the credential as narrowly as the homeserver allows, and confirm whether
+     Synapse offers anything narrower than full admin for reading `external_ids`;
+   - make `identity-link` network-reachable **only** from `workspace-gateway`;
+   - set a rotation schedule;
+   - confirm every lookup is audited (it logs `{mxid, outcome}` and never the subject).
+
+3. **A real CryptPad round trip is proven.** Mount → `onNewKey` → `onSave` → close →
+   reopen, in a browser, against your pinned CryptPad. Also confirm a revoked editor's
+   next save is refused. Every layer beneath the editor is verified; the editor itself is
+   the integration nobody has exercised end to end.
+
+### Link sharing stays off
+
+`CHAT_WORKSPACE_LINK_SHARING` defaults to `false` and should stay there unless the AO
+approves it explicitly. "Anyone signed in with the link" is the classic CUI leak path,
+and where any user can register it is not much stronger than the token alone unless you
+also require a domain restriction. Links grant **view only** by design.
+
+### Services this tier needs
+
+| Service                | Holds                                 | Notes                                   |
+| ---------------------- | ------------------------------------- | --------------------------------------- |
+| `workspace-gateway`    | documents, session keys, the ACL      | Postgres; AES-256-GCM at rest           |
+| `identity-link`        | **the only Synapse admin credential** | reachable only from the gateway         |
+| CryptPad               | the editor                            | its own two origins + its own ATO track |
+| Keycloak (or your IdP) | group membership                      | required only for `idp-group` sharing   |
+
+The gateway is reverse-proxied at the same-origin `/workspace` prefix, like `/jam-sync`
+and `/design-assets` — there is no gateway origin to configure. Anchor that route with a
+TRAILING SLASH (`/workspace/`): a bare prefix also matches `/workspace-host.html`, the
+app's own page that frames the editor, and forwarding it to the gateway 401s there and
+breaks the editor while every API call still works.
+
+### Known operational gap (follow-up, not a blocker)
+
+Authorization is deliberately **never cached** — every open and every write re-grades.
+That is right for releases and writes, but the LIST paths can multiply: candidate
+documents × ACL reads × membership checks × identity-link × Keycloak. This has not been
+load-tested at realistic tenant size. Add request-local memoization (which does not
+weaken revocation — it only stops one request asking the same question repeatedly) and
+metrics around `authorize()`, identity-link and membership calls before a large
+deployment.
+
+## 8. Decisions the receiving team owns
 
 Collected from above, these are calls this project intentionally left open because
 they're environment/ATO-specific:
@@ -154,6 +228,10 @@ they're environment/ATO-specific:
 - [ ] `config.json` placed — homeserver **pinned**, branding set, `allowSso` correct.
 - [ ] CSP `connect-src` pinned to the homeserver; **browser smoke-test** passed.
 - [ ] SSO/OIDC configured + tested (if `allowSso: true`).
+- [ ] **Workspace tier**: `addons.workspace` is `null` UNLESS §7a's three gates are met —
+      AO sign-off for gateway-held plaintext, `identity-link`'s admin credential scoped +
+      network-restricted + rotating, and a real CryptPad round trip proven.
+- [ ] **Workspace link sharing** left off unless the AO approved it explicitly.
 - [ ] Audit → SIEM pipeline live, with retention.
 - [ ] Admin accounts provisioned (server-admin); registration closed.
 - [ ] IL-4 reload-signs-out verified against the **live** server.

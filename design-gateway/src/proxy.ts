@@ -2,7 +2,7 @@ import { authorise, type Decision } from "./authorise.js";
 import transit from "transit-js";
 import { grantFingerprint, isWritable, type GrantLike } from "./grant.js";
 import { filterRequestHeaders, filterResponseHeaders } from "./headers.js";
-import { lookup } from "./policy.js";
+import { lookup, QUIET_DENY_STUBS } from "./policy.js";
 import { SCOPE_CONTEXT_HEADER, type ScopeContext } from "./scope-context.js";
 import { extractScope, extractTeamId, ScopeError } from "./scope.js";
 import { TicketError, type Tickets } from "./ticket.js";
@@ -89,6 +89,13 @@ const deny = (reason: string): ProxyResponse => ({
   body: JSON.stringify({ error: "forbidden", reason }),
 });
 
+/** A denied-but-quiet method's benign, empty transit response (see QUIET_DENY_STUBS). */
+const quietDeny = (body: string): ProxyResponse => ({
+  status: 200,
+  headers: { "content-type": "application/transit+json" },
+  body,
+});
+
 const unauthorised = (reason: string): ProxyResponse => ({
   status: 401,
   headers: { "content-type": "application/json" },
@@ -139,6 +146,13 @@ export const handleProxyRequest = async (
     if (cause instanceof TicketError) return unauthorised(cause.message);
     throw cause;
   }
+
+  // Methods the editor calls on boot that the policy denies for data-leak/ownership
+  // reasons get a BENIGN EMPTY response — still a denial (never forwarded to Penpot),
+  // just quiet, so the embed renders without logging a failed request. No grant or
+  // scope is needed: the body carries no data whatever the caller's authority.
+  const stub = QUIET_DENY_STUBS.get(request.rpcMethod);
+  if (stub !== undefined) return quietDeny(stub);
 
   const roomId = deps.roomOf(claims.boardId);
   if (roomId === null) return deny("the ticket's board id names no room");

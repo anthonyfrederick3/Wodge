@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Workspace editor host." />
+    <title>Workspace</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      /* The CryptPad editor fills the frame; the app frames this page. */
+      #editor-container {
+        position: fixed;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- CryptPad's Integration API mounts the editor into this container. The bridge
+         logic + the two origins (appOrigin, cryptPadOrigin) come from main.ts. -->
+    <div id="editor-container"></div>
+    <script type="module" src="/src/workspace-host/main.ts"></script>
+  </body>
+</html>

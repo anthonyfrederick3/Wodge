@@ -32,6 +32,96 @@ services:
       - "5433:5432"
     restart: unless-stopped
 
+  # Dev/reference IdP. A production deployment brings its own — nothing in app
+  # code may assume Keycloak specifically, so this stays a plain OIDC provider.
+  # The realm export is committed (deploy/keycloak/) so dev identity is
+  # reproducible rather than hand-clicked.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: chat-keycloak-dev
+    command: ["start-dev", "--import-realm", "--http-port=8081"]
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+      - KC_HTTP_ENABLED=true
+      # PIN the advertised hostname. In start-dev Keycloak otherwise derives it
+      # from the request Host, so a token fetched via `keycloak:8081` carries a
+      # different `iss` than one fetched via `localhost:8081` — and Synapse's
+      # issuer validation then fails depending on which path was used. Pinning
+      # makes `iss` always the browser-facing URL; Synapse reaches the backchannel
+      # endpoints by service name (see deploy/synapse/oidc-providers.example.yaml).
+      - KC_HOSTNAME=http://localhost:8081
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=false
+    volumes:
+      - ./deploy/keycloak:/opt/keycloak/data/import:ro
+      # PERSIST the embedded H2 database. Without this, recreating the container
+      # re-imports the realm and mints BRAND NEW user UUIDs — which are the `sub`
+      # claim, hence Synapse's external_id. Every existing binding would silently
+      # orphan, and the next SSO login would provision a SECOND account for the
+      # same human. Verified the hard way: alice's id changed on first recreate.
+      # Subject stability is a spec invariant (7.11); dev has to honour it too.
+      - ./keycloak-data:/opt/keycloak/data/h2
+    ports:
+      - "8081:8081"
+    restart: unless-stopped
+
+  # Custody store for the workspace tier: document bytes, session keys and the ACL.
+  workspace-postgres:
+    image: postgres:16-alpine
+    container_name: chat-workspace-postgres-dev
+    environment:
+      - POSTGRES_USER=workspace
+      - POSTGRES_PASSWORD=workspace
+      - POSTGRES_DB=workspace
+    volumes:
+      - ./workspace-postgres-data:/var/lib/postgresql/data
+    ports:
+      # 5434 is taken by the sibling penpot-local stack on this machine.
+      - "5435:5432"
+    restart: unless-stopped
+
+  # The workspace editor. TWO origins are mandatory (main + sandbox); the sandbox is
+  # what contains untrusted pad content, which is why they must differ. Fronted by
+  # `cryptpad-tls` because the app is a secure context and would refuse an http frame.
+  cryptpad:
+    image: cryptpad/cryptpad:version-2026.5.1
+    container_name: chat-cryptpad-dev
+    environment:
+      - CPAD_MAIN_DOMAIN=https://cryptpad.localtest.me:3220
+      - CPAD_SANDBOX_DOMAIN=https://cryptpad-sandbox.localtest.me:3221
+      # The entrypoint reads this to find the config; without it the image writes a
+      # default one and ignores the mount.
+      - CPAD_CONF=/cryptpad/config/config.js
+      # Sheets and slides are OnlyOffice-backed; without this they mount and then
+      # stall at "Loading…". Enabling it makes the container download OnlyOffice's
+      # web-apps bundle on first start, under ONLYOFFICE's own licence (AGPL-3.0):
+      # https://github.com/ONLYOFFICE/web-apps/blob/master/LICENSE.txt
+      # Upstream ships this commented out so the choice is explicit. Turned on
+      # deliberately for dev; a deployment should make the same call on purpose,
+      # and drop it if sheets/slides are out of scope.
+      - CPAD_INSTALL_ONLYOFFICE=yes
+    volumes:
+      # Mounted as a FILE, not a directory: a directory mount shadows the image's
+      # own config/ and hides the config.example.js its entrypoint copies from.
+      - ./deploy/cryptpad/config/config.js:/cryptpad/config/config.js:ro
+      - ./cryptpad-data/blob:/cryptpad/blob
+      - ./cryptpad-data/block:/cryptpad/block
+      - ./cryptpad-data/data:/cryptpad/data
+      - ./cryptpad-data/datastore:/cryptpad/datastore
+    restart: unless-stopped
+
+  cryptpad-tls:
+    image: nginx:alpine
+    container_name: chat-cryptpad-tls-dev
+    depends_on: [cryptpad]
+    volumes:
+      - ./deploy/cryptpad/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./dev-certs:/certs:ro
+    ports:
+      - "3220:3220"
+      - "3221:3221"
+    restart: unless-stopped
+
   synapse:
     image: matrixdotorg/synapse:latest
     container_name: chat-synapse-dev
@@ -56,7 +146,7 @@ services:
     image: codeberg.org/forgejo/forgejo:11
     container_name: chat-forgejo-dev
     environment:
-      - FORGEJO__server__ROOT_URL=http://localhost:5173/forge/
+      - FORGEJO__server__ROOT_URL=https://forge.localtest.me:8790/forge/
       - FORGEJO__server__HTTP_PORT=3000
       # Reverse-proxy SSO: the forge-gateway is the ONLY thing that can set
       # X-WEBAUTH-USER (Forgejo is loopback-only), so Forgejo trusts it to assert

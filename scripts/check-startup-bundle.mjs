@@ -13,7 +13,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { LAZY_ONLY, STARTUP_BUDGET, eagerFiles, offenders, presence } from "./startup-bundle.mjs";
+import {
+  APP_ENTRY,
+  LAZY_ONLY,
+  STARTUP_BUDGET,
+  eagerFiles,
+  offenders,
+  presence,
+} from "./startup-bundle.mjs";
 
 const DIST = "dist";
 const MANIFEST = join(DIST, ".vite", "manifest.json");
@@ -35,17 +42,41 @@ try {
   process.exit(1);
 }
 
-const eager = eagerFiles(manifest);
-console.log(`Startup fetches ${String(eager.length)} file(s):`);
-let jsGzip = 0;
-let cssGzip = 0;
-for (const file of eager) {
-  const content = read(file);
-  const gzip = content === undefined ? 0 : gzipSync(content).length;
-  if (file.endsWith(".js")) jsGzip += gzip;
-  if (file.endsWith(".css")) cssGzip += gzip;
-  console.log(`  ${file}  (${String(gzip)} B gzip)`);
+const weigh = (files, label) => {
+  console.log(`${label} fetches ${String(files.length)} file(s):`);
+  let jsGzip = 0;
+  let cssGzip = 0;
+  for (const file of files) {
+    const content = read(file);
+    const gzip = content === undefined ? 0 : gzipSync(content).length;
+    if (file.endsWith(".js")) jsGzip += gzip;
+    if (file.endsWith(".css")) cssGzip += gzip;
+    console.log(`  ${file}  (${String(gzip)} B gzip)`);
+  }
+  return { jsGzip, cssGzip };
+};
+
+// The budget is what a visitor pays to OPEN THE APP, so it walks the app entry
+// alone. The build emits other entry documents — workspace-host.html is fetched
+// into an iframe only once someone opens a workspace doc — and charging their
+// bytes here failed the budget on bytes nobody downloads.
+const eager = eagerFiles(manifest, APP_ENTRY);
+if (eager.length === 0) {
+  console.error(`No ${APP_ENTRY} in the build manifest — the app entry is what the budget covers.`);
+  process.exit(1);
 }
+const { jsGzip, cssGzip } = weigh(eager, "Startup");
+
+// Every other document, weighed but NOT budgeted, so a second entry cannot grow
+// unnoticed just because it is off the app's critical path.
+const appEager = new Set(eager);
+for (const key of Object.keys(manifest)) {
+  if (key === APP_ENTRY || manifest[key]?.isEntry !== true) continue;
+  const own = eagerFiles(manifest, key).filter((file) => !appEager.has(file));
+  console.log("");
+  weigh(own, `${key} (separate document, not in the app's startup)`);
+}
+console.log("");
 
 console.log(
   `Startup weight: JS ${String(jsGzip)} B gzip (budget ${String(STARTUP_BUDGET.jsGzipBytes)}), ` +

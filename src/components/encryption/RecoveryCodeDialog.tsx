@@ -37,7 +37,7 @@ export function RecoveryCodeDialog({
     const url = createUrl(new Blob([recoveryKey], { type: "text/plain" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "chat-recovery-code.txt";
+    a.download = "astronote-recovery-code.txt";
     a.click();
     (URL as { revokeObjectURL?: (u: string) => void }).revokeObjectURL?.(url);
   };

@@ -30,7 +30,9 @@ describe("ConfigProvider + useRuntimeConfig", () => {
       boards: DEFAULT_CONFIG.boards,
       boardServiceUserId: null,
       designServiceUserId: null,
-      forgeEnabled: false,
+      forgeOrigin: null,
+      workspaceOrigin: null,
+      workspaceServiceUserId: null,
     };
     const { result } = renderHook(() => useRuntimeConfig(), { wrapper: wrap(managed) });
     expect(result.current).toEqual(managed);

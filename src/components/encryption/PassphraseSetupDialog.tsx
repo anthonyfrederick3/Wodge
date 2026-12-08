@@ -90,7 +90,7 @@ export function PassphraseSetupDialog({
     const url = createUrl(new Blob([recoveryKey], { type: "text/plain" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "chat-recovery-key.txt";
+    a.download = "astronote-recovery-key.txt";
     a.click();
     (URL as { revokeObjectURL?: (u: string) => void }).revokeObjectURL?.(url);
   };

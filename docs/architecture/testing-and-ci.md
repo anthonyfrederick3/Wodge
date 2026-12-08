@@ -54,10 +54,6 @@ test` — probes that exercise the genuine protocol/SDK behavior:
 
 - [`verification/`](../../verification/) — a throwaway-Synapse compose + runbook,
   and an opt-in automated integration suite (env-gated).
-- [`verification/tauri-spike/`](../../verification/tauri-spike/) — small Rust
-  binaries that drive `matrix-rust-sdk` directly to confirm native behavior
-  (e.g. `space_pl_probe` reproduces + verifies the power-levels-after-create
-  race fix).
 - [`archival-bot/verification/`](../../archival-bot/verification/) — a live
   end-to-end proof the bot decrypts an E2EE message into the archive.
 

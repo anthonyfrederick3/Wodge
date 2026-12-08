@@ -2,7 +2,7 @@
 name = "chat-tauri"
 version = "0.0.1"
 edition = "2021"
-description = "Native (Tauri) shell for the Chat client — matrix-rust-sdk data layer."
+description = "Native (Tauri) shell for the AstroNote client — matrix-rust-sdk data layer."
 publish = false
 
 [lib]

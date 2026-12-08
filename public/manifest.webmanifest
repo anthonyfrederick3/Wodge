@@ -1,6 +1,6 @@
 {
-  "name": "Chat",
-  "short_name": "Chat",
+  "name": "AstroNote",
+  "short_name": "AstroNote",
   "description": "Secure team chat.",
   "start_url": "/",
   "scope": "/",

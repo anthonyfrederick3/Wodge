@@ -24,7 +24,8 @@ export interface LazySubject {
 export type ReadFile = (file: string) => string | undefined;
 
 export declare const LAZY_ONLY: readonly LazySubject[];
-export declare const eagerFiles: (manifest: Manifest) => string[];
+export declare const APP_ENTRY: string;
+export declare const eagerFiles: (manifest: Manifest, entry?: string) => string[];
 export declare const lazyFiles: (manifest: Manifest) => string[];
 export declare const offenders: (
   manifest: Manifest,

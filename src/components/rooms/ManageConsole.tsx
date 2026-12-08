@@ -1,48 +1,57 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { useAllMembers } from "../../hooks/rooms/useAllMembers";
 import { useRooms } from "../../hooks/rooms/useRooms";
 import { useSpaces } from "../../hooks/spaces/useSpaces";
+import { useIsServerAdmin, useServerRooms, useServerUsers } from "../../hooks/admin/useServerAdmin";
 import { filterByName, memberCount } from "../../lib/format";
 import { canManageRoom } from "../../lib/rbac";
 import { AsyncStates } from "../primitives/AsyncStates";
-import { Badge } from "../primitives/Badge";
 import { Button } from "../primitives/Button";
+import {
+  ArrowLeftIcon,
+  BoardIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  LockIcon,
+  UsersIcon,
+} from "../primitives/icons";
 import { Input } from "../primitives/Input";
-import { useIsServerAdmin } from "../../hooks/admin/useServerAdmin";
+import { MediaAvatar } from "../primitives/MediaAvatar";
 import { ManageAllMembers } from "./ManageAllMembers";
 import { ManageServerRooms } from "./ManageServerRooms";
-import { ManageServerUsers } from "./ManageServerUsers";
+import { CreateUserButton, ManageServerUsers } from "./ManageServerUsers";
 import { ManageSpace } from "./ManageSpace";
 import { RoomInfoPanel } from "./RoomInfoPanel";
+import { excludeServiceAccounts, useServiceAccounts } from "./useServiceAccounts";
 
+type SelectionKind = "space" | "room" | "members" | "serverUsers" | "serverRooms";
 interface Selection {
-  kind: "space" | "room" | "members" | "serverUsers" | "serverRooms";
+  kind: SelectionKind;
   id: string;
   name: string;
 }
 
+/** Mirrors ADMIN_PAGE_LIMIT in useServerAdmin: a full page IS the count, capped. */
+const ADMIN_LIST_LIMIT = 500;
+
 /**
- * The "manage" mode console: an administration-focused view, separate from the
- * chat shell, listing the spaces and rooms you're in and opening each one's
- * existing management surface (`ManageSpace` / `RoomInfoPanel`) in a detail pane.
+ * The "manage" mode console. A full-width **home** — a dashboard of destinations
+ * (server administration, the spaces and rooms you manage) — that you drill into;
+ * picking one replaces the home with that section and a back button, on desktop
+ * and mobile alike. Replaces the old 320px picker rail.
  *
- * This first slice covers what you can manage with your own token + power levels
- * (i.e. the rooms/spaces you're a member of). Org-wide oversight and
- * server-level user admin (the Synapse Admin API) are later M8 slices, gated on
- * the server-admin auth decision in the roadmap.
- *
- * Responsive like the chat shell: the list fills the screen on mobile until an
- * item is opened, then the detail takes over (with its own back/close).
+ * Scope follows authority: the server-administration cards appear only when the
+ * HOMESERVER accepts this account on the Admin API (model A — the probe grants
+ * nothing); the spaces/rooms are the ones your own power levels let you manage.
  */
 export function ManageConsole({ onExit }: { onExit: () => void }) {
   const spaces = useSpaces();
   const rooms = useRooms({ isDm: false });
-  // Server-level user admin only appears when the HOMESERVER accepts this
-  // account on the Admin API (model A) — the probe never grants anything.
   const isServerAdmin = useIsServerAdmin();
   const [selected, setSelected] = useState<Selection | null>(null);
   const [filter, setFilter] = useState("");
-  // Each list section folds away independently. Filtering force-expands them
-  // (below) so matches stay visible regardless — same behavior as the rail.
+  // Each list section folds from its own header (top-accessible, so you never
+  // scroll a long list to collapse it); a search force-expands them below.
   const [spacesCollapsed, setSpacesCollapsed] = useState(false);
   const [roomsCollapsed, setRoomsCollapsed] = useState(false);
 
@@ -51,11 +60,11 @@ export function ManageConsole({ onExit }: { onExit: () => void }) {
   const manageableRooms = (rooms.data?.items ?? []).filter(canManageRoom);
   const spaceItems = filterByName(manageableSpaces, filter);
   const roomItems = filterByName(manageableRooms, filter);
-  const filtering = filter.trim().length > 0;
+  const needle = filter.trim();
+
   // The people aggregate spans EVERY manageable room/space (not the filtered
-  // sidebar view — the filter narrows navigation, not the member corpus).
-  // Memoized by the actual ids/names: a fresh array each render would bust
-  // useAllMembers' own useMemo and re-aggregate on every parent render (P2).
+  // view — the search narrows navigation, not the member corpus). Memoized by the
+  // actual ids/names so a fresh array each render doesn't re-aggregate (P2).
   const memberRoomsKey = JSON.stringify(
     [...manageableSpaces, ...manageableRooms].map((r) => [r.id, r.name]),
   );
@@ -64,255 +73,369 @@ export function ManageConsole({ onExit }: { onExit: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the fingerprint above
     [memberRoomsKey],
   );
+
+  const isAdmin = isServerAdmin.data === true;
+  // Counts for the destination cards. These reuse the very queries each section
+  // runs, so the number is warm and drilling in is instant; the admin lists only
+  // fetch for a server admin. A count is the loaded page length — exact under the
+  // page cap, "500+" above it (a precise total would need an admin-API `total`).
+  const serverUsers = useServerUsers({ enabled: isAdmin });
+  const serverRooms = useServerRooms({ enabled: isAdmin });
+  const { members } = useAllMembers(memberRooms);
+  const serviceIds = useServiceAccounts();
+  const people = useMemo(() => excludeServiceAccounts(members, serviceIds), [members, serviceIds]);
+  const peopleStat = people.length > 0 ? String(people.length) : undefined;
+
   const isLoading = spaces.isLoading || rooms.isLoading;
   const isError = spaces.isError || rooms.isError;
 
-  return (
-    <div className="flex h-full min-h-0">
-      <div
-        className={`${
-          selected === null ? "flex" : "hidden md:flex"
-        } h-full min-h-0 w-full flex-col border-r border-border bg-surface md:w-80 md:flex-none`}
+  if (selected !== null) {
+    return (
+      <ManageDetail
+        title={selected.name}
+        onBack={() => {
+          setSelected(null);
+        }}
+        onExit={onExit}
+        action={selected.kind === "serverUsers" ? <CreateUserButton /> : undefined}
       >
-        <header className="shrink-0 space-y-2.5 border-b border-border px-3 py-3">
-          <div className="flex items-center justify-between gap-2">
-            <h1 className="text-sm font-semibold tracking-tight">Manage</h1>
-            <Button variant="secondary" size="sm" onClick={onExit}>
-              Done
-            </Button>
-          </div>
-          <Input
-            type="search"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-            }}
-            placeholder="Filter rooms & spaces…"
-            aria-label="Filter rooms and spaces"
-            className="text-sm"
-          />
-        </header>
+        {selected.kind === "serverRooms" ? (
+          <ManageServerRooms />
+        ) : selected.kind === "serverUsers" ? (
+          <ManageServerUsers />
+        ) : selected.kind === "members" ? (
+          <ManageAllMembers rooms={memberRooms} />
+        ) : selected.kind === "space" ? (
+          <ManageSpace spaceId={selected.id} />
+        ) : (
+          <RoomInfoPanel roomId={selected.id} />
+        )}
+      </ManageDetail>
+    );
+  }
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
+        {/* Left back to leave the console — the same left-affordance every app
+            surface uses; the drilled-in sections put back here too. */}
+        <button
+          type="button"
+          onClick={onExit}
+          aria-label="Back"
+          className="flex h-8 w-8 items-center justify-center rounded-md text-fg-muted transition-colors duration-fast hover:bg-surface-muted hover:text-fg"
+        >
+          <ArrowLeftIcon className="h-4 w-4" />
+        </button>
+        <h1 className="min-w-0 flex-1 text-base font-semibold tracking-tight">Manage</h1>
+        <Button variant="secondary" size="sm" onClick={onExit}>
+          Done
+        </Button>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl px-5 py-6">
+          <div className="mb-6">
+            <Input
+              type="search"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value);
+              }}
+              placeholder="Filter rooms & spaces…"
+              aria-label="Filter rooms and spaces"
+              className="text-sm"
+            />
+          </div>
+
           <AsyncStates
             isLoading={isLoading}
             isError={isError}
             errorMessage={spaces.error?.message ?? rooms.error?.message}
-            // A server admin always has content (the Users / All-rooms sections
-            // below), so the room/space lists being empty isn't an empty console.
-            isEmpty={
-              spaceItems.length === 0 && roomItems.length === 0 && isServerAdmin.data !== true
-            }
+            // A server admin always has the administration cards, so empty
+            // spaces/rooms isn't an empty console.
+            isEmpty={spaceItems.length === 0 && roomItems.length === 0 && !isAdmin}
             loadingLabel="Loading…"
-            errorLabel="Couldn't load your rooms and spaces"
+            errorLabel="Couldn’t load your rooms and spaces"
             emptyLabel={
-              filter.trim() ? "Nothing matches your filter." : "You're not in any rooms or spaces."
+              needle ? "Nothing matches your search." : "You’re not managing any rooms or spaces."
             }
-            className="px-1 py-2 text-sm"
+            className="py-6 text-sm"
           >
-            {/* Server-level user admin — homeserver-gated (see isServerAdmin). */}
-            {isServerAdmin.data === true && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelected({ kind: "serverUsers", id: "__server_users__", name: "Users" });
-                }}
-                className={`mb-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition hover:bg-surface-muted ${
-                  selected?.kind === "serverUsers" ? "bg-surface-muted font-medium" : ""
-                }`}
-              >
-                <span className="min-w-0 flex-1 truncate">Users</span>
-                <Badge>server</Badge>
-              </button>
+            {isAdmin && (
+              <Group title="Server administration">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <AdminCard
+                    icon={<UsersIcon className="h-5 w-5" />}
+                    stat={countLabel(serverUsers.data?.length)}
+                    name="Users"
+                    desc="Every account on the homeserver — promote, reset, deactivate."
+                    onClick={() => {
+                      setSelected({ kind: "serverUsers", id: "__server_users__", name: "Users" });
+                    }}
+                  />
+                  <AdminCard
+                    icon={<BoardIcon className="h-5 w-5" />}
+                    stat={countLabel(serverRooms.data?.length)}
+                    name="All rooms"
+                    desc="Every room server-wide, joined or not — oversee and destroy."
+                    onClick={() => {
+                      setSelected({
+                        kind: "serverRooms",
+                        id: "__server_rooms__",
+                        name: "All rooms",
+                      });
+                    }}
+                  />
+                  {memberRooms.length > 0 && (
+                    <AdminCard
+                      icon={<UsersIcon className="h-5 w-5" />}
+                      stat={peopleStat}
+                      name="All members"
+                      desc="People across the rooms you manage — roles, kick, ban."
+                      onClick={() => {
+                        setSelected({ kind: "members", id: "__members__", name: "All members" });
+                      }}
+                    />
+                  )}
+                </div>
+              </Group>
             )}
-            {isServerAdmin.data === true && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelected({ kind: "serverRooms", id: "__server_rooms__", name: "All rooms" });
-                }}
-                className={`mb-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition hover:bg-surface-muted ${
-                  selected?.kind === "serverRooms" ? "bg-surface-muted font-medium" : ""
-                }`}
-              >
-                <span className="min-w-0 flex-1 truncate">All rooms</span>
-                <Badge>server</Badge>
-              </button>
+
+            {/* Room managers who aren't server admins still get the people aggregate. */}
+            {!isAdmin && memberRooms.length > 0 && (
+              <Group title="Members">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <AdminCard
+                    icon={<UsersIcon className="h-5 w-5" />}
+                    stat={peopleStat}
+                    name="All members"
+                    desc="People across the rooms you manage — roles, kick, ban."
+                    onClick={() => {
+                      setSelected({ kind: "members", id: "__members__", name: "All members" });
+                    }}
+                  />
+                </div>
+              </Group>
             )}
-            {/* The cross-room people aggregate, pinned above the per-object lists. */}
-            {memberRooms.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelected({ kind: "members", id: "__members__", name: "All members" });
+
+            {spaceItems.length > 0 && (
+              <Group
+                title="Spaces"
+                hint={String(spaceItems.length)}
+                collapsed={spacesCollapsed && needle === ""}
+                onToggleCollapse={() => {
+                  setSpacesCollapsed((v) => !v);
                 }}
-                className={`mb-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition hover:bg-surface-muted ${
-                  selected?.kind === "members" ? "bg-surface-muted font-medium" : ""
-                }`}
               >
-                <span className="min-w-0 flex-1 truncate">All members</span>
-                <Badge>people</Badge>
-              </button>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {spaceItems.map((s) => (
+                    <ObjectCard
+                      key={s.id}
+                      avatar={<MediaAvatar name={s.name} mxc={s.avatarMxc} size="sm" />}
+                      name={s.name}
+                      sub={s.childCount === 1 ? "1 room" : `${String(s.childCount)} rooms`}
+                      onClick={() => {
+                        setSelected({ kind: "space", id: s.id, name: s.name });
+                      }}
+                    />
+                  ))}
+                </div>
+              </Group>
             )}
-            <ManageList
-              title="Spaces"
-              items={spaceItems.map((s) => ({ id: s.id, name: s.name }))}
-              isSpace
-              selectedId={selected?.id ?? null}
-              collapsed={spacesCollapsed && !filtering}
-              onToggleCollapse={() => {
-                setSpacesCollapsed((c) => !c);
-              }}
-              onSelect={(item) => {
-                setSelected({ kind: "space", ...item });
-              }}
-            />
-            <ManageList
-              title="Rooms"
-              items={roomItems.map((r) => ({ id: r.id, name: r.name, count: r.memberCount }))}
-              isSpace={false}
-              selectedId={selected?.id ?? null}
-              collapsed={roomsCollapsed && !filtering}
-              onToggleCollapse={() => {
-                setRoomsCollapsed((c) => !c);
-              }}
-              onSelect={(item) => {
-                setSelected({ kind: "room", ...item });
-              }}
-            />
+
+            {roomItems.length > 0 && (
+              <Group
+                title="Rooms"
+                hint={String(roomItems.length)}
+                collapsed={roomsCollapsed && needle === ""}
+                onToggleCollapse={() => {
+                  setRoomsCollapsed((v) => !v);
+                }}
+              >
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {roomItems.map((r) => (
+                    <ObjectCard
+                      key={r.id}
+                      avatar={<MediaAvatar name={r.name} mxc={r.avatarMxc} size="sm" />}
+                      name={r.name}
+                      sub={memberCount(r.memberCount)}
+                      encrypted={r.encryption.kind === "e2ee"}
+                      onClick={() => {
+                        setSelected({ kind: "room", id: r.id, name: r.name });
+                      }}
+                    />
+                  ))}
+                </div>
+              </Group>
+            )}
           </AsyncStates>
         </div>
-      </div>
-
-      <div
-        className={`${
-          selected === null ? "hidden md:flex" : "flex"
-        } min-h-0 min-w-0 flex-1 flex-col`}
-      >
-        {selected === null ? (
-          <div className="flex h-full items-center justify-center p-8 text-center text-sm text-fg-muted">
-            Select a room or space to manage.
-          </div>
-        ) : (
-          <ManageDetail
-            title={selected.name}
-            onBack={() => {
-              setSelected(null);
-            }}
-          >
-            {selected.kind === "serverRooms" ? (
-              <ManageServerRooms />
-            ) : selected.kind === "serverUsers" ? (
-              <ManageServerUsers />
-            ) : selected.kind === "members" ? (
-              <ManageAllMembers rooms={memberRooms} />
-            ) : selected.kind === "space" ? (
-              <ManageSpace spaceId={selected.id} />
-            ) : (
-              <RoomInfoPanel roomId={selected.id} />
-            )}
-          </ManageDetail>
-        )}
       </div>
     </div>
   );
 }
 
-interface ListItem {
-  id: string;
-  name: string;
-  count?: number;
+/** A full page IS the count, capped; `undefined` while the query is still loading. */
+function countLabel(n: number | undefined): string | undefined {
+  if (n === undefined) return undefined;
+  return n >= ADMIN_LIST_LIMIT ? `${String(ADMIN_LIST_LIMIT)}+` : String(n);
 }
 
 /**
- * One titled section of the picker; renders nothing when it has no items. A
- * chevron folds the section away (controlled by the caller, mirroring the rail's
- * `ConversationSection` so the two surfaces feel the same).
+ * A titled block of the home. When `onToggleCollapse` is given, the heading is a
+ * disclosure button (chevron on the LEFT, in the header) that folds the block —
+ * so a long list collapses from the top, not by scrolling to its end.
  */
-function ManageList({
+function Group({
   title,
-  items,
-  isSpace,
-  selectedId,
-  onSelect,
+  hint,
   collapsed = false,
   onToggleCollapse,
+  children,
 }: {
   title: string;
-  items: ListItem[];
-  isSpace: boolean;
-  selectedId: string | null;
-  onSelect: (item: { id: string; name: string }) => void;
+  hint?: string;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
+  children: ReactNode;
 }) {
-  if (items.length === 0) return null;
+  const heading = "text-[11px] font-semibold uppercase tracking-[0.07em] text-fg-muted";
   return (
-    <section aria-label={title} className="mb-2 flex flex-col">
-      <div className="flex items-center justify-between px-2 pb-1 pt-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{title}</h2>
-        {onToggleCollapse !== undefined && (
-          <button
-            type="button"
-            aria-label={`${collapsed ? "Expand" : "Collapse"} ${title}`}
-            aria-expanded={!collapsed}
-            onClick={onToggleCollapse}
-            className="flex h-5 w-5 items-center justify-center rounded text-xs leading-none text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
-          >
-            {collapsed ? "⌄" : "⌃"}
-          </button>
+    <section aria-label={title} className="mb-7 last:mb-0">
+      <div className="mb-3 flex items-center justify-between px-0.5">
+        {onToggleCollapse ? (
+          <h2 className={heading}>
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              onClick={onToggleCollapse}
+              className="-mx-1 flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors duration-fast hover:text-fg"
+            >
+              <ChevronRightIcon
+                className={`h-3.5 w-3.5 transition-transform duration-fast ${collapsed ? "" : "rotate-90"}`}
+              />
+              {title}
+            </button>
+          </h2>
+        ) : (
+          <h2 className={heading}>{title}</h2>
         )}
+        {hint !== undefined && <span className="text-[11px] text-fg-muted">{hint}</span>}
       </div>
-      {!collapsed && (
-        <ul className="flex flex-col">
-          {items.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                aria-current={selectedId === item.id}
-                onClick={() => {
-                  onSelect({ id: item.id, name: item.name });
-                }}
-                className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-surface-muted focus:bg-surface-muted focus:outline-none ${
-                  selectedId === item.id ? "bg-surface-muted" : ""
-                }`}
-              >
-                <span className="min-w-0 flex-1 truncate text-sm">{item.name}</span>
-                {isSpace && <Badge>Space</Badge>}
-                {item.count !== undefined && (
-                  <span className="shrink-0 text-xs text-fg-muted">{memberCount(item.count)}</span>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {!collapsed && children}
     </section>
   );
 }
 
-/** Detail-pane header (back + title) wrapping a management surface. */
+/** A server-administration destination: an icon, a headline count, and what it's for. */
+function AdminCard({
+  icon,
+  stat,
+  name,
+  desc,
+  onClick,
+}: {
+  icon: ReactNode;
+  stat: string | undefined;
+  name: string;
+  desc: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex flex-col gap-2.5 rounded-md border border-border bg-surface p-4 text-left transition-[color,background-color,border-color,transform] duration-fast ease-out hover:border-border-strong hover:bg-surface-muted active:scale-[0.99]"
+    >
+      <span className="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10 text-primary">
+        {icon}
+      </span>
+      <span className="text-2xl font-bold leading-none tracking-tight tabular-nums">
+        {stat ?? <span className="text-fg-muted">—</span>}
+      </span>
+      <span className="text-sm font-semibold">{name}</span>
+      <span className="text-xs leading-snug text-fg-muted">{desc}</span>
+    </button>
+  );
+}
+
+/** A space or room to manage: avatar, name, a one-line stat, an optional lock, a chevron. */
+function ObjectCard({
+  avatar,
+  name,
+  sub,
+  encrypted = false,
+  onClick,
+}: {
+  avatar: ReactNode;
+  name: string;
+  sub: string;
+  encrypted?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2.5 text-left transition-[color,background-color,border-color,transform] duration-fast ease-out hover:border-border-strong hover:bg-surface-muted active:scale-[0.99]"
+    >
+      <span className="shrink-0">{avatar}</span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-sm font-medium">{name}</span>
+        <span className="truncate text-xs text-fg-muted">{sub}</span>
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-2 text-fg-muted">
+        {encrypted && (
+          <span title="End-to-end encrypted">
+            <LockIcon className="h-3.5 w-3.5" />
+          </span>
+        )}
+        <ChevronRightIcon className="h-4 w-4" />
+      </span>
+    </button>
+  );
+}
+
+/** A drilled-in section: back (to the home) + title + close (leave the console). */
 function ManageDetail({
   title,
   onBack,
+  onExit,
+  action,
   children,
 }: {
   title: string;
   onBack: () => void;
+  onExit: () => void;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-        <Button variant="ghost" size="sm" onClick={onBack} className="md:hidden" aria-label="Back">
-          ←
-        </Button>
-        <h2 className="truncate text-sm font-semibold">{title}</h2>
-        <Button variant="ghost" size="sm" onClick={onBack} className="ml-auto" aria-label="Close">
-          ✕
-        </Button>
+      <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back to console"
+          className="flex h-8 w-8 items-center justify-center rounded-md text-fg-muted transition-colors duration-fast hover:bg-surface-muted hover:text-fg"
+        >
+          <ArrowLeftIcon className="h-4 w-4" />
+        </button>
+        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+        {action}
+        <button
+          type="button"
+          onClick={onExit}
+          aria-label="Close"
+          className="flex h-8 w-8 items-center justify-center rounded-md text-fg-muted transition-colors duration-fast hover:bg-surface-muted hover:text-fg"
+        >
+          <CloseIcon className="h-4 w-4" />
+        </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div className="mx-auto w-full max-w-3xl">{children}</div>
+      </div>
     </div>
   );
 }

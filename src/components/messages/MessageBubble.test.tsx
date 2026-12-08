@@ -100,6 +100,63 @@ function animationEnd(el: Element, animationName: string) {
   fireEvent(el, ev);
 }
 
+describe("MessageBubble quick-react (dossier demo 10)", () => {
+  it("double-click quick-reacts 👍 (the optimistic cache patch shows it instantly)", async () => {
+    const addReaction = vi.fn().mockResolvedValue(undefined);
+    renderBubble(event(), { addReaction });
+    const content = screen.getByText("hi");
+    expect(content.closest("div")?.className).toContain("[touch-action:manipulation]");
+    fireEvent.doubleClick(content);
+    await waitFor(() => {
+      expect(addReaction).toHaveBeenCalledWith("!r:agency.gov", "$e", "👍");
+    });
+  });
+
+  it("a pill created after the row's quiet window pops on arrival (optimistic add)", async () => {
+    const qc = createQueryClient();
+    const view = render(bubbleTree(event(), qc));
+    // Past the 1s window that keeps row-arriving pills quiet (real clock).
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 1100);
+      });
+    });
+    // The optimistic patch adding my 👍 re-renders the row with a NEW pill.
+    view.rerender(
+      bubbleTree(
+        event({
+          reactions: [{ emoji: "👍", count: 1, reactedByMe: true, userIds: ["@alice:agency.gov"] }],
+        }),
+        qc,
+      ),
+    );
+    const pill = await screen.findByRole("button", { name: /👍/ });
+    expect(pill).toHaveClass("animate-pill-pop");
+    expect(pill).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("double-click is forceOn: already-reacted rows don't re-send or un-react", () => {
+    const addReaction = vi.fn().mockResolvedValue(undefined);
+    const removeReaction = vi.fn().mockResolvedValue(undefined);
+    renderBubble(
+      event({
+        reactions: [{ emoji: "👍", count: 1, reactedByMe: true, userIds: ["@alice:agency.gov"] }],
+      }),
+      { addReaction, removeReaction },
+    );
+    fireEvent.doubleClick(screen.getByText("hi"));
+    expect(addReaction).not.toHaveBeenCalled();
+    expect(removeReaction).not.toHaveBeenCalled();
+  });
+
+  it("no quick-react on a redacted message", () => {
+    const addReaction = vi.fn().mockResolvedValue(undefined);
+    renderBubble(event({ content: { kind: "redacted" } }), { addReaction });
+    fireEvent.doubleClick(screen.getByText("Message deleted"));
+    expect(addReaction).not.toHaveBeenCalled();
+  });
+});
+
 describe("MessageBubble rendering", () => {
   it("is a memoised component (skips re-render when props are value-equal)", () => {
     // React.memo wraps the impl; the field comparator is what makes a new-but-

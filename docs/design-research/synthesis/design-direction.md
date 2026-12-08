@@ -49,26 +49,6 @@ choreography, feedback micro-interactions, and desktop shell polish.**
    feedback micro-interactions, desktop polish — in that priority order,
    mapped file:line in [adoption-roadmap.md](adoption-roadmap.md).
 
-## 0.5 Amendment — 2026-07-31: org-first direction (stakeholder)
-
-Chat is an **organizational workspace** (Mattermost/Slack class), not a
-texting app. Consequences, superseding the bubble-school choices below:
-
-- **Message surfaces drop chat bubbles** for org-style rows: avatar ·
-  author · timestamp, left-aligned for own and others' messages alike,
-  consecutive-author grouping (continuation rows without a re-header),
-  hover action toolbar. §4.3's "optimistic bubble enter" applies to the
-  row unchanged (translateY+fade, event-id-keyed, enter-only).
-- **Typing indicator (§4.1): contradiction C2 now resolves to the
-  status-line school** (Slack / Discord / Element / Mattermost) at every
-  room size — a reserved-height line above the composer with avatar stack
-  + names. Element Web's 5 s delayed-stop and Element X's height
-  reservation carry over unchanged; the FluffyChat bubble pattern is
-  retired as the reference (kept in findings/04 as research record).
-- Stack, doctrine, flagship priorities, privacy toggles: unchanged.
-- findings/01–07 remain the unedited research record; this amendment is
-  direction, not evidence.
-
 ## 1. Why this, why now
 
 - The GPUI doc's core argument: **"aesthetics don't need a new renderer"** —

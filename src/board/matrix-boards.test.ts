@@ -68,10 +68,55 @@ const bindingsWith = (events: BoardStateEventDTO[]) => {
     bindings: createMatrixBoardBindings({
       layer,
       userId: "@fac:example.org",
+      // Board tier wired (enabled) so the catalogue lists jam boards; the disabled
+      // -tier kind-filter has its own dedicated tests below.
+      boardServiceUserId: "@jam-sync:example.org",
       uploadMedia: () => Promise.reject(new Error("no uploads expected")),
     }),
   };
 };
+
+describe("disabled-tier boards are filtered from the catalogue", () => {
+  const jamBoard = { ...ordinary, content: { ...ordinary.content, kind: "jam" as const } };
+  const designBoard = {
+    ...ordinary,
+    boardId: "$design1",
+    stateKey: "$design1",
+    content: { ...ordinary.content, kind: "design" as const },
+  };
+
+  const bindingsFor = (opts: { board?: boolean; design?: boolean }) => {
+    const { layer } = layerWith([jamBoard, designBoard]);
+    return createMatrixBoardBindings({
+      layer,
+      userId: "@fac:example.org",
+      uploadMedia: () => Promise.reject(new Error("no uploads expected")),
+      ...(opts.board === false ? {} : { boardServiceUserId: "@jam-sync:example.org" }),
+      ...(opts.design === false ? {} : { designServiceUserId: "@design-sync:example.org" }),
+    });
+  };
+
+  it("hides jam boards when the board tier is off", async () => {
+    const listed = await bindingsFor({ board: false }).catalog.list(ROOM, {
+      includeArchived: true,
+    });
+    expect(listed.map((b) => b.boardId)).toEqual([designBoard.boardId]);
+  });
+
+  it("hides design boards when the design tier is off", async () => {
+    const listed = await bindingsFor({ design: false }).catalog.list(ROOM, {
+      includeArchived: true,
+    });
+    expect(listed.map((b) => b.boardId)).toEqual([jamBoard.boardId]);
+  });
+
+  it("lists both kinds when both tiers are on", async () => {
+    const listed = await bindingsFor({}).catalog.list(ROOM, { includeArchived: true });
+    expect(listed.map((b) => b.boardId).sort()).toEqual(
+      [designBoard.boardId, jamBoard.boardId].sort(),
+    );
+  });
+});
 
 describe("the catalogue and purpose-tagged boards", () => {
   it("excludes them from listings — the Activities surface lists the SESSION instead", async () => {

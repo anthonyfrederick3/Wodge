@@ -23,6 +23,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "chat-acl-bridge": "file:../acl-bridge"
+    "chat-acl-bridge": "file:../acl-bridge",
+    "chat-gateway-kit": "file:../chat-gateway-kit"
   }
 }

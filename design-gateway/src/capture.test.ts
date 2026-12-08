@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DENIED_WITH_REASON, lookup, POLICY } from "./policy.js";
+import { DENIED_WITH_REASON, lookup, POLICY, QUIET_DENY_STUBS } from "./policy.js";
 
 /**
  * The capture-driven compatibility test.
@@ -50,6 +50,7 @@ const CAPTURED_METHODS: readonly string[] = [
   "get-comment-threads",
   "get-profiles-for-file-comments",
   "search-files",
+  "update-profile-props",
 ];
 
 const classify = (method: string): "allow" | "deny" | "unclassified" => {
@@ -83,6 +84,14 @@ describe("capture-driven compatibility", () => {
     // library-dumping export, and an unauthenticated existence oracle.
     for (const method of ["get-view-only-bundle", "export-binfile", "get-file-info"]) {
       expect(classify(method), `${method} must be denied`).not.toBe("allow");
+    }
+  });
+
+  it("every quiet-deny stub is still a decided denial (never allowed)", () => {
+    // The benign-empty stubs quiet the console; they must NOT quietly widen the
+    // boundary — each stubbed method stays denied at the data level.
+    for (const method of QUIET_DENY_STUBS.keys()) {
+      expect(classify(method), `${method} is stubbed but must remain a denial`).toBe("deny");
     }
   });
 });

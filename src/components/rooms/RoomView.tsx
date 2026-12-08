@@ -16,6 +16,7 @@ import { Button } from "../primitives/Button";
 import { MediaAvatar } from "../primitives/MediaAvatar";
 import { BoardIcon, LockIcon, SearchIcon } from "../primitives/icons";
 import { useDataLayer } from "../../data/data-layer-context";
+import { useAddon } from "../../lib/use-addons";
 import { useRuntimeConfig } from "../../lib/config-context";
 import { useServiceAccounts, excludeServiceAccounts } from "./useServiceAccounts";
 import { useSurfaceProfile } from "../../hooks/useSurfaceProfile";
@@ -152,10 +153,16 @@ export function RoomView({ roomId, onBack, jumpToEventId, onJumped }: RoomViewPr
   // Stable identity: `BoardsPanel` rebuilds its Matrix bindings whenever this
   // changes, and a fresh closure each render would rebuild them every render.
   const uploadMedia = useCallback((blob: Blob) => dataLayer.uploadMedia(blob), [dataLayer]);
-  // ONE policy for both answers. Reading the deployment's thresholds for the
-  // panel while computing management from the built-in defaults would make a
-  // read-mostly deployment work in component tests and nowhere else.
+  // Which tiers are on + their service wiring come from the add-on registry — the
+  // single way any surface learns a tier's state. The board POWER-LEVEL POLICY is
+  // separate: it applies to jam AND design boards (and room provisioning), so it is
+  // read straight from config.boards and holds even when the jam tier is off — a
+  // design-only deployment keeps its configured thresholds instead of silently
+  // dropping to the permissive defaults.
   const runtimeConfig = useRuntimeConfig();
+  const boards = useAddon("boards");
+  const design = useAddon("design");
+  const workspace = useAddon("workspace");
   const boardPolicy = runtimeConfig.boards;
   // The configured service-account MXIDs (jam-sync, design gateway), excluded
   // from the timeline below the same way they are from People/rosters.
@@ -603,12 +610,16 @@ export function RoomView({ roomId, onBack, jumpToEventId, onJumped }: RoomViewPr
                 userId={ownUserId}
                 uploadMedia={uploadMedia}
                 capabilityConfig={boardPolicy}
-                {...(runtimeConfig.boardServiceUserId === null
-                  ? {}
-                  : { boardServiceUserId: runtimeConfig.boardServiceUserId })}
-                {...(runtimeConfig.designServiceUserId === null
-                  ? {}
-                  : { designServiceUserId: runtimeConfig.designServiceUserId })}
+                {...(boards.enabled ? { boardServiceUserId: boards.wiring.serviceUserId } : {})}
+                {...(design.enabled ? { designServiceUserId: design.wiring.serviceUserId } : {})}
+                {...(workspace.enabled && room.data?.encryption.kind === "e2ee"
+                  ? {
+                      workspaceOrigin: workspace.wiring.origin,
+                      ...(workspace.wiring.serviceUserId === null
+                        ? {}
+                        : { workspaceServiceUserId: workspace.wiring.serviceUserId }),
+                    }
+                  : {})}
                 profile={profile}
                 canManage={canManageBoardRecords}
                 joinLive={joinLive}

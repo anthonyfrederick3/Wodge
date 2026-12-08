@@ -165,3 +165,43 @@ describe("catching the design editor that crept into startup", () => {
     expect(offenders(manifest, eagerLoader, LAZY_ONLY)).toEqual([]);
   });
 });
+
+describe("a second entry document is not the app's startup", () => {
+  /**
+   * `workspace-host.html` is its own document, fetched into an iframe only once
+   * someone opens a workspace doc. Summing every `isEntry` chunk charged its
+   * weight to the app's cold start — which is not a thing any visitor pays for —
+   * and the budget failed on bytes no one downloads.
+   */
+  const twoEntries: Manifest = {
+    "index.html": { file: "assets/index.js", isEntry: true, imports: ["_shared.js"] },
+    "workspace-host.html": {
+      file: "assets/workspace-host.js",
+      isEntry: true,
+      imports: ["_shared.js"],
+    },
+    "_shared.js": { file: "assets/shared.js" },
+  };
+
+  it("charges the app's budget only for the app entry's graph", () => {
+    expect(eagerFiles(twoEntries, "index.html").sort()).toEqual([
+      "assets/index.js",
+      "assets/shared.js",
+    ]);
+  });
+
+  it("still walks every entry when none is named", () => {
+    // The offender walk must keep covering all documents: a lazy-only subject
+    // must not be able to hide in the second entry just because the byte budget
+    // stopped counting it.
+    expect(eagerFiles(twoEntries).sort()).toEqual([
+      "assets/index.js",
+      "assets/shared.js",
+      "assets/workspace-host.js",
+    ]);
+  });
+
+  it("reports an entry that does not exist as fetching nothing", () => {
+    expect(eagerFiles(twoEntries, "absent.html")).toEqual([]);
+  });
+});

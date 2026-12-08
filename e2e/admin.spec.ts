@@ -5,6 +5,10 @@ import { test, expect, type Page } from "@playwright/test";
  * signs in as a SERVER ADMIN — see src/data/e2e/e2e-data-layer.ts). Backend-free.
  * The manage console lives in the account ⋯ menu.
  *
+ * Console shape (post-redesign): a full-width home of destination CARDS you drill
+ * into; per-row actions live behind a ⋯ menu; creating an account is a dialog
+ * behind the section banner's "New account" button.
+ *
  * State isolation: each Playwright test gets a fresh page → a fresh app boot →
  * `selectDataLayer` builds a new InMemoryDataLayer from SEED (the constructor
  * copies the seed into its own Maps, never mutating SEED), so the mutation tests
@@ -20,14 +24,14 @@ test.describe("manage console (seeded server admin)", () => {
 
   async function openUsers(page: Page) {
     await openManageConsole(page);
-    // The nav button's accessible name is "Users server" (label + a "server" badge).
-    await page.getByRole("button", { name: /users server/i }).click();
+    // The "Users" destination is a card (its name carries the count + blurb).
+    await page.getByRole("button", { name: /users/i }).click();
     await expect(page.getByText("@bob:agency.gov")).toBeVisible();
   }
 
   async function openAllRooms(page: Page) {
     await openManageConsole(page);
-    await page.getByRole("button", { name: /all rooms server/i }).click();
+    await page.getByRole("button", { name: /all rooms/i }).click();
     await expect(page.getByText("!townhall:agency.gov")).toBeVisible();
   }
 
@@ -40,9 +44,7 @@ test.describe("manage console (seeded server admin)", () => {
   test("lists server users, including a deactivated one", async ({ page }) => {
     await openUsers(page);
     await expect(page.getByText("@carol:agency.gov")).toBeVisible();
-    // Carol is seeded deactivated → the badge shows. EXACT: the row's own
-    // "Deactivate" button matches a loose /deactivated/i too (its label lives in
-    // the Button's reserved-width swap), so the loose match is ambiguous.
+    // Carol is seeded deactivated → the badge shows.
     await expect(page.getByText("deactivated", { exact: true })).toBeVisible();
   });
 
@@ -54,6 +56,8 @@ test.describe("manage console (seeded server admin)", () => {
 
   test("creates an account, which appears in the list", async ({ page }) => {
     await openUsers(page);
+    // Create is a dialog behind the section banner's "New account".
+    await page.getByRole("button", { name: "New account" }).click();
     // The localpart is qualified to the admin's home domain (agency.gov) by the data layer.
     await page.getByLabel("New account username").fill("newagent");
     await page.getByLabel("New account password").fill("s3cret-passphrase");
@@ -63,8 +67,8 @@ test.describe("manage console (seeded server admin)", () => {
     // The created account round-trips through the data layer + query invalidation into the list.
     await expect(page.getByText("@newagent:agency.gov")).toBeVisible();
     await expect(page.getByText("New Agent")).toBeVisible();
-    // The form cleared on success.
-    await expect(page.getByLabel("New account username")).toHaveValue("");
+    // The dialog closes on success (the form is gone, not just cleared).
+    await expect(page.getByLabel("New account username")).toBeHidden();
   });
 
   test("deactivates a user (two-step confirm) and the badge appears", async ({ page }) => {
@@ -74,14 +78,16 @@ test.describe("manage console (seeded server admin)", () => {
     await expect(page.getByText("@bob:agency.gov")).toBeVisible();
     await expect(page.getByText("@carol:agency.gov")).toBeHidden();
 
-    // Two-step: the row action opens an inline confirm; only then does the mutation fire.
-    await page.getByRole("button", { name: "Deactivate" }).click();
+    // Actions live behind the row's ⋯ menu; the destructive one opens an inline
+    // confirm, and only then does the mutation fire.
+    await page.getByRole("button", { name: /manage bob/i }).click();
+    await page.getByRole("menuitem", { name: "Deactivate" }).click();
     await expect(page.getByText(/Deactivate @bob:agency\.gov\?/)).toBeVisible();
     await page.getByRole("button", { name: "Deactivate" }).click();
 
-    // Bob's row now carries the deactivated badge (and the actions are gone).
+    // Bob's row now carries the deactivated badge (and the ⋯ menu is gone).
     await expect(page.getByText("deactivated")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Deactivate" })).toBeHidden();
+    await expect(page.getByRole("button", { name: /manage bob/i })).toBeHidden();
   });
 
   test("resets a user's password and the entry closes on success", async ({ page }) => {
@@ -89,7 +95,8 @@ test.describe("manage console (seeded server admin)", () => {
     await page.getByLabel("Filter accounts").fill("bob");
     await expect(page.getByText("@bob:agency.gov")).toBeVisible();
 
-    await page.getByRole("button", { name: "Reset password" }).click();
+    await page.getByRole("button", { name: /manage bob/i }).click();
+    await page.getByRole("menuitem", { name: "Reset password" }).click();
     const field = page.getByLabel("New password for @bob:agency.gov");
     await expect(field).toBeVisible();
     await field.fill("brand-new-passphrase");
@@ -106,7 +113,8 @@ test.describe("manage console (seeded server admin)", () => {
     await page.getByLabel("Filter server rooms").fill("Town Hall");
     await expect(page.getByText("!townhall:agency.gov")).toBeVisible();
 
-    await page.getByRole("button", { name: "Destroy" }).click();
+    await page.getByRole("button", { name: /manage town hall/i }).click();
+    await page.getByRole("menuitem", { name: "Destroy room" }).click();
     await expect(page.getByText(/Destroy Town Hall\?/)).toBeVisible();
     await page.getByRole("button", { name: "Destroy" }).click();
 

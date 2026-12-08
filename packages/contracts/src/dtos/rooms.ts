@@ -281,6 +281,75 @@ export interface BoardStateEventDTO {
   readonly content: BoardEventContentDTO;
 }
 
+/** The four CryptPad workspace applications a document can be. */
+export type WorkspaceDocKind = "doc" | "sheet" | "slide" | "form";
+
+/** What a caller may do with a workspace document. */
+export type WorkspaceCapability = "view" | "edit";
+
+/**
+ * Who a workspace document is shared with.
+ *
+ * Five kinds, because the sharing model has to express audiences Matrix cannot: a
+ * link, a whole server, an IdP group, and an owner sharing into a room they are not
+ * a member of. Only `room`/`space` defers to Matrix membership.
+ *
+ * `value` is always a STABLE identifier — an MXID, a room id, a server name, or a
+ * Keycloak group UUID. Never a group name or path: those are mutable, and an
+ * identifier used in authorization has to be immutable (spec invariant 7.11).
+ */
+export type WorkspacePrincipalDTO =
+  | { readonly kind: "user"; readonly value: string }
+  | { readonly kind: "room"; readonly value: string }
+  | { readonly kind: "space"; readonly value: string }
+  | { readonly kind: "domain"; readonly value: string }
+  | { readonly kind: "idp-group"; readonly value: string }
+  /** `value` is the share token's HASH; the token itself is shown once, at grant. */
+  | { readonly kind: "link"; readonly value: string; readonly domain?: string };
+
+export interface WorkspaceAclEntryDTO {
+  readonly principal: WorkspacePrincipalDTO;
+  readonly capability: WorkspaceCapability;
+}
+
+/**
+ * One workspace document, as the app sees it.
+ *
+ * A document is a **user-owned object in gateway custody** — not a room artifact.
+ * That is the whole difference from the earlier design: the bytes and the CryptPad
+ * session key live in `workspace-gateway`, which authorises every release against an
+ * ACL, so a document needs no encrypted room, no room at all, and no crypto setup
+ * before it can be opened.
+ */
+export interface WorkspaceDocDTO {
+  readonly docId: string;
+  readonly kind: WorkspaceDocKind;
+  readonly title: string;
+  readonly lifecycle: "active" | "archived" | "deleted";
+  /** MXID of the owner. The owner always has `edit` and needs no ACL row. */
+  readonly owner: string;
+  readonly updatedAt: number;
+}
+
+/** An opened document: its content, its session key, and what this caller may do. */
+export interface WorkspaceDocContentDTO {
+  readonly docId: string;
+  readonly title: string;
+  readonly kind: WorkspaceDocKind;
+  readonly capability: WorkspaceCapability;
+  /** CryptPad's collaborative session key, released only to an authorised caller. */
+  readonly sessionKey: string | null;
+  /** Document bytes, or `null` before the first save. */
+  readonly content: Uint8Array | null;
+}
+
+/** The result of granting access. `shareToken` is returned ONCE, for a link grant. */
+export interface WorkspaceGrantResultDTO {
+  readonly granted: WorkspacePrincipalDTO["kind"];
+  readonly capability: WorkspaceCapability;
+  readonly shareToken?: string;
+}
+
 /**
  * A board's thumbnail, in its OWN state event keyed by board id.
  *

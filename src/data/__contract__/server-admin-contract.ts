@@ -53,6 +53,9 @@ export function describeServerAdminContract(
       await expect(layer.resetUserPassword(OTHER, "n3w-pass")).rejects.toMatchObject({
         code: "Forbidden",
       });
+      await expect(layer.updateAdminUser(OTHER, { admin: true })).rejects.toMatchObject({
+        code: "Forbidden",
+      });
     });
 
     it("an admin lists accounts and deactivation is reflected in the list", async () => {
@@ -77,6 +80,40 @@ export function describeServerAdminContract(
       if (!admin) throw new Error("harness must provide `admin`");
       const { layer, ownUserId } = await admin(OTHER);
       await expect(layer.deactivateUser(ownUserId)).rejects.toMatchObject({
+        code: "InvalidInput",
+      });
+    });
+
+    it("an admin toggles a target's server-admin flag and it reflects in the list", async () => {
+      const { admin } = makeHarness();
+      if (!admin) throw new Error("harness must provide `admin`");
+      const { layer } = await admin(OTHER);
+      const isAdmin = async () =>
+        (await layer.listUsers(null, 50)).items.find((u) => u.userId === OTHER)?.isServerAdmin;
+      expect(await isAdmin()).toBe(false);
+
+      await layer.updateAdminUser(OTHER, { admin: true });
+      expect(await isAdmin()).toBe(true);
+
+      await layer.updateAdminUser(OTHER, { admin: false });
+      expect(await isAdmin()).toBe(false);
+    });
+
+    it("an admin clears a target's display name (empty string clears it)", async () => {
+      const { admin } = makeHarness();
+      if (!admin) throw new Error("harness must provide `admin`");
+      const { layer } = await admin(OTHER);
+      await layer.updateAdminUser(OTHER, { displayName: "" });
+      const target = (await layer.listUsers(null, 50)).items.find((u) => u.userId === OTHER);
+      // Different layers surface a cleared name as null or ""; both mean "no name".
+      expect(target?.displayName === null || target?.displayName === "").toBe(true);
+    });
+
+    it("refuses to change the admin's OWN server-admin flag (InvalidInput)", async () => {
+      const { admin } = makeHarness();
+      if (!admin) throw new Error("harness must provide `admin`");
+      const { layer, ownUserId } = await admin(OTHER);
+      await expect(layer.updateAdminUser(ownUserId, { admin: false })).rejects.toMatchObject({
         code: "InvalidInput",
       });
     });

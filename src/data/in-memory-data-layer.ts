@@ -26,6 +26,7 @@ import type {
 import type {
   AdminRoomDTO,
   AdminUserDTO,
+  AdminUserUpdate,
   MemberDTO,
   PowerLevelsDTO,
 } from "@chat/contracts/dtos/admin";
@@ -46,6 +47,13 @@ import type {
   BoardCommentEventDTO,
   BoardCommentHistoryDTO,
   BoardThumbnailEventDTO,
+  WorkspaceDocDTO,
+  WorkspaceDocKind,
+  WorkspaceDocContentDTO,
+  WorkspaceAclEntryDTO,
+  WorkspacePrincipalDTO,
+  WorkspaceCapability,
+  WorkspaceGrantResultDTO,
 } from "@chat/contracts/dtos/rooms";
 import {
   BOARD_EVENT_TYPES,
@@ -262,6 +270,14 @@ export class InMemoryDataLayer implements MatrixDataLayer {
   private boardSyncOutcomes = new Map<string, "granted" | "refused" | "deleted" | "unavailable">();
   /** roomId → boardId → thumbnail, mirroring the separate state event. */
   private boardThumbnails = new Map<string, Map<string, BoardThumbnailContentDTO>>();
+  // roomId -> padId -> latest content. Models the newest-per-padId view the real
+  // adapter derives from the encrypted timeline.
+  private workspaceDocs = new Map<string, WorkspaceDocDTO>();
+  private workspaceAcl = new Map<string, WorkspaceAclEntryDTO[]>();
+  private workspaceContent = new Map<string, Uint8Array>();
+  private workspaceKeys = new Map<string, string>();
+  /** Test seam: which IdP groups a user holds, for `idp-group` rows. */
+  private workspaceGroups = new Map<string, string[]>();
   /** Room id → pending invite, surfaced by listInvites until accepted/declined. */
   private invites = new Map<string, RoomInviteDTO>();
   private timelines = new Map<string, EventDTO[]>();
@@ -737,6 +753,38 @@ export class InMemoryDataLayer implements MatrixDataLayer {
     }
     // The mock stores no credentials — validating inputs and authority is the
     // contract-relevant behavior.
+  }
+
+  async updateAdminUser(userId: string, patch: AdminUserUpdate): Promise<void> {
+    const session = this.requireSession();
+    if (patch.admin !== undefined && userId === session.userId) {
+      throw DataLayerError.of(
+        "InvalidInput",
+        "You can’t change your own server-admin status from the admin console",
+      );
+    }
+    if (!this.serverAdmin) {
+      throw DataLayerError.of("Forbidden", "You need server-admin access to manage accounts");
+    }
+    if (
+      patch.admin === undefined &&
+      patch.displayName === undefined &&
+      patch.avatarUrl === undefined
+    ) {
+      throw DataLayerError.of("InvalidInput", "Nothing to update");
+    }
+    const user = this.adminUsers.get(userId);
+    if (!user) throw DataLayerError.of("NotFound", `Unknown account: ${userId}`);
+    this.adminUsers.set(userId, {
+      ...user,
+      ...(patch.admin !== undefined ? { isServerAdmin: patch.admin } : {}),
+      // "" clears the display name (→ null in the DTO). avatarUrl isn't part of
+      // AdminUserDTO, so it's a no-op on the mock — the real layers PUT it;
+      // validating authority + inputs is the contract-relevant behaviour.
+      ...(patch.displayName !== undefined
+        ? { displayName: patch.displayName === "" ? null : patch.displayName }
+        : {}),
+    });
   }
 
   async createUser(
@@ -1834,6 +1882,263 @@ export class InMemoryDataLayer implements MatrixDataLayer {
     // Structural, so no `changed` field. This is what makes an open board list
     // refresh; a silent state write leaves every client stale.
     this.emit({ type: "room.updated", roomId });
+  }
+
+  // ─── Workspace (CryptPad) documents ────────────────────────────────────────
+  // Documents are USER-OWNED and live in gateway custody, so none of this is
+  // room-scoped and none of it requires an encrypted room. The fake mirrors the
+  // gateway's authorization rules closely enough to unit-test the UI against them.
+
+  private ownedDocs(): WorkspaceDocDTO[] {
+    const me = this.requireSession().userId;
+    return [...this.workspaceDocs.values()].filter(
+      (d) => d.owner === me && d.lifecycle !== "deleted",
+    );
+  }
+
+  /** The fake's grade. `null` for no access, mirroring the gateway's evaluation. */
+  /** Mirrors the gateway's SHA-256 hashing, in the one line the fake needs of it. */
+  private hashShareToken(token: string): string {
+    let h = 0;
+    for (let i = 0; i < token.length; i += 1) h = (Math.imul(31, h) + token.charCodeAt(i)) | 0;
+    return `h:${String(h)}`;
+  }
+
+  private gradeDoc(doc: WorkspaceDocDTO, shareToken?: string): WorkspaceCapability | null {
+    const me = this.requireSession().userId;
+    if (doc.owner === me) return "edit";
+    const domain = me.slice(me.indexOf(":") + 1);
+    let best: WorkspaceCapability | null = null;
+    const raise = (c: WorkspaceCapability): void => {
+      if (best === null || (best === "view" && c === "edit")) best = c;
+    };
+    for (const row of this.workspaceAcl.get(doc.docId) ?? []) {
+      const p = row.principal;
+      if (p.kind === "user" && p.value === me) raise(row.capability);
+      else if (p.kind === "domain" && p.value === domain) raise(row.capability);
+      else if (
+        p.kind === "link" &&
+        shareToken !== undefined &&
+        p.value === this.hashShareToken(shareToken)
+      ) {
+        // Matches the gateway: the ROW holds a hash, so a database read hands out
+        // no working links. A fake that compared raw tokens would let UI tests pass
+        // against behaviour the real gateway does not have.
+        if (p.domain === undefined || p.domain === domain) raise(row.capability);
+      } else if (
+        (p.kind === "room" || p.kind === "space") &&
+        this.memberships.get(p.value)?.get(me) === "join"
+      ) {
+        raise(row.capability);
+      } else if (p.kind === "idp-group" && (this.workspaceGroups.get(me) ?? []).includes(p.value)) {
+        raise(row.capability);
+      }
+    }
+    return best;
+  }
+
+  async listWorkspaceDocs(): Promise<WorkspaceDocDTO[]> {
+    this.requireSession();
+    const owned = this.ownedDocs();
+    const shared = [...this.workspaceDocs.values()].filter(
+      (d) => d.lifecycle !== "deleted" && !owned.includes(d) && this.gradeDoc(d) !== null,
+    );
+    return [...owned, ...shared];
+  }
+
+  async listWorkspaceDocsForRoom(roomId: string): Promise<WorkspaceDocDTO[]> {
+    this.requireSession();
+    if (!this.rooms.has(roomId)) throw DataLayerError.of("NotFound", "Room not found");
+    // A room's document list is for that room's MEMBERS, mirroring the gateway.
+    // Without this a caller who can see a document another way could learn it is
+    // shared into a room they are not in — an association oracle over room metadata.
+    const me = this.requireSession().userId;
+    if (this.memberships.get(roomId)?.get(me) !== "join") {
+      throw DataLayerError.of("Forbidden", "You are not a member of this room");
+    }
+    // Shared into this room AND visible to this caller. The gateway evaluates both;
+    // a fake that checked only the first would show a member documents they cannot open.
+    return [...this.workspaceDocs.values()].filter((d) => {
+      if (d.lifecycle === "deleted") return false;
+      const rows = this.workspaceAcl.get(d.docId) ?? [];
+      const inRoom = rows.some(
+        (r) =>
+          (r.principal.kind === "room" || r.principal.kind === "space") &&
+          r.principal.value === roomId,
+      );
+      return inRoom && this.gradeDoc(d) !== null;
+    });
+  }
+
+  async createWorkspaceDoc(
+    kind: WorkspaceDocKind,
+    title: string,
+    sessionKey: string,
+  ): Promise<WorkspaceDocDTO> {
+    const session = this.requireSession();
+    if (title.trim() === "") throw DataLayerError.of("InvalidInput", "A title is required");
+    const docId = `doc-${String(this.workspaceDocs.size + 1)}`;
+    const doc: WorkspaceDocDTO = {
+      docId,
+      kind,
+      title,
+      lifecycle: "active",
+      owner: session.userId,
+      updatedAt: Date.now(),
+    };
+    this.workspaceDocs.set(docId, doc);
+    this.workspaceKeys.set(docId, sessionKey);
+    this.emit({ type: "workspace.updated" });
+    return doc;
+  }
+
+  async openWorkspaceDoc(docId: string, shareToken?: string): Promise<WorkspaceDocContentDTO> {
+    this.requireSession();
+    const doc = this.workspaceDocs.get(docId);
+    if (doc === undefined || doc.lifecycle === "deleted") {
+      throw DataLayerError.of("NotFound", "Document not found");
+    }
+    const capability = this.gradeDoc(doc, shareToken);
+    if (capability === null) {
+      throw DataLayerError.of("Forbidden", "You don't have access to this document");
+    }
+    return {
+      docId,
+      title: doc.title,
+      kind: doc.kind,
+      capability,
+      sessionKey: this.workspaceKeys.get(docId) ?? null,
+      content: this.workspaceContent.get(docId) ?? null,
+    };
+  }
+
+  async saveWorkspaceDoc(docId: string, content: Uint8Array, shareToken?: string): Promise<void> {
+    this.requireSession();
+    const doc = this.workspaceDocs.get(docId);
+    if (doc === undefined || doc.lifecycle === "deleted") {
+      throw DataLayerError.of("NotFound", "Document not found");
+    }
+    // Re-graded on EVERY write, exactly as the gateway does: a revoked client must
+    // not keep saving from an editor it already has open.
+    if (this.gradeDoc(doc, shareToken) !== "edit") {
+      throw DataLayerError.of("Forbidden", "You don't have permission to edit this document");
+    }
+    this.workspaceContent.set(docId, content);
+    this.workspaceDocs.set(docId, { ...doc, updatedAt: Date.now() });
+    this.emit({ type: "workspace.updated" });
+  }
+
+  async setWorkspaceSessionKey(
+    docId: string,
+    key: string,
+    previous: string | null,
+  ): Promise<string> {
+    this.requireSession();
+    const doc = this.workspaceDocs.get(docId);
+    if (doc === undefined) throw DataLayerError.of("NotFound", "Document not found");
+    if (this.gradeDoc(doc) !== "edit") {
+      throw DataLayerError.of("Forbidden", "You don't have permission to edit this document");
+    }
+    const current = this.workspaceKeys.get(docId) ?? null;
+    const unset = current === null || current === "";
+    if (previous === null ? unset : current === previous) {
+      this.workspaceKeys.set(docId, key);
+      return key;
+    }
+    // Another client won the cold-open race; adopt its key rather than overwrite.
+    return current ?? key;
+  }
+
+  private requireOwnedDoc(docId: string): WorkspaceDocDTO {
+    const session = this.requireSession();
+    const doc = this.workspaceDocs.get(docId);
+    if (doc === undefined) throw DataLayerError.of("NotFound", "Document not found");
+    if (doc.owner !== session.userId) {
+      throw DataLayerError.of("Forbidden", "Only the owner can change this document");
+    }
+    return doc;
+  }
+
+  async renameWorkspaceDoc(docId: string, title: string): Promise<void> {
+    const doc = this.requireOwnedDoc(docId);
+    if (title.trim() === "") throw DataLayerError.of("InvalidInput", "A title is required");
+    this.workspaceDocs.set(docId, { ...doc, title: title.trim(), updatedAt: Date.now() });
+    this.emit({ type: "workspace.updated" });
+  }
+
+  async setWorkspaceDocLifecycle(docId: string, lifecycle: "active" | "archived"): Promise<void> {
+    const doc = this.requireOwnedDoc(docId);
+    this.workspaceDocs.set(docId, { ...doc, lifecycle, updatedAt: Date.now() });
+    this.emit({ type: "workspace.updated" });
+  }
+
+  async listWorkspaceAcl(docId: string): Promise<WorkspaceAclEntryDTO[]> {
+    const session = this.requireSession();
+    const doc = this.workspaceDocs.get(docId);
+    if (doc === undefined) throw DataLayerError.of("NotFound", "Document not found");
+    if (doc.owner !== session.userId) {
+      throw DataLayerError.of("Forbidden", "Only the owner can see who a document is shared with");
+    }
+    return this.workspaceAcl.get(docId) ?? [];
+  }
+
+  async grantWorkspaceAccess(
+    docId: string,
+    principal: WorkspacePrincipalDTO,
+    capability: WorkspaceCapability,
+  ): Promise<WorkspaceGrantResultDTO> {
+    const session = this.requireSession();
+    const doc = this.workspaceDocs.get(docId);
+    if (doc === undefined) throw DataLayerError.of("NotFound", "Document not found");
+    // Owner-only: an `edit` grant must not let a grantee re-share.
+    if (doc.owner !== session.userId) {
+      throw DataLayerError.of("Forbidden", "Only the owner can share this document");
+    }
+    // A group NAME is refused, mirroring the gateway — group names are mutable and
+    // an identifier used in authorization has to be immutable.
+    if (principal.kind === "idp-group" && !/^[0-9a-f-]{36}$/i.test(principal.value)) {
+      throw DataLayerError.of("InvalidInput", "A group must be identified by its id, not its name");
+    }
+    // A link grants VIEW only, mirroring the gateway: an edit link would have to
+    // carry its token on every save, widening where the secret travels.
+    if (principal.kind === "link" && capability === "edit") {
+      throw DataLayerError.of("InvalidInput", "A link can only grant view access");
+    }
+    // Mint the token here, store only its hash, and return the token ONCE — the
+    // gateway's contract. The caller never supplies a link's value on grant.
+    let stored = principal;
+    let minted: string | undefined;
+    if (principal.kind === "link") {
+      minted = `tok-${String(this.workspaceAcl.size)}-${String(Date.now())}`;
+      stored = { ...principal, value: this.hashShareToken(minted) };
+    }
+    const rows = (this.workspaceAcl.get(docId) ?? []).filter(
+      (r) => !(r.principal.kind === stored.kind && r.principal.value === stored.value),
+    );
+    rows.push({ principal: stored, capability });
+    this.workspaceAcl.set(docId, rows);
+    this.emit({ type: "workspace.updated" });
+    return {
+      granted: stored.kind,
+      capability,
+      ...(minted === undefined ? {} : { shareToken: minted }),
+    };
+  }
+
+  async revokeWorkspaceAccess(docId: string, principal: WorkspacePrincipalDTO): Promise<void> {
+    const session = this.requireSession();
+    const doc = this.workspaceDocs.get(docId);
+    if (doc === undefined) throw DataLayerError.of("NotFound", "Document not found");
+    if (doc.owner !== session.userId) {
+      throw DataLayerError.of("Forbidden", "Only the owner can change sharing");
+    }
+    this.workspaceAcl.set(
+      docId,
+      (this.workspaceAcl.get(docId) ?? []).filter(
+        (r) => !(r.principal.kind === principal.kind && r.principal.value === principal.value),
+      ),
+    );
+    this.emit({ type: "workspace.updated" });
   }
 
   async boardsEnabled(roomId: string, level: number, managerLevel?: number): Promise<boolean> {

@@ -1,6 +1,13 @@
 {
   "$schema": "https://unpkg.com/knip@latest/schema-jsonc.json",
-  "entry": ["src/main.tsx", "e2e/**/*.spec.ts", "scripts/**/*.{js,mjs,ts}"],
+  // Two app HTML entries: the SPA (src/main.tsx) and the standalone workspace-host page
+  // (src/workspace-host/main.ts, the second Vite rollup input) — both are real entry points.
+  "entry": [
+    "src/main.tsx",
+    "src/workspace-host/main.ts",
+    "e2e/**/*.spec.ts",
+    "scripts/**/*.{js,mjs,ts}",
+  ],
   "project": ["src/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
   // A type/helper referenced only within its own module needn't be un-exported —
   // contract DTOs in particular compose each other in-file by design.

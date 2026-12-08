@@ -1,13 +1,21 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
-import { DEFAULT_CONFIG, loadRuntimeConfig, parseRuntimeConfig, configFallback } from "./config";
+import {
+  DEFAULT_CONFIG,
+  configFallback,
+  isValidForgeOrigin,
+  loadRuntimeConfig,
+  parseRuntimeConfig,
+  resolveForgeOrigin,
+  resolveWorkspaceOrigin,
+} from "./config";
 
 describe("DEFAULT_CONFIG", () => {
   it("ships commercial-friendly defaults", () => {
     expect(DEFAULT_CONFIG.homeserver.pinned).toBe(false);
     // Local Synapse as the pre-filled starting URL — editable, not pinned.
     expect(DEFAULT_CONFIG.homeserver.defaultUrl).toBe("http://localhost:8008");
-    expect(DEFAULT_CONFIG.branding.appName).toBe("Chat");
+    expect(DEFAULT_CONFIG.branding.appName).toBe("AstroNote");
     expect(DEFAULT_CONFIG.features.allowPasswordLogin).toBe(true);
     expect(DEFAULT_CONFIG.features.allowSso).toBe(false);
   });
@@ -231,6 +239,197 @@ describe("parseRuntimeConfig — board thresholds", () => {
   });
 });
 
+describe("forgeOrigin (isolation-pinned)", () => {
+  it("parses a valid bare origin; drops absent/malformed/non-bare values to null", () => {
+    expect(parseRuntimeConfig({ forgeOrigin: "https://forge.agency.gov" }).forgeOrigin).toBe(
+      "https://forge.agency.gov",
+    );
+    expect(parseRuntimeConfig({}).forgeOrigin).toBeNull();
+    expect(parseRuntimeConfig({ forgeOrigin: 123 }).forgeOrigin).toBeNull();
+    expect(parseRuntimeConfig({ forgeOrigin: "https://forge.gov/x" }).forgeOrigin).toBeNull();
+    expect(parseRuntimeConfig({ forgeOrigin: "http://forge.example.com" }).forgeOrigin).toBeNull();
+  });
+
+  it("isValidForgeOrigin: bare http(s); https except on loopback; no path/creds/normalised junk", () => {
+    expect(isValidForgeOrigin("https://forge.agency.gov")).toBe(true);
+    expect(isValidForgeOrigin("http://forge.localhost:5174")).toBe(true);
+    expect(isValidForgeOrigin("http://forge.localtest.me:8790")).toBe(true); // loopback dev domain
+    expect(isValidForgeOrigin("http://forge.example.com")).toBe(false);
+    expect(isValidForgeOrigin("https://u:p@forge.gov")).toBe(false);
+    expect(isValidForgeOrigin("https://forge.gov/path")).toBe(false);
+    expect(isValidForgeOrigin("https://forge.gov/%2e")).toBe(false);
+    expect(isValidForgeOrigin("not a url")).toBe(false);
+  });
+
+  it("resolveForgeOrigin fails closed: null for app-equal OR invalid origins (use-time re-validation)", () => {
+    // A same-origin forge would defeat isolation — treat as unconfigured.
+    expect(
+      resolveForgeOrigin({ ...DEFAULT_CONFIG, forgeOrigin: window.location.origin }),
+    ).toBeNull();
+    // Re-validated at use, even when the config wasn't produced by parseRuntimeConfig.
+    expect(
+      resolveForgeOrigin({ ...DEFAULT_CONFIG, forgeOrigin: "https://forge.gov/x" }),
+    ).toBeNull();
+    expect(
+      resolveForgeOrigin({ ...DEFAULT_CONFIG, forgeOrigin: "http://forge.example.com" }),
+    ).toBeNull();
+    expect(resolveForgeOrigin({ ...DEFAULT_CONFIG, forgeOrigin: "https://forge.agency.gov" })).toBe(
+      "https://forge.agency.gov",
+    );
+    expect(resolveForgeOrigin(DEFAULT_CONFIG)).toBeNull();
+  });
+
+  it("resolveForgeOrigin canonicalizes: an app-origin with a trailing slash is refused", () => {
+    // A bare trailing slash passes isValidForgeOrigin but is not string-equal to
+    // window.location.origin — canonicalizing must still catch it as app-equal.
+    expect(
+      resolveForgeOrigin({ ...DEFAULT_CONFIG, forgeOrigin: `${window.location.origin}/` }),
+    ).toBeNull();
+  });
+});
+
+describe("grouped addons block", () => {
+  const grouped = {
+    homeserver: { pinned: false, defaultUrl: "https://hs.example" },
+    features: { allowPasswordLogin: true, allowSso: false },
+    addons: {
+      boards: { serviceUserId: "@jam:hs.example", editPowerLevel: 10, managerPowerLevel: 60 },
+      design: { serviceUserId: "@design:hs.example" },
+      forge: { origin: "https://forge.example" },
+      workspace: { origin: "https://ws.example" },
+    },
+  };
+
+  it("parses every tier from the addons block", () => {
+    const c = parseRuntimeConfig(grouped);
+    expect(c.boardServiceUserId).toBe("@jam:hs.example");
+    expect(c.boards.editPowerLevel).toBe(10);
+    expect(c.boards.managerPowerLevel).toBe(60);
+    expect(c.designServiceUserId).toBe("@design:hs.example");
+    expect(c.forgeOrigin).toBe("https://forge.example");
+    expect(c.workspaceOrigin).toBe("https://ws.example");
+  });
+
+  it("an absent sub-block means that tier is off (no legacy fallback)", () => {
+    // Supplying a legacy key alongside `addons` deliberately trips the deprecation
+    // warn — silence the expected line rather than leak it to the test output.
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    const c = parseRuntimeConfig({
+      ...grouped,
+      addons: { forge: { origin: "https://forge.example" } },
+      // A legacy flat key present alongside `addons` MUST be ignored.
+      boardServiceUserId: "@jam:hs.example",
+    });
+    warn.mockRestore();
+    expect(c.forgeOrigin).toBe("https://forge.example");
+    expect(c.boardServiceUserId).toBeNull();
+    expect(c.designServiceUserId).toBeNull();
+    expect(c.workspaceOrigin).toBeNull();
+  });
+
+  it("still parses the legacy flat keys when addons is absent", () => {
+    const c = parseRuntimeConfig({
+      boardServiceUserId: "@jam:hs.example",
+      designServiceUserId: "@design:hs.example",
+      forgeOrigin: "https://forge.example",
+    });
+    expect(c.boardServiceUserId).toBe("@jam:hs.example");
+    expect(c.designServiceUserId).toBe("@design:hs.example");
+    expect(c.forgeOrigin).toBe("https://forge.example");
+  });
+
+  it("warns once when both an addons block and a legacy key are supplied", () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    parseRuntimeConfig({ ...grouped, forgeOrigin: "https://legacy.example" });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/legacy add-on keys/i);
+    warn.mockRestore();
+  });
+
+  it("drops malformed addon wiring to off even in strict mode", () => {
+    const c = parseRuntimeConfig(
+      { ...grouped, addons: { design: { serviceUserId: "not-an-mxid" } } },
+      true,
+    );
+    expect(c.designServiceUserId).toBeNull();
+  });
+
+  it("a present-but-shapeless boards policy still throws in strict mode", () => {
+    expect(() =>
+      parseRuntimeConfig(
+        {
+          ...grouped,
+          addons: {
+            boards: { serviceUserId: "@jam:hs.example", editPowerLevel: "x" },
+          },
+        },
+        true,
+      ),
+    ).toThrow(/editPowerLevel/);
+  });
+
+  it("treats a malformed addons value as an empty block — every tier off, legacy ignored", () => {
+    // A written-but-malformed `addons` is still authoritative: it must NOT fall back
+    // to the legacy flat keys (which would silently re-enable a tier).
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    for (const bad of [null, "typo", 42]) {
+      const c = parseRuntimeConfig({ addons: bad, forgeOrigin: "https://forge.example" });
+      expect(c.forgeOrigin).toBeNull();
+      expect(c.boardServiceUserId).toBeNull();
+      expect(c.designServiceUserId).toBeNull();
+      expect(c.workspaceOrigin).toBeNull();
+    }
+    warn.mockRestore();
+  });
+
+  it("throws in strict mode on a present-but-shapeless addons.boards policy", () => {
+    for (const bad of [null, "policy"]) {
+      expect(() => parseRuntimeConfig({ ...grouped, addons: { boards: bad } }, true)).toThrow(
+        /boards/,
+      );
+    }
+  });
+});
+
+describe("workspaceOrigin (reserved CryptPad tier, isolation-pinned)", () => {
+  it("parses a valid bare origin; drops absent/malformed/non-bare values to null", () => {
+    expect(
+      parseRuntimeConfig({ workspaceOrigin: "https://workspace.agency.gov" }).workspaceOrigin,
+    ).toBe("https://workspace.agency.gov");
+    expect(parseRuntimeConfig({}).workspaceOrigin).toBeNull();
+    expect(parseRuntimeConfig({ workspaceOrigin: 123 }).workspaceOrigin).toBeNull();
+    expect(parseRuntimeConfig({ workspaceOrigin: "https://ws.gov/x" }).workspaceOrigin).toBeNull();
+    expect(
+      parseRuntimeConfig({ workspaceOrigin: "http://ws.example.com" }).workspaceOrigin,
+    ).toBeNull();
+  });
+
+  it("defaults to null (workspace tier off)", () => {
+    expect(DEFAULT_CONFIG.workspaceOrigin).toBeNull();
+  });
+
+  it("resolveWorkspaceOrigin fails closed: null for app-equal OR invalid origins", () => {
+    // A same-origin workspace would defeat isolation — treat as unconfigured.
+    expect(
+      resolveWorkspaceOrigin({ ...DEFAULT_CONFIG, workspaceOrigin: window.location.origin }),
+    ).toBeNull();
+    expect(
+      resolveWorkspaceOrigin({ ...DEFAULT_CONFIG, workspaceOrigin: "https://ws.gov/x" }),
+    ).toBeNull();
+    expect(
+      resolveWorkspaceOrigin({
+        ...DEFAULT_CONFIG,
+        workspaceOrigin: "https://workspace.agency.gov",
+      }),
+    ).toBe("https://workspace.agency.gov");
+    expect(resolveWorkspaceOrigin(DEFAULT_CONFIG)).toBeNull();
+    // Canonicalizes, so an app-origin with a trailing slash is still refused.
+    expect(
+      resolveWorkspaceOrigin({ ...DEFAULT_CONFIG, workspaceOrigin: `${window.location.origin}/` }),
+    ).toBeNull();
+  });
+});
+
 describe("the shipped deployment example", () => {
   /** Both copyable examples: the file operators mount, and the README's fence. */
   const examples = (): string[] => {
@@ -254,6 +453,18 @@ describe("the shipped deployment example", () => {
     // operator debugging their homeserver instead of our documentation.
     for (const example of examples()) {
       expect(() => parseRuntimeConfig(JSON.parse(example) as unknown, true)).not.toThrow();
+    }
+  });
+
+  it("documents every add-on tier (grouped addons shape)", () => {
+    // The example is the operator's copyable reference; if a tier is missing they
+    // can't discover how to turn it on. Every tier must parse to a live value.
+    for (const example of examples()) {
+      const c = parseRuntimeConfig(JSON.parse(example) as unknown, true);
+      expect(c.boardServiceUserId).not.toBeNull();
+      expect(c.designServiceUserId).not.toBeNull();
+      expect(c.forgeOrigin).not.toBeNull();
+      expect(c.workspaceOrigin).not.toBeNull();
     }
   });
 });

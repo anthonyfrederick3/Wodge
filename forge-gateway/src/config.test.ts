@@ -5,6 +5,8 @@ const base = {
   FORGE_UPSTREAM_ORIGIN: "http://forgejo:3000",
   HOMESERVER_URL: "http://localhost:8008",
   FORGE_TICKET_KEY: KEY,
+  FORGE_APP_ORIGIN: "http://app.localhost:5173",
+  FORGE_ORIGIN: "http://forge.localhost:5174",
 };
 
 describe("parseConfig", () => {
@@ -18,6 +20,14 @@ describe("parseConfig", () => {
     expect(c.cookieName).toBe("forge_ticket");
     expect(c.ticketKey.length).toBe(32);
     expect(c.adminToken).toBeUndefined();
+    // The forge access gate is OFF by default (global view preserved).
+    expect(c.accessRoom).toBeUndefined();
+  });
+
+  it("reads the optional forge access room, treating empty as unset", () => {
+    expect(parseConfig({ ...base, FORGE_ACCESS_ROOM: "!ops:hs" }).accessRoom).toBe("!ops:hs");
+    expect(parseConfig({ ...base, FORGE_ACCESS_ROOM: "" }).accessRoom).toBeUndefined();
+    expect(parseConfig({ ...base }).accessRoom).toBeUndefined();
   });
 
   it("throws when a required var is missing", () => {
@@ -51,5 +61,35 @@ describe("parseConfig", () => {
   it("enables admin provisioning only when a non-empty token is set", () => {
     expect(parseConfig({ ...base, FORGE_ADMIN_TOKEN: "tok" }).adminToken).toBe("tok");
     expect(parseConfig({ ...base, FORGE_ADMIN_TOKEN: "" }).adminToken).toBeUndefined();
+  });
+
+  it("parses and pins the app and forge origins", () => {
+    const c = parseConfig({ ...base });
+    expect(c.appOrigin).toBe("http://app.localhost:5173");
+    expect(c.forgeOrigin).toBe("http://forge.localhost:5174");
+  });
+
+  it("rejects missing, non-http, non-bare, or equal origins", () => {
+    expect(() => parseConfig({ ...base, FORGE_APP_ORIGIN: "" })).toThrow(/FORGE_APP_ORIGIN/);
+    expect(() => parseConfig({ ...base, FORGE_ORIGIN: "ftp://x" })).toThrow(/http/);
+    expect(() => parseConfig({ ...base, FORGE_ORIGIN: "http://forge.localhost:5174/x" })).toThrow(
+      /bare origin/,
+    );
+    // URL parsing would normalise these to a bare origin — must still be rejected.
+    expect(() => parseConfig({ ...base, FORGE_ORIGIN: "http://forge.localhost:5174/%2e" })).toThrow(
+      /bare origin/,
+    );
+    expect(() => parseConfig({ ...base, FORGE_ORIGIN: "http://forge.localhost:5174?" })).toThrow(
+      /bare origin/,
+    );
+    expect(() => parseConfig({ ...base, FORGE_ORIGIN: "http://app.localhost:5173" })).toThrow(
+      /must differ/,
+    );
+  });
+
+  it("requires https origins in production", () => {
+    expect(() =>
+      parseConfig({ ...base, NODE_ENV: "production", FORGE_APP_ORIGIN: "http://app.example" }),
+    ).toThrow(/https in production/);
   });
 });

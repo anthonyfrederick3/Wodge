@@ -11,7 +11,7 @@ test.describe("sign-in surface (no backend)", () => {
   test("boots to the sign-in screen with the app title + credential fields", async ({ page }) => {
     await page.goto("/");
 
-    // Branding heading (default appName "Chat"), rendered once the data layer
+    // Branding heading (default appName "AstroNote"), rendered once the data layer
     // resolves and the signed-out view mounts.
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 

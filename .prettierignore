@@ -9,7 +9,6 @@ src-tauri/gen
 # Generated throwaway-Synapse config from the verification runbook (gitignored;
 # holds signing keys — never formatted, never committed).
 verification/data
-verification/tauri-spike/target
 package-lock.json
 *.tsbuildinfo
 public/emojibase

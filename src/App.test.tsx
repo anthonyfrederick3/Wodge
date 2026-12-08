@@ -24,7 +24,9 @@ describe("App", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
     expect(screen.getByRole("heading", { level: 1, name: /agency chat/i })).toBeInTheDocument();
@@ -32,7 +34,7 @@ describe("App", () => {
 
   it("falls back to the default app name when no config override is given", () => {
     renderWithProviders(<App />);
-    expect(screen.getByRole("heading", { level: 1, name: /^chat$/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: /^astronote$/i })).toBeInTheDocument();
   });
 
   it("renders inside a main landmark for accessibility", () => {
@@ -72,7 +74,9 @@ describe("App", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
     await waitFor(() => {
@@ -93,7 +97,9 @@ describe("App", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
     // SSO-only: the SSO button is offered, the password fields are not.

@@ -10,7 +10,17 @@ import type {
 } from "@board-kit/contracts";
 import { boardCapabilitiesFor } from "@chat/contracts/boards/capability";
 import { invalidatesRoomState } from "@chat/contracts/events";
+import type {
+  WorkspaceDocContentDTO,
+  WorkspaceDocDTO,
+  WorkspaceDocKind,
+} from "@chat/contracts/dtos/rooms";
 import { Button } from "../components/primitives/Button";
+import { DocumentIcon } from "../components/primitives/icons";
+import { WorkspaceSurface } from "../components/workspace/WorkspaceSurface";
+import { useWorkspaceDocsForRoom } from "../hooks/rooms/useWorkspaceDocs";
+import { ensureDocumentsService } from "../lib/room-service";
+import { DesignBoardThumbnail } from "./DesignBoardThumbnail";
 import { MatrixBoardThumbnail } from "./MatrixBoardThumbnail";
 import { OpenBoard } from "./OpenBoard";
 import { FrozenRetroView } from "./ceremonies/FrozenRetroView";
@@ -54,7 +64,8 @@ type ActivitySurface =
       readonly boardId?: string;
       readonly startedAt?: number;
     }
-  | { readonly kind: "record"; readonly entry: RetroSessionEntry };
+  | { readonly kind: "record"; readonly entry: RetroSessionEntry }
+  | { readonly kind: "workspace"; readonly doc: WorkspaceDocContentDTO };
 
 /** Nothing, until the host has answered. */
 const NO_CAPABILITIES: CapabilitySet = new Set();
@@ -104,6 +115,14 @@ export interface ActivitiesPanelProps extends BoardsHost {
    * than asking them to un-press a header button.
    */
   readonly onBack?: () => void;
+  /**
+   * The CryptPad workspace origin (from `useAddon("workspace")`), passed ONLY for an
+   * E2EE room (RoomView gates it) since a pad's session key must stay end-to-end
+   * encrypted. Undefined ⇒ the workspace tier is off here and shows no trace, exactly
+   * like a disabled board tier.
+   */
+  readonly workspaceOrigin?: string;
+  readonly workspaceServiceUserId?: string;
 }
 
 export function ActivitiesPanel({
@@ -116,6 +135,8 @@ export function ActivitiesPanel({
   joinLive = false,
   startIntent = false,
   onBack,
+  workspaceOrigin,
+  workspaceServiceUserId,
   ...host
 }: ActivitiesPanelProps): React.JSX.Element {
   const {
@@ -127,6 +148,15 @@ export function ActivitiesPanel({
     designServiceUserId,
     warn,
   } = host;
+  // Registry semantics (see src/lib/addons.ts): a board tier is enabled iff its
+  // service is wired. No wiring ⇒ the tier is off ⇒ its create affordance and
+  // catalogue entries are not offered here — "off hides the whole surface".
+  const boardsEnabled = boardServiceUserId !== undefined;
+  const designEnabled = designServiceUserId !== undefined;
+  // Same registry semantics: the workspace tier is on iff its origin is wired (and the
+  // room is E2EE, which RoomView enforces before passing it). Off ⇒ no create item, no
+  // section — off hides the whole surface.
+  const workspaceEnabled = workspaceOrigin !== undefined;
   // Depends on the config's VALUES, not the object's identity. A caller passing
   // an inline literal — the natural thing to write — would otherwise hand this
   // a new object every render, rebuilding the catalogue each time. `useBoards`
@@ -241,9 +271,11 @@ export function ActivitiesPanel({
   const serviceAccounts = useMemo(
     () =>
       new Set(
-        [boardServiceUserId, designServiceUserId].filter((id): id is string => id !== undefined),
+        [boardServiceUserId, designServiceUserId, workspaceServiceUserId].filter(
+          (id): id is string => id !== undefined,
+        ),
       ),
-    [boardServiceUserId, designServiceUserId],
+    [boardServiceUserId, designServiceUserId, workspaceServiceUserId],
   );
   const ceremonies = useMemo(
     () =>
@@ -547,6 +579,16 @@ export function ActivitiesPanel({
   // same catalogue, so the duplication costs a map walk, not a request.
   const hub = useBoards(bindings.catalog, roomId);
   const { create, creating, error: createError } = useCreateBoard(bindings.catalog, roomId);
+  // Workspace pads for this room, only when the tier is on (null disables the query).
+  const workspaceDocs = useWorkspaceDocsForRoom(
+    workspaceEnabled ? roomId : null,
+    workspaceServiceUserId,
+  );
+  const [rawWorkspaceError, setWorkspaceError] = useState<{
+    roomId: string;
+    message: string;
+  } | null>(null);
+  const workspaceError = rawWorkspaceError?.roomId === roomId ? rawWorkspaceError.message : null;
   // Tagged with the room, like every in-progress interaction: the panel can be
   // re-pointed at another room without remounting, and a draft or an open
   // menu must not follow it there.
@@ -581,6 +623,11 @@ export function ActivitiesPanel({
   // Offered in an unprovisioned room, a manager's start would SUCCEED and
   // leave every participant's vote refused at the homeserver.
   const canStartRetro = ceremonies !== null && canManage && hub.canCreate;
+  // Whether the "+ New" menu has anything to offer: a board of an enabled tier the
+  // user may create in this room, or a retro. Gates both the header and the menu so
+  // a deployment with every board tier off never shows an empty create control.
+  const anyCreatable =
+    ((boardsEnabled || designEnabled) && hub.canCreate) || canStartRetro || workspaceEnabled;
 
   /**
    * Make the design gateway's service account a member of `targetRoomId`, so it
@@ -641,6 +688,31 @@ export function ActivitiesPanel({
     if (created !== null && kind === "design") {
       const ok = await ensureDesignService(submittedRoomId);
       setDesignServiceError(ok ? null : { roomId: submittedRoomId });
+    }
+  };
+
+  const createWorkspaceDoc = async (kind: WorkspaceDocKind): Promise<void> => {
+    if (!workspaceEnabled) return;
+    const submittedRoomId = roomId;
+    try {
+      await ensureDocumentsService(layer, submittedRoomId, workspaceServiceUserId);
+      // The document opens with no session key: CryptPad generates one on first
+      // edit and `setWorkspaceSessionKey` registers it (see WorkspaceSurface).
+      const created = await layer.createWorkspaceDoc(kind, "Untitled document", "");
+      // Born in a room means shared into it — the owner need not be a member of
+      // anywhere for this, but a document created here should be visible here.
+      await layer.grantWorkspaceAccess(
+        created.docId,
+        { kind: "room", value: submittedRoomId },
+        "edit",
+      );
+      const opened = await layer.openWorkspaceDoc(created.docId);
+      setWorkspaceError((prev) => (prev?.roomId === submittedRoomId ? null : prev));
+      showSurface({ kind: "workspace", doc: opened });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setWorkspaceError({ roomId: submittedRoomId, message });
+      warn?.(`workspace document create failed: ${message}`);
     }
   };
 
@@ -765,11 +837,24 @@ export function ActivitiesPanel({
     );
   }
 
+  if (current?.kind === "workspace" && workspaceOrigin !== undefined) {
+    return (
+      <WorkspaceSurface
+        key={current.doc.docId}
+        doc={current.doc}
+        workspaceOrigin={workspaceOrigin}
+        onClose={() => {
+          showSurface(null);
+        }}
+      />
+    );
+  }
+
   // ---- The hub -------------------------------------------------------------
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(onBack !== undefined || hub.canCreate) && (
+      {(onBack !== undefined || anyCreatable) && (
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
           {onBack !== undefined && (
             <Button variant="secondary" size="sm" onClick={onBack}>
@@ -777,9 +862,10 @@ export function ActivitiesPanel({
             </Button>
           )}
           <span className="min-w-0 flex-1" aria-hidden="true" />
-          {/* canStartRetro implies canCreate — starting mints a board — so
-              the catalogue's create gate alone decides whether + New exists. */}
-          {hub.canCreate && (
+          {/* + New appears only when at least one thing is creatable: a board of an
+              ENABLED tier the user may create here, or a retro. With every board
+              tier off (and no retro), the menu would be empty, so it is withheld. */}
+          {anyCreatable && (
             <div className="activities-new">
               <Button
                 size="sm"
@@ -795,30 +881,34 @@ export function ActivitiesPanel({
               </Button>
               {menuOpen && (
                 <div role="menu" className="activities-menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="activities-menu-item"
-                    onClick={() => {
-                      // The kind is decided here and carried through naming to
-                      // create(kind, title) — the NAME is next.
-                      setMenu({ roomId, open: false });
-                      setNaming({ roomId, title: "", kind: "jam" });
-                    }}
-                  >
-                    New jam board
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="activities-menu-item"
-                    onClick={() => {
-                      setMenu({ roomId, open: false });
-                      setNaming({ roomId, title: "", kind: "design" });
-                    }}
-                  >
-                    New design board
-                  </button>
+                  {boardsEnabled && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="activities-menu-item"
+                      onClick={() => {
+                        // The kind is decided here and carried through naming to
+                        // create(kind, title) — the NAME is next.
+                        setMenu({ roomId, open: false });
+                        setNaming({ roomId, title: "", kind: "jam" });
+                      }}
+                    >
+                      New jam board
+                    </button>
+                  )}
+                  {designEnabled && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="activities-menu-item"
+                      onClick={() => {
+                        setMenu({ roomId, open: false });
+                        setNaming({ roomId, title: "", kind: "design" });
+                      }}
+                    >
+                      New design board
+                    </button>
+                  )}
                   {canStartRetro && (
                     <button
                       type="button"
@@ -834,6 +924,19 @@ export function ActivitiesPanel({
                       }}
                     >
                       {starting ? "Starting…" : "Start retro"}
+                    </button>
+                  )}
+                  {workspaceEnabled && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="activities-menu-item"
+                      onClick={() => {
+                        setMenu({ roomId, open: false });
+                        void createWorkspaceDoc("doc");
+                      }}
+                    >
+                      New document
                     </button>
                   )}
                 </div>
@@ -856,6 +959,14 @@ export function ActivitiesPanel({
           className="mx-4 mt-2 rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger"
         >
           Couldn’t create the board. {createError.message}
+        </p>
+      )}
+      {workspaceError !== null && (
+        <p
+          role="alert"
+          className="mx-4 mt-2 rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger"
+        >
+          Couldn’t create the document. {workspaceError}
         </p>
       )}
       {designServiceError && (
@@ -935,27 +1046,74 @@ export function ActivitiesPanel({
             </button>
           </section>
         )}
-        <div className="activities-section">
-          <h3 className="activities-heading">Boards</h3>
-          <BoardList
-            // Opening a board unmounts this list, so returning to it remounts
-            // and re-reads the catalogue — which is what surfaces a thumbnail
-            // captured while the board was open. The key covers the room
-            // change.
-            key={roomId}
-            catalog={bindings.catalog}
-            scopeId={roomId}
-            canManage={canManage}
-            renderThumbnail={(board) => <MatrixBoardThumbnail board={board} />}
-            onOpen={(board) => {
-              showSurface({ kind: "board", board });
-            }}
-            // Enabling boards flips this hub's `canCreate` too, so the + New
-            // menu appears the moment the setup action lands rather than on
-            // the next remount.
-            onSetupRun={hub.refresh}
-          />
-        </div>
+        {/* With EVERY board tier off, the Boards section leaves no trace — no
+            catalogue, empty state, or "Enable boards" setup (off hides the surface).
+            The catalogue itself already filters out any board of a disabled kind. */}
+        {(boardsEnabled || designEnabled) && (
+          <div className="activities-section">
+            <h3 className="activities-heading">Boards</h3>
+            <BoardList
+              // Opening a board unmounts this list, so returning to it remounts
+              // and re-reads the catalogue — which is what surfaces a thumbnail
+              // captured while the board was open. The key covers the room
+              // change.
+              key={roomId}
+              catalog={bindings.catalog}
+              scopeId={roomId}
+              canManage={canManage}
+              renderThumbnail={(board) =>
+                // Jam/Excalidraw boards capture a real preview; design/Penpot boards
+                // can't, so they get their own labelled tile instead of reusing the
+                // empty "no preview" placeholder (which means "capture one").
+                board.kind === "design" ? (
+                  <DesignBoardThumbnail board={board} />
+                ) : (
+                  <MatrixBoardThumbnail board={board} />
+                )
+              }
+              onOpen={(board) => {
+                showSurface({ kind: "board", board });
+              }}
+              // Enabling boards flips this hub's `canCreate` too, so the + New
+              // menu appears the moment the setup action lands rather than on
+              // the next remount.
+              onSetupRun={hub.refresh}
+            />
+          </div>
+        )}
+        {workspaceEnabled && workspaceDocs.data !== undefined && workspaceDocs.data.length > 0 && (
+          <section aria-label="Workspace" className="activities-section">
+            <h3 className="activities-heading">Workspace</h3>
+            <ul className="activities-list">
+              {workspaceDocs.data.map((entry: WorkspaceDocDTO) => (
+                <li key={entry.docId}>
+                  <button
+                    type="button"
+                    className="activities-row"
+                    onClick={() => {
+                      // Opening authorises fresh at the gateway, so the capability
+                      // the surface renders is this caller's, resolved right now.
+                      void (async () => {
+                        try {
+                          const opened = await layer.openWorkspaceDoc(entry.docId);
+                          showSurface({ kind: "workspace", doc: opened });
+                        } catch (err) {
+                          setWorkspaceError({
+                            roomId,
+                            message: err instanceof Error ? err.message : String(err),
+                          });
+                        }
+                      })();
+                    }}
+                  >
+                    <DocumentIcon aria-hidden className="shrink-0 text-fg-muted" />
+                    <span className="activities-title">{entry.title || "Untitled document"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {pastEntries.length > 0 && (
           <section aria-label="Retros" className="activities-section">
             <h3 className="activities-heading">Retros</h3>

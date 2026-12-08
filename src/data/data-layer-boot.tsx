@@ -55,7 +55,7 @@ export function BootErrorState({ error, onReload }: { error: Error; onReload: ()
       role="alert"
       className="mx-auto flex min-h-full max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
     >
-      <h1 className="text-2xl font-semibold tracking-tight">Couldn't start Chat</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Couldn't start AstroNote</h1>
       <p className="text-sm text-fg-muted">
         Something went wrong loading the app. Refreshing usually fixes it.
       </p>

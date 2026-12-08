@@ -20,6 +20,7 @@ const SESSION: SessionDTO = {
 
 const ROOM = "!r:agency.gov";
 const BOARD = `${ROOM}|abc`;
+const FORGE_ORIGIN = "http://forge.localhost:5174";
 
 const layerWith = (
   response: unknown,
@@ -53,37 +54,37 @@ afterEach(() => {
 });
 
 describe("WebDataLayer.forgeSession", () => {
-  it("posts the access token as a Bearer header (never a URL) with same-origin creds", async () => {
+  it("mints against the pinned forge origin with a Bearer header (never a URL) and include creds", async () => {
     const { layer, fetchImpl } = layerWith(ok({ expiresAt: 123 }));
-    expect(await layer.forgeSession()).toEqual({ expiresAt: 123 });
+    expect(await layer.forgeSession(FORGE_ORIGIN)).toEqual({ expiresAt: 123 });
     expect(fetchImpl).toHaveBeenCalledWith(
-      "/forge/_gateway/session",
+      `${FORGE_ORIGIN}/forge/_gateway/session`,
       expect.objectContaining({
         method: "POST",
-        credentials: "same-origin",
+        credentials: "include",
         headers: { Authorization: "Bearer user-token" },
       }),
     );
   });
 
   it("maps a 401 to NotAuthenticated and a 5xx to a recoverable NetworkError", async () => {
-    await expect(layerWith(status(401)).layer.forgeSession()).rejects.toMatchObject({
+    await expect(layerWith(status(401)).layer.forgeSession(FORGE_ORIGIN)).rejects.toMatchObject({
       code: "NotAuthenticated",
     });
-    await expect(layerWith(status(503)).layer.forgeSession()).rejects.toMatchObject({
+    await expect(layerWith(status(503)).layer.forgeSession(FORGE_ORIGIN)).rejects.toMatchObject({
       code: "NetworkError",
     });
   });
 
   it("rejects an incomplete session (no expiresAt)", async () => {
-    await expect(layerWith(ok({})).layer.forgeSession()).rejects.toMatchObject({
+    await expect(layerWith(ok({})).layer.forgeSession(FORGE_ORIGIN)).rejects.toMatchObject({
       code: "NetworkError",
     });
   });
 
   it("requires an access token", async () => {
     await expect(
-      layerWith(ok({ expiresAt: 1 }), { token: null }).layer.forgeSession(),
+      layerWith(ok({ expiresAt: 1 }), { token: null }).layer.forgeSession(FORGE_ORIGIN),
     ).rejects.toMatchObject({ code: "NotAuthenticated" });
   });
 });

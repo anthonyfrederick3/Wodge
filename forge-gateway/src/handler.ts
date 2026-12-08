@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { forward as defaultForward, type ForwardResponse } from "./forward.js";
-import { filterRequestHeaders, filterResponseHeaders } from "./headers.js";
+import { enforceFrameAncestors, filterRequestHeaders, filterResponseHeaders } from "./headers.js";
 import type { ForgeIdentity, Identities } from "./identity.js";
 import { ForgeTicketError, type ForgeTicketClaims, type Tickets } from "./ticket.js";
 import { deriveDisplayName } from "./forgejo-admin.js";
@@ -13,6 +13,8 @@ export interface SessionRequest {
 export interface SessionResult {
   readonly status: number;
   readonly setCookie?: string | undefined;
+  /** Extra response headers (the pinned-origin CORS headers for the mint). */
+  readonly headers?: Record<string, string> | undefined;
   readonly body: unknown;
 }
 export interface SessionDeps {
@@ -22,6 +24,21 @@ export interface SessionDeps {
   readonly cookieName: string;
   readonly cookieSecure: boolean;
   readonly ttlMs: number;
+  /** Pinned app origin echoed as the CORS allow-origin for the cross-origin mint. */
+  readonly appOrigin: string;
+  /**
+   * OPTIONAL forge ACCESS GATE (audit S-01). Given the user's verified identity
+   * and their own Matrix token, resolves whether they may reach the forge at all.
+   * Resolves `true` to admit, `false` to DENY (→ 403); THROWS when the homeserver
+   * could not answer (→ 503, retryable — a non-answer is not a denial).
+   *
+   * When UNSET (the default), the mint keeps today's GLOBAL behaviour EXACTLY: any
+   * authenticated Matrix user is admitted. Wired to a room/space membership check
+   * only when `FORGE_ACCESS_ROOM` is configured (see main.ts / membership.ts).
+   */
+  readonly checkForgeAccess?:
+    | ((matrixToken: string, userId: string) => Promise<boolean>)
+    | undefined;
 }
 
 /**
@@ -35,10 +52,7 @@ const isInvalidToken = (cause: unknown): boolean =>
   cause !== null &&
   (cause as { code?: unknown }).code === "invalid-token";
 
-export const handleSession = async (
-  deps: SessionDeps,
-  req: SessionRequest,
-): Promise<SessionResult> => {
+const mintSession = async (deps: SessionDeps, req: SessionRequest): Promise<SessionResult> => {
   if (req.matrixToken === undefined || req.matrixToken === "") {
     return {
       status: 401,
@@ -62,6 +76,35 @@ export const handleSession = async (
     };
   }
 
+  // Forge ACCESS GATE (audit S-01): authentication is not authorisation. When a
+  // gate is configured, admit ONLY a member of the access room/space — checked
+  // with the user's OWN token (req.matrixToken), which we just verified. This gates
+  // TICKET ISSUANCE: no ticket, no proxy (see the proxy note below), so gating the
+  // mint suffices and keeps every homeserver membership call OFF the proxy hot
+  // path. When unset, the gate is skipped and the global view is preserved exactly.
+  if (deps.checkForgeAccess !== undefined) {
+    let admitted: boolean;
+    try {
+      admitted = await deps.checkForgeAccess(req.matrixToken, userId);
+    } catch {
+      // The homeserver did not ANSWER the membership question — a non-answer is
+      // not a denial. Fail closed with a retryable status, never a 403.
+      return {
+        status: 503,
+        body: { error: "unavailable", reason: "could not determine forge access" },
+      };
+    }
+    if (!admitted) {
+      return {
+        status: 403,
+        body: {
+          error: "forbidden",
+          reason: "not a member of the room that grants forge access",
+        },
+      };
+    }
+  }
+
   // Provision the forge identity now, off the proxy hot path.
   try {
     await deps.identities.forUser(userId);
@@ -81,6 +124,30 @@ export const handleSession = async (
   return { status: 200, setCookie, body: { expiresAt } };
 };
 
+/**
+ * The public mint entrypoint: runs `mintSession`, then adds the pinned-origin
+ * CORS headers to EVERY response. The mint is a cross-origin, credentialed
+ * request from the app origin, so the browser requires an EXACT
+ * `Access-Control-Allow-Origin` (never `*`, never reflected) plus
+ * `Allow-Credentials`. Only the pinned app origin is echoed, so a page on any
+ * other origin cannot read the response — and so cannot obtain a ticket.
+ */
+export const handleSession = async (
+  deps: SessionDeps,
+  req: SessionRequest,
+): Promise<SessionResult> => {
+  const result = await mintSession(deps, req);
+  return {
+    ...result,
+    headers: {
+      ...(result.headers ?? {}),
+      "access-control-allow-origin": deps.appOrigin,
+      "access-control-allow-credentials": "true",
+      vary: "Origin",
+    },
+  };
+};
+
 // --- Proxy: everything else under /forge/* ----------------------------------
 
 export interface ForgeProxyRequest {
@@ -98,6 +165,10 @@ export interface ForgeProxyDeps {
   readonly upstreamOrigin: string;
   readonly webauthHeader: string;
   readonly cookieName: string;
+  /** Pinned app origin — the only allowed framer (CSP) and a permitted request Origin. */
+  readonly appOrigin: string;
+  /** Pinned public forge origin — the other permitted request Origin (Forgejo's own posts). */
+  readonly forgeOrigin: string;
   readonly forward?: typeof defaultForward;
 }
 
@@ -111,11 +182,21 @@ const unauthorized = (reason: string): ForwardResponse =>
 const unavailable = (reason: string): ForwardResponse =>
   json(503, { error: "unavailable", reason });
 
-export const handleForge = async (
+const proxyForge = async (
   deps: ForgeProxyDeps,
   req: ForgeProxyRequest,
 ): Promise<ForwardResponse> => {
   const forward = deps.forward ?? defaultForward;
+
+  // Only the two PINNED origins may drive the proxy. A same-site sibling can
+  // still ATTEMPT a credentialed request (SameSite doesn't isolate siblings), so
+  // reject any request carrying an Origin that is neither the app nor the forge
+  // origin. Same-origin navigations send no Origin and are unaffected; Forgejo's
+  // own CSRF stays intact underneath.
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin !== deps.appOrigin && origin !== deps.forgeOrigin) {
+    return json(403, { error: "forbidden", reason: "origin not allowed" });
+  }
 
   if (req.ticket === undefined || req.ticket === "")
     return unauthorized("no forge ticket presented");
@@ -128,11 +209,20 @@ export const handleForge = async (
     throw cause;
   }
 
-  // A1b is the GLOBAL "all git" view: any authenticated Matrix user reaches the
-  // forge. The per-room ACL track re-grades claims.userId HERE (via
-  // bridge.canAccessAsUser) and 403s on denial — and must then also stop passing
-  // Forgejo's raw session cookie through (see headers.filterResponseHeaders),
-  // because a profile-wide session would over-grant once repos are ACL-scoped.
+  // The forge ACCESS GATE (audit S-01) is enforced at the MINT, not here: a user
+  // who is not a member of the access room never receives a ticket, and this proxy
+  // already rejects any request without a valid ticket, so no additional per-request
+  // membership call is needed on the hot path. The residual staleness window equals
+  // the ticket TTL (default 5 min): membership revocation takes effect at the next
+  // re-mint, matching the ticket's own freshness bound. Re-checking membership on
+  // every proxied request (the per-repo ACL track: re-grade claims.userId via
+  // bridge.canAccessAsUser and 403 on denial) is a separate, bigger feature.
+  //
+  // TODO(S-01 residual / per-repo ACL): once repos are ACL-scoped, this proxy must
+  // ALSO stop passing Forgejo's own session/_csrf Set-Cookie back to the browser
+  // (see headers.filterResponseHeaders), because a profile-wide Forgejo session
+  // would over-grant beyond a single re-graded request. NOT done here: stripping it
+  // needs a running Forgejo to confirm it does not break Forgejo's own CSRF/POSTs.
   let identity: ForgeIdentity;
   try {
     identity = await deps.identities.forUser(claims.userId);
@@ -175,4 +265,17 @@ export const handleForge = async (
     headers: filterResponseHeaders(response.headers),
     body: response.body,
   };
+};
+
+/**
+ * The public proxy entrypoint: runs `proxyForge`, then re-frames EVERY response —
+ * proxied, redirect or gateway error — so only the app origin may embed the forge
+ * (see enforceFrameAncestors). On the wrapper so no early return can escape it.
+ */
+export const handleForge = async (
+  deps: ForgeProxyDeps,
+  req: ForgeProxyRequest,
+): Promise<ForwardResponse> => {
+  const res = await proxyForge(deps, req);
+  return { ...res, headers: enforceFrameAncestors(res.headers, deps.appOrigin) };
 };

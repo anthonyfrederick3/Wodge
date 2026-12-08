@@ -62,7 +62,10 @@ export async function selectDataLayer(deps: SelectDataLayerDeps): Promise<Matrix
   // Wire the SSO UIA popup driver (M6): lets SSO accounts satisfy the
   // re-auth challenge for device sign-out + encryption reset. Without it, those
   // ops throw "not available" for SSO sessions.
-  const dataLayer = new WebDataLayer({ logger: deps.logger, ssoUiaHandler: openSsoUiaPopup });
+  const dataLayer = new WebDataLayer({
+    logger: deps.logger,
+    ssoUiaHandler: openSsoUiaPopup,
+  });
   installDataLayerEventHandlers(dataLayer, deps.queryClient, deps.logger);
   return dataLayer;
 }

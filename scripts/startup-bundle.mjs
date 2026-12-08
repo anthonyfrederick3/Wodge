@@ -24,10 +24,12 @@ export const LAZY_ONLY = [
   },
   {
     // Design-dossier layer 2: shaders are lazy-only (75.6 kB gzip), mounted only
-    // while an AI presence surface is visible. Not installed yet — the gate waits
-    // for the phase-3 orb so a future eager import fails CI instead of shipping.
+    // while an AI presence surface (or the login backdrop) is visible. The
+    // marker is GLSL itself — property references like `P.ShaderMount` survive
+    // in the eager chunk legitimately, so the pattern must match what only the
+    // library's own code contains.
     name: "@paper-design/shaders",
-    pattern: /paper-design|neuro-noise|mesh-gradient/i,
+    pattern: /precision highp float|gl_FragColor/,
   },
   {
     // The Penpot-derived design editor: 5.7 MB raw of compiled ClojureScript in
@@ -69,6 +71,23 @@ export const LAZY_ONLY = [
     name: "matrix-js-sdk",
     pattern: /org\.matrix\.msc|io\.element\.|m\.megolm_backup/,
   },
+  {
+    // The workspace (CryptPad) tier's UI: the hub, the share dialog, the gateway
+    // client, and the surface that frames the host page. It is reached only from
+    // the Activity hub's Documents tab, so no cold visit should pay for it — but
+    // `Shell` statically imported `ActivityHub`, which statically imported
+    // `WorkspaceHub`, and the whole tier landed in the eager chunk. That is the
+    // Excalidraw mistake again, and it went unnoticed because the budget was the
+    // only thing watching: it left startup 72 bytes from failing.
+    //
+    // The marker is a URL literal `WorkspaceSurface` OWNS and minification keeps.
+    // Not a component or hook name — those are mangled — and not the bare word
+    // "workspace", which the eager add-on registry uses legitimately. The
+    // workspace-host document's own chunk builds no such URL (it READS these
+    // params), so naming it here does not flag the host page itself.
+    name: "workspace editor",
+    pattern: /workspace-host\.html\?appOrigin/,
+  },
 ];
 
 /**
@@ -86,16 +105,33 @@ export const STARTUP_BUDGET = {
   cssGzipBytes: 14_000,
 };
 
+/** The document a cold visit to the app actually loads. */
+export const APP_ENTRY = "index.html";
+
 /**
  * Every file a browser fetches before it has done anything.
  *
  * From the entry chunks outward through `imports` and `css`, never through
  * `dynamicImports`. Vite's manifest is the source rather than parsing the built
  * JavaScript, because it is what the bundler actually recorded.
+ *
+ * `entry` names ONE document to walk; omitting it walks every entry in the
+ * build. The two callers want different things, and conflating them was a bug:
+ * the byte budget is what a visitor pays to open the app, so it must walk
+ * `APP_ENTRY` alone — the build also emits `workspace-host.html`, a separate
+ * document fetched into an iframe only once someone opens a workspace doc, and
+ * charging its bytes to the app's cold start failed the budget on bytes nobody
+ * downloads. The offender walk still wants every entry: a lazy-only subject
+ * must not get to hide in a second document.
  */
-export const eagerFiles = (manifest) => {
+export const eagerFiles = (manifest, entry) => {
   const seen = new Set();
-  const queue = Object.keys(manifest).filter((key) => manifest[key]?.isEntry === true);
+  const queue =
+    entry === undefined
+      ? Object.keys(manifest).filter((key) => manifest[key]?.isEntry === true)
+      : manifest[entry] === undefined
+        ? []
+        : [entry];
 
   while (queue.length > 0) {
     const key = queue.pop();

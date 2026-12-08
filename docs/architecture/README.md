@@ -1,6 +1,6 @@
 # Architecture
 
-This folder explains **how Chat is built and why** — the structure, the data
+This folder explains **how AstroNote is built and why** — the structure, the data
 flow, the invariants, and the reasoning behind the big decisions. It is written
 to survive: it deliberately does **not** enumerate every method, component, or
 file, because a hand-maintained mirror of typed, contract-tested code always
@@ -8,9 +8,9 @@ drifts (see the superseded [`../implementation-inventory.md`](../implementation-
 for proof). For anything that _can_ drift, this doc points at the living source
 of truth instead.
 
-## What Chat is
+## What AstroNote is
 
-Chat is a **Matrix client for an IL‑4 / CUI DoD secure-messaging posture**. It
+AstroNote is a **Matrix client for an IL‑4 / CUI DoD secure-messaging posture**. It
 speaks the [Matrix](https://spec.matrix.org/) protocol to a Synapse homeserver,
 with **end-to-end encryption on by default**. It ships as both a **web app** and
 a **native desktop app** (Tauri), from a single React codebase, by putting every

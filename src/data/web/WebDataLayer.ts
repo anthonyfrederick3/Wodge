@@ -56,6 +56,7 @@ import type {
 import type {
   AdminRoomDTO,
   AdminUserDTO,
+  AdminUserUpdate,
   MemberDTO,
   PowerLevelsDTO,
 } from "@chat/contracts/dtos/admin";
@@ -78,6 +79,13 @@ import type {
   BoardCommentHistoryDTO,
   BoardThumbnailContentDTO,
   BoardThumbnailEventDTO,
+  WorkspaceDocDTO,
+  WorkspaceDocKind,
+  WorkspaceDocContentDTO,
+  WorkspaceAclEntryDTO,
+  WorkspacePrincipalDTO,
+  WorkspaceCapability,
+  WorkspaceGrantResultDTO,
 } from "@chat/contracts/dtos/rooms";
 import type { SearchHitDTO, SearchQueryDTO } from "@chat/contracts/dtos/search";
 import type {
@@ -164,6 +172,10 @@ import {
   type SynapseRoomsResponse,
   type SynapseUsersResponse,
 } from "./admin-helpers";
+import {
+  createWorkspaceGatewayClient,
+  type WorkspaceGatewayClient,
+} from "../workspace-gateway-client";
 import { normalizeUrl, parseDomain, requirePositiveLimit, unsupported } from "./web-utils";
 import { minimalDmDto, minimalRoomDto, resolveBeforeIndex } from "./room-dto-helpers";
 
@@ -211,13 +223,23 @@ export interface WebDataLayerOptions {
    */
   jamSyncUrl?: string;
   /**
+   * Where `workspace-gateway` lives. Defaults to the SAME-ORIGIN `/workspace`
+   * prefix the deployment reverse-proxies to the gateway — the same shape as
+   * `jamSyncUrl` and the design gateway, and for the same reason: a same-origin
+   * default means a request carries no cross-origin credentials, and the origin
+   * is correctable without a rebuild.
+   *
+   * Whether the workspace tier is ON is decided by the registry (`workspaceOrigin`,
+   * CryptPad's own origin), not by this — so there is nothing to configure here for
+   * a standard deployment.
+   */
+  workspaceGatewayUrl?: string;
+  /**
    * Where the design gateway's ticket mint lives. Defaults to the same-origin
    * `/design-assets/design/ticket` the deployment reverse-proxies to the gateway,
    * so a mint carries no cross-origin credentials.
    */
   designMintUrl?: string;
-  /** Where the forge gateway mints a session (sets the ticket cookie); default `/forge/_gateway/session`. */
-  forgeSessionUrl?: string;
   /** Inject a fake SDK client factory (tests). Defaults to the real `createClient`. */
   createClient?: CreateClientFn;
   /** Inject a fake `.well-known` lookup (tests). Defaults to `AutoDiscovery`. */
@@ -417,6 +439,12 @@ export class WebDataLayer implements MatrixDataLayer {
    * In-memory audit log for this signed-in session (IL-4: heap-only, lost on
    * reload). Created at login, cleared at logout; null when signed out.
    */
+  /**
+   * The workspace-gateway client, or null when no workspace tier is configured.
+   * Created lazily at first use from the runtime config's gateway origin.
+   */
+  private workspaceClient: WorkspaceGatewayClient | null = null;
+  private readonly workspaceGatewayUrl: string;
   private auditRecorder: AuditRecorder | null = null;
   private readonly createClient: CreateClientFn;
   private readonly discoverFn: DiscoverFn;
@@ -489,8 +517,6 @@ export class WebDataLayer implements MatrixDataLayer {
 
   /** @see WebDataLayerOptions.designMintUrl */
   private readonly designMintUrl: string;
-  /** @see WebDataLayerOptions.forgeSessionUrl */
-  private readonly forgeSessionUrl: string;
 
   constructor(options: WebDataLayerOptions = {}) {
     this.createClient = options.createClient ?? createClient;
@@ -515,11 +541,8 @@ export class WebDataLayer implements MatrixDataLayer {
     // Trailing slash stripped so the request path is not `//ticket`, which some
     // proxies normalise and others 404.
     this.jamSyncUrl = (options.jamSyncUrl ?? "/jam-sync").replace(/\/+$/, "");
+    this.workspaceGatewayUrl = (options.workspaceGatewayUrl ?? "").replace(/\/+$/, "");
     this.designMintUrl = (options.designMintUrl ?? "/design-assets/design/ticket").replace(
-      /\/+$/,
-      "",
-    );
-    this.forgeSessionUrl = (options.forgeSessionUrl ?? "/forge/_gateway/session").replace(
       /\/+$/,
       "",
     );
@@ -678,7 +701,7 @@ export class WebDataLayer implements MatrixDataLayer {
         type: "m.login.password",
         identifier: { type: "m.id.user", user: username },
         password,
-        initial_device_display_name: "Chat (web)",
+        initial_device_display_name: "AstroNote (web)",
         ...(reuseDeviceId !== null ? { device_id: reuseDeviceId } : {}),
       });
     } catch (err) {
@@ -786,7 +809,47 @@ export class WebDataLayer implements MatrixDataLayer {
       { userId: result.user_id, deviceId: result.device_id },
       crypto.randomUUID(),
     );
+    // The display name above is the localpart PLACEHOLDER — we return without
+    // awaiting a sync so the UI flips to signed-in immediately. Hydrate the real
+    // profile name in the background; on a change it emits session.state and the
+    // central router refreshes the cached session (the design the tauri layer
+    // documents but no layer implemented).
+    void this.hydrateProfileName(result.user_id);
     return this.session;
+  }
+
+  /**
+   * Replace the localpart display-name placeholder with the account's real
+   * profile display name — the matrix `/profile/{user}` read — in the background
+   * so login stays sync-free. On a change it updates the cached session and emits
+   * `session.state`, which the central router turns into a session-query refresh
+   * (the same path `setDisplayName` uses). Best-effort: any failure (offline, no
+   * profile, an admin-cleared name) leaves the localpart placeholder in place.
+   */
+  private async hydrateProfileName(userId: string): Promise<void> {
+    const client = this.client;
+    if (client === null) return;
+    let displayname: string | undefined;
+    try {
+      ({ displayname } = await client.getProfileInfo(userId));
+    } catch {
+      return; // keep the localpart placeholder
+    }
+    const name = displayname?.trim() ?? "";
+    // Empty (never set, or admin-cleared) falls back to the localpart, never blank.
+    const resolved = name === "" ? localpartOf(userId) : name;
+    const current = this.session;
+    // Only replace the exact placeholder THIS login set, and only while our own
+    // client is still live. A logout (client → null) or a re-login (a fresh
+    // client, even for the same user) must not be clobbered by a late /profile
+    // response — and neither must a name the user changed via setDisplayName
+    // meanwhile (its value is no longer the placeholder, so we bail).
+    if (current === null) return;
+    if (this.client !== client) return;
+    if (current.displayName !== localpartOf(userId)) return;
+    if (current.displayName === resolved) return;
+    this.session = { ...current, displayName: resolved };
+    this.emit({ type: "session.state", state: "online" });
   }
 
   /**
@@ -841,7 +904,7 @@ export class WebDataLayer implements MatrixDataLayer {
       result = await temp.loginRequest({
         type: "m.login.token",
         token: code,
-        initial_device_display_name: "Chat (web)",
+        initial_device_display_name: "AstroNote (web)",
       });
     } catch (err) {
       throw translateSdkLoginError(err);
@@ -1831,15 +1894,16 @@ export class WebDataLayer implements MatrixDataLayer {
     } catch (err) {
       throw translateActionError(err, "set your profile image");
     }
-    // The upload can outlive the session (logout or a replacement login during
-    // the awaits). The server-side profile change already happened for the
-    // account that made it — but a retired call must not write local state:
-    // spreading a nulled session would FABRICATE one (resurrecting a signed-out
-    // layer), and writing onto a successor session would cross accounts.
-    if (this.session !== session || this.client !== client) return;
+    // Key off the CLIENT, not the session reference (parity with setDisplayName):
+    // a background profile hydration replaces this.session for the SAME login, and
+    // a reference check would drop this server-confirmed avatar. A logout (client
+    // nulled) or a replacement login (new client) is what must skip — spreading a
+    // nulled session would FABRICATE one (resurrecting a signed-out layer), and a
+    // successor's would cross accounts.
+    if (this.client !== client || this.session === null) return;
     // Store eagerly so currentSession reports it before the User object syncs,
     // then nudge the session query to refetch.
-    this.session = { ...session, avatarMxc: mxc };
+    this.session = { ...this.session, avatarMxc: mxc };
     this.emit({ type: "session.state", state: "online" });
   }
 
@@ -1854,10 +1918,14 @@ export class WebDataLayer implements MatrixDataLayer {
     } catch (err) {
       throw translateActionError(err, "set your display name");
     }
-    // The call can outlive the session (logout / replacement login during the await);
-    // never write local state onto a nulled or successor session (parity with avatar).
-    if (this.session !== session || this.client !== client) return;
-    this.session = { ...session, displayName: trimmed };
+    // Key off the CLIENT, not the session reference: a background profile
+    // hydration (hydrateProfileName) legitimately replaces this.session for the
+    // SAME login, and a reference check would make this authoritative,
+    // server-confirmed rename silently no-op. A logout (client nulled) or a
+    // replacement login (new client) is what must skip — spreading a nulled
+    // session would fabricate one; a successor's would cross accounts.
+    if (this.client !== client || this.session === null) return;
+    this.session = { ...this.session, displayName: trimmed };
     this.emit({ type: "session.state", state: "online" });
   }
 
@@ -2618,6 +2686,100 @@ export class WebDataLayer implements MatrixDataLayer {
     this.emit({ type: "room.updated", roomId });
   }
 
+  // ─── Workspace (CryptPad) documents ────────────────────────────────────────
+  // All custody and authorization lives in `workspace-gateway`. This layer is a
+  // thin client: it holds no document bytes, no session keys and no ACL, and it
+  // makes no authorization decisions of its own. The gateway re-grades every
+  // release and every write, so nothing here may cache a verdict.
+
+  private requireWorkspace(): WorkspaceGatewayClient {
+    this.workspaceClient ??= createWorkspaceGatewayClient({
+      origin: this.workspaceGatewayUrl,
+      // Read at call time, never captured: the token changes across logins, and a
+      // captured one would outlive the session that owned it.
+      accessToken: () => this.client?.getAccessToken() ?? null,
+    });
+    return this.workspaceClient;
+  }
+
+  async listWorkspaceDocs(): Promise<WorkspaceDocDTO[]> {
+    this.requireClient();
+    return this.requireWorkspace().listDocs();
+  }
+
+  async listWorkspaceDocsForRoom(roomId: string): Promise<WorkspaceDocDTO[]> {
+    this.requireClient();
+    // Filtered by the gateway. An earlier version walked each document's ACL from
+    // here, which silently dropped every document this user does not OWN — only an
+    // owner may read an ACL — so a room showed a member nothing that was shared
+    // with them.
+    return this.requireWorkspace().listDocs(roomId);
+  }
+
+  async createWorkspaceDoc(
+    kind: WorkspaceDocKind,
+    title: string,
+    sessionKey: string,
+  ): Promise<WorkspaceDocDTO> {
+    const client = this.requireClient();
+    const created = await this.requireWorkspace().createDoc(kind, title, sessionKey);
+    return { ...created, owner: client.getUserId() ?? "" };
+  }
+
+  async openWorkspaceDoc(docId: string, shareToken?: string): Promise<WorkspaceDocContentDTO> {
+    this.requireClient();
+    return this.requireWorkspace().openDoc(docId, shareToken);
+  }
+
+  async saveWorkspaceDoc(docId: string, content: Uint8Array, shareToken?: string): Promise<void> {
+    this.requireClient();
+    await this.requireWorkspace().saveDoc(docId, content, shareToken);
+    this.emit({ type: "workspace.updated" });
+  }
+
+  async setWorkspaceSessionKey(
+    docId: string,
+    key: string,
+    previous: string | null,
+  ): Promise<string> {
+    this.requireClient();
+    return this.requireWorkspace().setSessionKey(docId, key, previous);
+  }
+
+  async renameWorkspaceDoc(docId: string, title: string): Promise<void> {
+    this.requireClient();
+    await this.requireWorkspace().update(docId, { title });
+    this.emit({ type: "workspace.updated" });
+  }
+
+  async setWorkspaceDocLifecycle(docId: string, lifecycle: "active" | "archived"): Promise<void> {
+    this.requireClient();
+    await this.requireWorkspace().update(docId, { lifecycle });
+    this.emit({ type: "workspace.updated" });
+  }
+
+  async listWorkspaceAcl(docId: string): Promise<WorkspaceAclEntryDTO[]> {
+    this.requireClient();
+    return this.requireWorkspace().listAcl(docId);
+  }
+
+  async grantWorkspaceAccess(
+    docId: string,
+    principal: WorkspacePrincipalDTO,
+    capability: WorkspaceCapability,
+  ): Promise<WorkspaceGrantResultDTO> {
+    this.requireClient();
+    const result = await this.requireWorkspace().grant(docId, principal, capability);
+    this.emit({ type: "workspace.updated" });
+    return result;
+  }
+
+  async revokeWorkspaceAccess(docId: string, principal: WorkspacePrincipalDTO): Promise<void> {
+    this.requireClient();
+    await this.requireWorkspace().revoke(docId, principal);
+    this.emit({ type: "workspace.updated" });
+  }
+
   async boardsEnabled(roomId: string, level: number, managerLevel?: number): Promise<boolean> {
     // requireRoom throws NotFound for an unknown room, keeping "unknown" and
     // "not opted in" distinct answers.
@@ -2970,21 +3132,32 @@ export class WebDataLayer implements MatrixDataLayer {
     return { ticket, expiresAt, target: { fileId, pageId, teamId } };
   }
 
-  async forgeSession(): Promise<ForgeSession> {
+  async forgeSession(forgeOrigin: string): Promise<ForgeSession> {
     // The global "all git" view. Like designTicket's mint: the Matrix access
     // token proves who we are and leaves only as a Bearer header; the gateway
     // answers by setting the HttpOnly ticket cookie the embedded forge then
-    // carries. `credentials: "same-origin"` so that Set-Cookie lands.
+    // carries on the FORGE origin.
     const client = this.requireClient();
     const token = client.getAccessToken();
     if (token === null) throw DataLayerError.of("NotAuthenticated", "No access token");
 
+    // The forge is a DIFFERENT origin (isolation), so this is the one — and only —
+    // credentialed cross-origin request: `credentials: "include"` so the gateway's
+    // Set-Cookie lands on the forge origin. The URL is built from the pinned,
+    // pre-validated forge origin + the FIXED mint path, never from user input.
+    let mintUrl: string;
+    try {
+      mintUrl = new URL("/forge/_gateway/session", forgeOrigin).href;
+    } catch {
+      throw DataLayerError.of("NetworkError", "Invalid forge origin", { recoverable: false });
+    }
+
     let res: Response;
     try {
-      res = await fetch(this.forgeSessionUrl, {
+      res = await fetch(mintUrl, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
-        credentials: "same-origin",
+        credentials: "include",
         cache: "no-store",
       });
     } catch (err) {
@@ -3439,6 +3612,61 @@ export class WebDataLayer implements MatrixDataLayer {
       { action: "user_password_reset", target: { userId }, result: "success" },
       recorder,
     );
+  }
+
+  async updateAdminUser(userId: string, patch: AdminUserUpdate): Promise<void> {
+    const session = this.session;
+    const request = this.adminRequest();
+    if (session === null || request === null) {
+      throw DataLayerError.of("NotAuthenticated", "Not signed in");
+    }
+    // Changing your OWN admin flag from the console is a self-lockout foot-gun
+    // (revoke yourself and you can't undo it) — mirror deactivate's self-guard.
+    // Clearing your own profile is harmless, so it's only the admin flag we guard.
+    if (patch.admin !== undefined && userId === session.userId) {
+      throw DataLayerError.of(
+        "InvalidInput",
+        "You can’t change your own server-admin status from the admin console",
+      );
+    }
+    // The Synapse v2 user PUT (the same endpoint createUser upserts through), but
+    // only the present fields — a profile field clears with "".
+    const body: Record<string, unknown> = {};
+    if (patch.admin !== undefined) body.admin = patch.admin;
+    if (patch.displayName !== undefined) body.displayname = patch.displayName;
+    if (patch.avatarUrl !== undefined) body.avatar_url = patch.avatarUrl;
+    if (Object.keys(body).length === 0) {
+      throw DataLayerError.of("InvalidInput", "Nothing to update");
+    }
+    const recorder = this.auditRecorder;
+    // An admin-flag change is a privilege event; a profile clear is a separate,
+    // lower-stakes one — audit them distinctly. A combined patch is a privilege
+    // event first, so it takes the admin action.
+    const action = patch.admin !== undefined ? "user_admin_changed" : "user_profile_cleared";
+    // The action alone can't say grant-vs-revoke or name-vs-avatar, and a combined
+    // patch would otherwise drop its profile half — so record what changed. No PII:
+    // cleared fields log a boolean, never the (already-empty) value.
+    const context = {
+      ...(patch.admin !== undefined ? { admin: patch.admin } : {}),
+      ...(patch.displayName !== undefined ? { clearedDisplayName: patch.displayName === "" } : {}),
+      ...(patch.avatarUrl !== undefined ? { clearedAvatarUrl: patch.avatarUrl === "" } : {}),
+    };
+    try {
+      await request(Method.Put, `/v2/users/${encodeURIComponent(userId)}`, undefined, body);
+    } catch (err) {
+      const translated = translateAdminError(err, "update this account");
+      await this.recordAudit(
+        {
+          action,
+          target: { userId },
+          context,
+          result: translated.code === "Forbidden" ? "denied" : "failed",
+        },
+        recorder,
+      );
+      throw translated;
+    }
+    await this.recordAudit({ action, target: { userId }, context, result: "success" }, recorder);
   }
 
   async createUser(

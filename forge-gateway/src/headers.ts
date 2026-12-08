@@ -66,6 +66,12 @@ export const filterRequestHeaders = (
  * Forgejo → browser. Forgejo's own `Set-Cookie` (session/`_csrf`) IS passed
  * through — see handler.ts for why that is correct for the GLOBAL view and must
  * change for the per-room ACL track.
+ *
+ * TODO(S-01 residual / per-repo ACL): the forge access gate (membership.ts) gates
+ * WHO gets a ticket, not per-repo scope. Once repos are ACL-scoped, this function
+ * must strip Forgejo's session/_csrf Set-Cookie so a profile-wide session cannot
+ * over-grant past a single re-graded request. Deliberately NOT done now: it needs a
+ * running Forgejo to confirm the strip does not break Forgejo's own CSRF/POSTs.
  */
 export const filterResponseHeaders = (
   headers: Record<string, string | string[]>,
@@ -79,9 +85,60 @@ export const filterResponseHeaders = (
     // `content-length` no longer matches the decoded body — both corrupt the
     // response (and crash a downstream proxy). Drop them; the transport sets the
     // correct length from the buffer.
-    if (HOP_BY_HOP.has(k) || k === "content-encoding" || k === "content-length") continue;
+    // CORS lives ONLY on the mint surface; a stray Access-Control-* from Forgejo
+    // must never turn the proxy into a CORS-readable surface.
+    if (
+      HOP_BY_HOP.has(k) ||
+      k === "content-encoding" ||
+      k === "content-length" ||
+      k.startsWith("access-control-")
+    )
+      continue;
     out[key] = value;
   }
+  return out;
+};
+
+/**
+ * Re-frame a forge response so ONLY the pinned app origin may embed it. Drops any
+ * upstream `X-Frame-Options` (Forgejo defaults to SAMEORIGIN, which would block
+ * the cross-origin iframe), strips any upstream `frame-ancestors` from an
+ * existing CSP but keeps the rest of Forgejo's policy, and appends our own
+ * `frame-ancestors <appOrigin>`. Applied to EVERY forge response — proxied,
+ * redirect and gateway error alike.
+ */
+export const enforceFrameAncestors = (
+  headers: Record<string, string | string[]>,
+  appOrigin: string,
+): Record<string, string | string[]> => {
+  const out: Record<string, string | string[]> = {};
+  const upstreamPolicies: string[] = [];
+  for (const [key, value] of Object.entries(headers)) {
+    const k = key.toLowerCase();
+    if (k === "x-frame-options") continue;
+    if (k === "content-security-policy") {
+      // A response may carry MULTIPLE CSP headers; each is a SEPARATE policy the
+      // browser enforces the intersection of. Keep them distinct — flattening
+      // into one would change duplicate-directive/intersection semantics.
+      for (const v of Array.isArray(value) ? value : [value]) upstreamPolicies.push(v);
+      continue;
+    }
+    out[key] = value;
+  }
+  // Strip any frame-ancestors from each upstream policy (keeping its other
+  // directives), then add OUR authoritative frame-ancestors as its own policy.
+  // Policies are ANDed, so ours is enforced whatever the others allow.
+  const cleaned = upstreamPolicies
+    .map((policy) =>
+      policy
+        .split(";")
+        .map((d) => d.trim())
+        .filter((d) => d.length > 0 && !/^frame-ancestors\b/i.test(d))
+        .join("; "),
+    )
+    .filter((policy) => policy.length > 0);
+  const ours = `frame-ancestors ${appOrigin}`;
+  out["content-security-policy"] = cleaned.length > 0 ? [...cleaned, ours] : ours;
   return out;
 };
 

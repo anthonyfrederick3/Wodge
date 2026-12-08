@@ -277,7 +277,7 @@ pub async fn login_password(
     let mut login = probe
         .matrix_auth()
         .login_username(&username, &password)
-        .initial_device_display_name("chat-tauri");
+        .initial_device_display_name("AstroNote (desktop)");
     // Reuse the remembered device id so the restored session matches the persistent store's crypto
     // keys (device reuse — no E2EE re-bootstrap across relaunch).
     let remembered = crate::crypto::remembered_device_id(&data_dir, &server, &username);

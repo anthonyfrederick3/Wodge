@@ -26,6 +26,7 @@
   "dependencies": {
     "board-identity": "file:../board-identity",
     "chat-acl-bridge": "file:../acl-bridge",
+    "chat-gateway-kit": "file:../chat-gateway-kit",
     "transit-js": "^0.8.874",
     "ws": "8.18.3"
   }

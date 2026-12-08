@@ -18,6 +18,7 @@ import type {
 import type {
   AdminRoomDTO,
   AdminUserDTO,
+  AdminUserUpdate,
   MemberDTO,
   PowerLevelsDTO,
 } from "@chat/contracts/dtos/admin";
@@ -37,6 +38,10 @@ import type {
   BoardCommentHistoryDTO,
   BoardThumbnailContentDTO,
   BoardThumbnailEventDTO,
+  WorkspaceDocDTO,
+  WorkspaceDocContentDTO,
+  WorkspaceAclEntryDTO,
+  WorkspaceGrantResultDTO,
 } from "@chat/contracts/dtos/rooms";
 import type { SearchHitDTO, SearchQueryDTO } from "@chat/contracts/dtos/search";
 import { parseSearchQuery } from "@chat/contracts/search/query-parser";
@@ -592,6 +597,75 @@ export class TauriDataLayer implements MatrixDataLayer {
     this.events.emit({ type: "room.updated", roomId });
   }
 
+  // Web-only tier: the desktop build embeds no CryptPad workspace surface. The
+  // shapes changed (documents are user-owned and gateway-held, not room pads) but
+  // the answer here did not.
+  listWorkspaceDocs(): Promise<WorkspaceDocDTO[]> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  listWorkspaceDocsForRoom(): Promise<WorkspaceDocDTO[]> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  createWorkspaceDoc(): Promise<WorkspaceDocDTO> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  openWorkspaceDoc(): Promise<WorkspaceDocContentDTO> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  saveWorkspaceDoc(): Promise<void> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  setWorkspaceSessionKey(): Promise<string> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  renameWorkspaceDoc(): Promise<void> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  setWorkspaceDocLifecycle(): Promise<void> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  listWorkspaceAcl(): Promise<WorkspaceAclEntryDTO[]> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  grantWorkspaceAccess(): Promise<WorkspaceGrantResultDTO> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
+  revokeWorkspaceAccess(): Promise<void> {
+    return Promise.reject(
+      DataLayerError.of("Unsupported", "The workspace is not available on the desktop build"),
+    );
+  }
+
   boardsEnabled(roomId: string, level: number, managerLevel?: number): Promise<boolean> {
     return invoke<boolean>("boards_enabled", { roomId, level, managerLevel: managerLevel ?? null });
   }
@@ -814,6 +888,26 @@ export class TauriDataLayer implements MatrixDataLayer {
       invoke<undefined>("reset_user_password", { userId, newPassword }),
       "user_password_reset",
       { userId },
+    );
+  }
+
+  updateAdminUser(userId: string, patch: AdminUserUpdate): Promise<void> {
+    // Self-guard (no changing your own admin flag) is enforced Rust-side, as
+    // with deactivate. The audit action reflects what changed — an admin-flag
+    // change is a privilege event, a profile clear is a separate, lower one.
+    const action = patch.admin !== undefined ? "user_admin_changed" : "user_profile_cleared";
+    // Context carries grant-vs-revoke / name-vs-avatar and a combined patch's
+    // profile half, which the single action can't (parity with the web). No PII.
+    const context = {
+      ...(patch.admin !== undefined ? { admin: patch.admin } : {}),
+      ...(patch.displayName !== undefined ? { clearedDisplayName: patch.displayName === "" } : {}),
+      ...(patch.avatarUrl !== undefined ? { clearedAvatarUrl: patch.avatarUrl === "" } : {}),
+    };
+    return this.audited(
+      invoke<undefined>("update_admin_user", { userId, patch }),
+      action,
+      { userId },
+      context,
     );
   }
 

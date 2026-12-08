@@ -1,6 +1,6 @@
-# Railway test deploy — Chat + throwaway Synapse
+# Railway test deploy — AstroNote + throwaway Synapse
 
-A self-contained test environment on Railway: the Chat web SPA plus its own
+A self-contained test environment on Railway: the AstroNote web SPA plus its own
 Synapse homeserver. **Test-only** — SQLite, open registration, Synapse-as-root.
 Do not put real data in it. Tighten before anything beyond testing.
 
@@ -84,7 +84,7 @@ railway link            # pick the project + the `web` service
 deploy/railway/deploy-web.sh
 ```
 
-Open the web service's domain. You should get the Chat sign-in screen pinned to
+Open the web service's domain. You should get the AstroNote sign-in screen pinned to
 your Synapse.
 
 ---
@@ -92,7 +92,7 @@ your Synapse.
 ## 3. Create a test account + verify
 
 Registration is open on this test instance, so create the account straight from
-the Chat sign-in screen (there's a register path), or from the CLI against
+the AstroNote sign-in screen (there's a register path), or from the CLI against
 Synapse:
 
 ```

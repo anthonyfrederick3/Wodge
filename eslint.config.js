@@ -20,7 +20,10 @@ export default tseslint.config(
       // Gate themselves: own tsconfig, own vitest run. See acl-bridge/README.md.
       "acl-bridge",
       "board-identity",
+      "chat-gateway-kit",
       "jam-sync",
+      "identity-link",
+      "workspace-gateway",
       "design-gateway",
       "forge-gateway",
       // Design-research docs ship a vendored paper-shaders build as a dossier

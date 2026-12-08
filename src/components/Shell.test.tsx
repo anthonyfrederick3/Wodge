@@ -313,7 +313,9 @@ describe("Shell", () => {
 
     const dialog = await screen.findByRole("dialog", { name: /settings/i });
     // Current device shows; the other session is behind "show more" (compact by default).
-    expect(within(dialog).getByText(/this device/i)).toBeInTheDocument();
+    // findBy, not getBy: the Settings surface is a lazy chunk (see Shell.tsx), so its
+    // sections mount a tick after the dialog frame appears.
+    expect(await within(dialog).findByText(/this device/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: /show 1 other device/i }));
     expect(within(dialog).getByText("Laptop")).toBeInTheDocument();
     expect(within(dialog).getByText(/not verified/i)).toBeInTheDocument();
@@ -449,13 +451,14 @@ describe("Shell", () => {
 
     expect(await screen.findByRole("button", { name: /general/i })).toBeInTheDocument();
 
-    // Collapse the Channels catch-all → the channel list is hidden, DMs stay.
-    await user.click(screen.getByRole("button", { name: /collapse channels/i }));
+    // Collapse the Channels catch-all → the channel list is hidden, DMs stay. The
+    // section title is one disclosure button (name = title, aria-expanded reflects state).
+    await user.click(screen.getByRole("button", { name: "Channels", expanded: true }));
     expect(screen.queryByRole("button", { name: /general/i })).toBeNull();
     expect(screen.getByRole("heading", { name: /direct messages/i })).toBeInTheDocument();
 
     // Re-expand → the channel comes back.
-    await user.click(screen.getByRole("button", { name: /expand channels/i }));
+    await user.click(screen.getByRole("button", { name: "Channels", expanded: false }));
     expect(screen.getByRole("button", { name: /general/i })).toBeInTheDocument();
   });
 
@@ -466,7 +469,7 @@ describe("Shell", () => {
     });
     await screen.findByRole("button", { name: /general/i });
 
-    await user.click(screen.getByRole("button", { name: /collapse channels/i }));
+    await user.click(screen.getByRole("button", { name: "Channels", expanded: true }));
     expect(screen.queryByRole("button", { name: /general/i })).toBeNull();
 
     // Filtering force-expands so matches aren't hidden behind a collapsed section.

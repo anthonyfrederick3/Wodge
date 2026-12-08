@@ -164,3 +164,9 @@
     --color-nav-hover-bg: var(--chat-surface-muted);
   }
 </style>
+{{/*
+  Child half of the app<->forge postMessage bridge (Back + theme). Served by the
+  gateway with the pinned app origin baked in, so it is origin-pinned config, not a
+  static guess. External + same-origin, so it survives a future script-src 'self'.
+*/}}
+<script src="/forge/_gateway/bridge.js"></script>

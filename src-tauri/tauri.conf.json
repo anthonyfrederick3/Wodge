@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Chat",
+  "productName": "AstroNote",
   "version": "0.0.1",
   "identifier": "us.teambespin.chat",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Chat",
+        "title": "AstroNote",
         "width": 1100,
         "height": 800,
         "minWidth": 720,

@@ -10,7 +10,7 @@ use crate::error::AppError;
 use crate::state::AppState;
 use matrix_sdk::Client;
 use reqwest::Method;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::State;
 
@@ -188,6 +188,49 @@ pub async fn create_user(
         is_server_admin: false,
         deactivated: false,
     })
+}
+
+/// The camelCase patch `updateAdminUser` sends. Only present fields change; a
+/// profile field clears with an empty string.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserUpdate {
+    admin: Option<bool>,
+    display_name: Option<String>,
+    avatar_url: Option<String>,
+}
+
+/// Update an account's server-admin flag and/or profile (updateAdminUser). Refuses to change the
+/// signed-in admin's OWN admin flag — a self-lockout foot-gun. A profile field clears with "".
+#[tauri::command]
+pub async fn update_admin_user(
+    state: State<'_, AppState>,
+    user_id: String,
+    patch: AdminUserUpdate,
+) -> Result<(), AppError> {
+    let client = state.require_client().await?;
+    if patch.admin.is_some() && client.user_id().map(|u| u.as_str()) == Some(user_id.as_str()) {
+        return Err(AppError::of(
+            "InvalidInput",
+            "You can't change your own server-admin status",
+        ));
+    }
+    let mut body = serde_json::Map::new();
+    if let Some(admin) = patch.admin {
+        body.insert("admin".to_string(), json!(admin));
+    }
+    if let Some(name) = patch.display_name {
+        body.insert("displayname".to_string(), Value::String(name));
+    }
+    if let Some(avatar) = patch.avatar_url {
+        body.insert("avatar_url".to_string(), Value::String(avatar));
+    }
+    if body.is_empty() {
+        return Err(AppError::of("InvalidInput", "Nothing to update"));
+    }
+    let path = format!("/v2/users/{}", urlencoding(&user_id));
+    admin_request(&client, Method::PUT, &path, &[], Some(Value::Object(body))).await?;
+    Ok(())
 }
 
 /// Deactivate (disable, not GDPR-erase) an account (deactivateUser). Refuses to deactivate the

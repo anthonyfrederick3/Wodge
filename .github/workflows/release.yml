@@ -60,6 +60,8 @@ jobs:
   gate:
     needs: preflight
     uses: ./.github/workflows/gate.yml
+    secrets:
+      BOARD_KIT_TOKEN: ${{ secrets.BOARD_KIT_TOKEN }}
 
   publish:
     name: Build + publish release

@@ -332,6 +332,67 @@ ENV
   echo "so enabling boards invites the service into the room."
 }
 
+# Provision the workspace tier's two services and write their dev env files.
+#
+# Idempotent: re-running logs in again for fresh tokens and rewrites both files.
+# Keys are generated ONCE and preserved across re-runs — regenerating the at-rest
+# key would make every stored document undecryptable, which is a very confusing
+# way to lose your dev data.
+#
+# identity-link holds a Synapse ADMIN token (it reads external_ids, which needs
+# admin); workspace-gateway holds an ORDINARY service account (it only reads room
+# membership, as a member). That split is the whole point of the two services —
+# see identity-link/README.md.
+cmd_workspace_setup() {
+  require_running
+  local svc="workspace-sync"
+  local svcpass="workspace-sync-dev"
+  if ! register_user regular "$svc" "$svcpass" 2>/dev/null; then
+    echo "(workspace-sync user already exists — logging in for a fresh token)"
+  fi
+  local svc_token admin_token
+  svc_token=$(matrix_login "$svc" "$svcpass")
+  admin_token=$(matrix_login admin admin)
+
+  # Preserve existing keys; only mint what is missing.
+  keep() { [ -f "$1" ] && grep -m1 "^$2=" "$1" | cut -d= -f2- || true; }
+  local il_key ws_at ws_ticket
+  il_key=$(keep identity-link/.env.dev CHAT_IDENTITY_LINK_CALLER_KEY)
+  ws_at=$(keep workspace-gateway/.env.dev CHAT_WORKSPACE_AT_REST_KEY)
+  ws_ticket=$(keep workspace-gateway/.env.dev CHAT_WORKSPACE_TICKET_KEY)
+  newkey() { python3 -c 'import os,base64;print(base64.b64encode(os.urandom(32)).decode())'; }
+  [ -n "$il_key" ]    || il_key=$(newkey)
+  [ -n "$ws_at" ]     || ws_at=$(newkey)
+  [ -n "$ws_ticket" ] || ws_ticket=$(newkey)
+
+  cat > identity-link/.env.dev <<ENV
+CHAT_IDENTITY_LINK_HOMESERVER=${HOMESERVER_URL}
+CHAT_IDENTITY_LINK_ADMIN_TOKEN=${admin_token}
+CHAT_IDENTITY_LINK_AUTH_PROVIDER=oidc-keycloak
+CHAT_IDENTITY_LINK_ISSUER=http://localhost:8081/realms/chat-dev
+CHAT_IDENTITY_LINK_CALLER_KEY=${il_key}
+ENV
+
+  cat > workspace-gateway/.env.dev <<ENV
+CHAT_WORKSPACE_DATABASE_URL=postgres://workspace:workspace@localhost:5435/workspace
+CHAT_WORKSPACE_AT_REST_KEY=${ws_at}
+CHAT_WORKSPACE_TICKET_KEY=${ws_ticket}
+CHAT_WORKSPACE_HOMESERVER=${HOMESERVER_URL}
+CHAT_WORKSPACE_SERVICE_TOKEN=${svc_token}
+CHAT_WORKSPACE_IDENTITY_LINK_URL=http://localhost:8791
+CHAT_WORKSPACE_IDENTITY_LINK_KEY=${il_key}
+CHAT_WORKSPACE_KEYCLOAK_URL=http://localhost:8081
+CHAT_WORKSPACE_KEYCLOAK_REALM=chat-dev
+CHAT_WORKSPACE_KEYCLOAK_CLIENT_ID=workspace-gateway
+CHAT_WORKSPACE_KEYCLOAK_CLIENT_SECRET=dev-workspace-gateway-secret
+CHAT_WORKSPACE_APP_ORIGIN=https://app.localtest.me:5173
+CHAT_WORKSPACE_LINK_SHARING=true
+ENV
+  echo "Wrote identity-link/.env.dev and workspace-gateway/.env.dev (@${svc}:localhost)."
+  echo "The identity-link caller key is SHARED between the two — the gateway"
+  echo "authenticates to identity-link with it, so they must match."
+}
+
 cmd_help() {
   cat <<EOF
 Local Matrix dev server. Wraps docker compose + Synapse admin commands.
@@ -351,6 +412,11 @@ Usage:
   $0 reset                      Delete data and stop (confirms first).
   $0 jam-sync-setup             Register the board relay's service account and
                                 write jam-sync/.env.dev (token, Postgres URL).
+  $0 workspace-setup            Provision the workspace tier: identity-link
+                                (Synapse admin token) and workspace-gateway
+                                (ordinary service account, keys, Keycloak client).
+                                Preserves existing keys — regenerating the
+                                at-rest key would orphan every stored document.
   $0 help                       This message.
 
 Default admin credentials (first run only):
@@ -378,6 +444,8 @@ elif [[ "$cmd" == "register-admin" ]]; then
   cmd_register_admin "$@"
 elif [[ "$cmd" == "create-room" ]]; then
   cmd_create_room "$@"
+elif [[ "$cmd" == "workspace-setup" ]]; then
+  cmd_workspace_setup
 elif [[ "$cmd" == "jam-sync-setup" ]]; then
   cmd_jam_sync_setup
 elif [[ "$cmd" == "help" || "$cmd" == "-h" || "$cmd" == "--help" ]]; then

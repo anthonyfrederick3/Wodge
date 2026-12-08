@@ -57,7 +57,9 @@ describe("ManageServerRooms", () => {
     renderWithProviders(<ManageServerRooms />, { dataLayer });
 
     const vault = (await screen.findByText("Vault")).closest("li") as HTMLElement;
-    await user.click(within(vault).getByRole("button", { name: /destroy/i }));
+    // Actions live behind the row's ⋯ menu (items portal to the body).
+    await user.click(within(vault).getByRole("button", { name: /manage vault/i }));
+    await user.click(await screen.findByRole("menuitem", { name: /destroy room/i }));
     // Two-step: the confirm names the room and spells out irreversibility.
     expect(within(vault).getByText(/cannot be undone/i)).toBeInTheDocument();
     const before = await dataLayer.listAllRooms(null, 10);

@@ -25,7 +25,7 @@ const manifest = JSON.parse(manifestRaw) as Manifest;
 
 describe("PWA shell", () => {
   it("ships a valid, installable web manifest", () => {
-    expect(manifest.name).toBe("Chat");
+    expect(manifest.name).toBe("AstroNote");
     expect(manifest.start_url).toBe("/");
     expect(manifest.scope).toBe("/");
     expect(manifest.display).toBe("standalone");

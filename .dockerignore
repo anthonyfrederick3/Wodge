@@ -3,8 +3,9 @@
 #
 # Patterns here are ROOT-ANCHORED unless prefixed with ** — dockerignore is not
 # gitignore. The ** forms exist because the standalone packages (board-identity,
-# acl-bridge, jam-sync) nest their own node_modules, dist and — critically —
-# jam-sync/.env.dev, a credential file that must never enter a build context.
+# acl-bridge, chat-gateway-kit, jam-sync) nest their own node_modules, dist and —
+# critically — jam-sync/.env.dev, a credential file that must never enter a build
+# context.
 **/node_modules
 **/dist
 **/coverage
@@ -16,7 +17,6 @@
 # Rust build output: tens of GIGABYTES — an unlisted target/ once put a 59GB
 # context transfer in front of a build that needed none of it.
 src-tauri/target
-verification/tauri-spike
 # Dev-service state. synapse-data holds the dev homeserver's database —
 # access tokens included — so it is barred on principle, not just for size.
 synapse-data
@@ -29,3 +29,7 @@ target
 forgejo-data
 deploy/design.env
 .impeccable
+dev-certs
+keycloak-data
+cryptpad-data
+workspace-postgres-data

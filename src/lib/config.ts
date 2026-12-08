@@ -41,7 +41,7 @@ export interface RuntimeConfig {
      * available" notice (if both are off).
      */
     allowPasswordLogin: boolean;
-    /** Future: when OIDC/SSO lands, hide its button if disabled. */
+    /** When `false`, the discovered SSO sign-in button(s) are not rendered. */
     allowSso: boolean;
   };
   /**
@@ -71,12 +71,26 @@ export interface RuntimeConfig {
    */
   designServiceUserId: string | null;
   /**
-   * Whether the git-forge (Forgejo) tier is deployed. When `true`, the Activity
-   * hub shows the embedded forge (`/forge`); when `false`, a "not connected"
-   * placeholder. A plain feature flag — not security-significant — so it defaults
-   * off and is only on when the deployment explicitly sets it.
+   * The pinned public ORIGIN the git-forge (Forgejo) is served from, e.g.
+   * `https://forge.agency.gov`, or `null` when no forge tier is deployed. It MUST
+   * be a DIFFERENT origin from the app — isolation: a Forgejo XSS must not run in
+   * the app's origin (where the E2EE keys and Matrix session live). That invariant
+   * is enforced at use by {@link resolveForgeOrigin}, not just at parse. `null`
+   * shows the "not connected" placeholder in the Activity hub.
    */
-  forgeEnabled: boolean;
+  forgeOrigin: string | null;
+  /**
+   * The pinned public ORIGIN the collaborative Workspace (CryptPad) is served
+   * from, e.g. `https://workspace.agency.gov`, or `null` when no workspace tier is
+   * deployed. RESERVED for the CryptPad tier (sub-project B); parsed and
+   * isolation-guarded here so the add-on registry treats Workspace as a first-class
+   * tier. Like the forge it MUST be a DIFFERENT origin from the app — a Workspace
+   * XSS must not run where the E2EE keys and Matrix session live. That invariant is
+   * enforced at use by {@link resolveWorkspaceOrigin}. Sub-project A renders no
+   * Workspace hub surface for it; the tile + embed ship with sub-project B.
+   */
+  workspaceOrigin: string | null;
+  workspaceServiceUserId: string | null;
 }
 
 /**
@@ -95,7 +109,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
     defaultUrl: "http://localhost:8008",
   },
   branding: {
-    appName: "Chat",
+    appName: "AstroNote",
   },
   features: {
     allowPasswordLogin: true,
@@ -104,7 +118,9 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   boards: DEFAULT_BOARD_CAPABILITY_CONFIG,
   boardServiceUserId: null,
   designServiceUserId: null,
-  forgeEnabled: false,
+  forgeOrigin: null,
+  workspaceOrigin: null,
+  workspaceServiceUserId: null,
 };
 
 function asRecord(v: unknown): Record<string, unknown> | undefined {
@@ -112,6 +128,16 @@ function asRecord(v: unknown): Record<string, unknown> | undefined {
 }
 function asNonEmptyString(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() !== "" ? v : undefined;
+}
+
+/** True if any legacy (pre-`addons`) add-on key is present at the config root. */
+function hasAnyLegacyAddonKey(r: Record<string, unknown>): boolean {
+  return (
+    r.boardServiceUserId !== undefined ||
+    r.designServiceUserId !== undefined ||
+    r.forgeOrigin !== undefined ||
+    r.boards !== undefined
+  );
 }
 
 /**
@@ -135,6 +161,49 @@ export function isValidHomeserverUrl(url: string): boolean {
     parsed.hostname === "127.0.0.1" ||
     parsed.hostname === "[::1]";
   return parsed.protocol === "http:" && loopback;
+}
+
+/**
+ * A forge origin must be a bare `http(s)` ORIGIN — no path, query, fragment, or
+ * embedded credentials — and `https` except on loopback (mirrors
+ * {@link isValidHomeserverUrl}). Bareness is checked against the RAW string
+ * because URL parsing silently normalises `/%2e`, a bare `?`/`#`, or an explicit
+ * default port into a clean origin, so inspecting only the parsed URL would
+ * accept non-bare input. Fail closed.
+ */
+export function isValidForgeOrigin(origin: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (u.username !== "" || u.password !== "") return false;
+  if (origin.replace(/\/$/, "").toLowerCase() !== u.origin.toLowerCase()) return false;
+  if (u.protocol === "https:") return true;
+  // http is allowed only on LOOPBACK dev hosts. `localtest.me` (and its
+  // subdomains) is a well-known domain that always resolves to 127.0.0.1, so it
+  // is loopback too — the origin-isolation dev topology serves the forge from
+  // http://forge.localtest.me:8790 (a same-site sibling of app.localtest.me).
+  const loopback =
+    u.hostname === "localhost" ||
+    u.hostname.endsWith(".localhost") ||
+    u.hostname === "localtest.me" ||
+    u.hostname.endsWith(".localtest.me") ||
+    u.hostname === "127.0.0.1" ||
+    u.hostname === "[::1]";
+  return u.protocol === "http:" && loopback;
+}
+
+/**
+ * Parse a bare `http(s)` origin (forge, workspace, or any future embedded tier)
+ * with {@link isValidForgeOrigin}'s grammar — identical for every isolated tier —
+ * dropping absent/malformed/non-bare values to null.
+ */
+function parseBareOrigin(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const origin = raw.trim();
+  return origin !== "" && isValidForgeOrigin(origin) ? new URL(origin).origin : null;
 }
 
 /** Parse the `homeserver` block, honoring the pinned/defaultUrl invariant. */
@@ -189,6 +258,28 @@ export function parseRuntimeConfig(raw: unknown, strict = false): RuntimeConfig 
   }
   const branding = asRecord(r.branding);
   const features = asRecord(r.features);
+  // The grouped `addons` block is the canonical, self-documenting way to name every
+  // tier. When present it is the SOLE authority for all four tiers — an absent
+  // sub-block is OFF, and the legacy flat keys are ignored entirely (a one-line
+  // deprecation note fires if a deployment supplies both). When absent, the legacy
+  // flat keys parse exactly as before, so every already-deployed config.json still
+  // boots. Either way the internal RuntimeConfig shape stays flat.
+  // Presence is detected by the KEY, independent of shape: a deployment that wrote
+  // an `addons` key (even malformed — `null`, a string) meant to use the grouped
+  // block, so it is the sole authority and a malformed value reads as an EMPTY
+  // block (every tier off), never a silent fall-through to the legacy flat keys.
+  const usingAddons = r.addons !== undefined;
+  const addons = asRecord(r.addons) ?? {};
+  if (usingAddons && hasAnyLegacyAddonKey(r)) {
+    console.warn(
+      "config.json: legacy add-on keys (boardServiceUserId / designServiceUserId / " +
+        "forgeOrigin / boards) are ignored because an 'addons' block is present.",
+    );
+  }
+  const boardsSrc = usingAddons ? asRecord(addons.boards) : undefined;
+  const designSrc = usingAddons ? asRecord(addons.design) : undefined;
+  const forgeSrc = usingAddons ? asRecord(addons.forge) : undefined;
+  const workspaceSrc = usingAddons ? asRecord(addons.workspace) : undefined;
   return {
     homeserver: homeserver ?? DEFAULT_CONFIG.homeserver,
     branding: {
@@ -208,7 +299,12 @@ export function parseRuntimeConfig(raw: unknown, strict = false): RuntimeConfig 
         DEFAULT_CONFIG.features.allowSso,
       ),
     },
-    boards: parseBoards(r.boards, strict),
+    // Pass the RAW `addons.boards` (not the asRecord form) so a present-but-shapeless
+    // policy — `addons.boards: null` or a string — still THROWS in strict mode exactly
+    // like a legacy top-level `boards` block, rather than being read as absent. An
+    // absent sub-block (undefined) yields the documented default policy; the sibling
+    // `serviceUserId` is read separately below.
+    boards: parseBoards(usingAddons ? addons.boards : r.boards, strict),
     // A malformed value is dropped rather than failing boot: the cost of a
     // missing id is a room whose deletion sweep waits for a manual invite,
     // which the reprovision action recovers — not a deployment that cannot
@@ -216,31 +312,71 @@ export function parseRuntimeConfig(raw: unknown, strict = false): RuntimeConfig 
     // would drive membership and invite calls against an id no homeserver
     // accepts, so enabling would silently never provision and the recovery
     // action could never succeed.
-    boardServiceUserId: parseBoardServiceUserId(r.boardServiceUserId),
+    boardServiceUserId: parseBoardServiceUserId(
+      usingAddons ? boardsSrc?.serviceUserId : r.boardServiceUserId,
+    ),
     // Same grammar and same drop-on-malformed rule as the board service id, and
     // a separate principal (see the field docs). Dropped means the design tier
     // is treated as absent — no invite fires and it lists in no Services panel.
-    designServiceUserId: parseBoardServiceUserId(r.designServiceUserId),
-    // A plain feature flag: on only when explicitly `true`, off for anything else.
-    forgeEnabled: r.forgeEnabled === true,
+    designServiceUserId: parseBoardServiceUserId(
+      usingAddons ? designSrc?.serviceUserId : r.designServiceUserId,
+    ),
+    // A pinned bare origin, or null (feature off) for absent/malformed — the
+    // use-time guard in resolveForgeOrigin adds the app-origin isolation check.
+    forgeOrigin: parseBareOrigin(usingAddons ? forgeSrc?.origin : r.forgeOrigin),
+    // Reserved Workspace (CryptPad) origin — same grammar + isolation as the forge;
+    // null (off) for absent/malformed. resolveWorkspaceOrigin adds the app-origin check.
+    workspaceOrigin: parseBareOrigin(usingAddons ? workspaceSrc?.origin : r.workspaceOrigin),
+    workspaceServiceUserId: parseBoardServiceUserId(workspaceSrc?.serviceUserId),
   };
 }
 
 /**
- * The configured service-account MXIDs — every non-null service principal.
- *
- * These are Matrix accounts that are members of rooms so a *service* (the jam
- * relay, the design gateway) can read state on the deployment's behalf, not
- * people. The UI uses this to keep them out of member lists, counts, presence,
- * mentions and rosters, and to gather them under a Services section instead. A
- * Set so callers can test membership without re-deriving it per render.
+ * The forge origin to ACTUALLY use, or `null` if the forge is unavailable. Beyond
+ * config validity it enforces the isolation invariant AT USE: the forge origin
+ * must differ from the app's own origin — if they match, embedding Forgejo would
+ * run its (untrusted) code in the app origin, so we treat it as unconfigured.
+ * Callers MUST route BOTH the session mint (which carries the Matrix token) AND
+ * the iframe URL through this, never `config.forgeOrigin` directly.
  */
-export function serviceAccountIds(config: RuntimeConfig): ReadonlySet<string> {
-  const ids = new Set<string>();
-  if (config.boardServiceUserId !== null) ids.add(config.boardServiceUserId);
-  if (config.designServiceUserId !== null) ids.add(config.designServiceUserId);
-  return ids;
+export function resolveForgeOrigin(config: RuntimeConfig): string | null {
+  const origin = config.forgeOrigin;
+  if (origin === null) return null;
+  // Fail closed at the USE boundary, not only at parse: a RuntimeConfig can be
+  // constructed without parseRuntimeConfig (tests, future loaders), so RE-VALIDATE
+  // the origin here — before it reaches the bearer-bearing mint or the iframe —
+  // rather than trusting it was parsed.
+  if (!isValidForgeOrigin(origin)) return null;
+  // Canonicalize before comparing to (and returning) the origin: a valid but
+  // non-canonical value like `https://<app-origin>/` (a bare trailing slash passes
+  // isValidForgeOrigin) is not string-equal to `window.location.origin`, so a raw
+  // compare would hand an app-equal origin to the iframe/mint and defeat isolation.
+  const canonical = new URL(origin).origin;
+  if (typeof window !== "undefined" && canonical === window.location.origin) return null;
+  return canonical;
 }
+
+/**
+ * The Workspace (CryptPad) origin to ACTUALLY use, or `null` if unavailable — the
+ * exact twin of {@link resolveForgeOrigin}. Beyond config validity it enforces the
+ * isolation invariant AT USE: the workspace origin must differ from the app's own
+ * origin, or embedding it would run its (untrusted) code in the app origin. The
+ * grammar check reuses `isValidForgeOrigin` (bare `http(s)` origin — identical for
+ * every isolated tier). Sub-project B's Workspace embed + session mint MUST route
+ * through this, never `config.workspaceOrigin` directly.
+ */
+export function resolveWorkspaceOrigin(config: RuntimeConfig): string | null {
+  const origin = config.workspaceOrigin;
+  if (origin === null) return null;
+  if (!isValidForgeOrigin(origin)) return null;
+  // Canonicalize before the app-origin check and the return (see resolveForgeOrigin).
+  const canonical = new URL(origin).origin;
+  if (typeof window !== "undefined" && canonical === window.location.origin) return null;
+  return canonical;
+}
+
+// `serviceAccountIds` moved to `./addons` so the add-on registry owns every tier's
+// derivation in one place; import it from there.
 
 /**
  * Board thresholds.

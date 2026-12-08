@@ -1,10 +1,12 @@
+import { createProvisioningCache } from "chat-gateway-kit";
+
 /**
  * The Matrix-user → Forgejo-identity cache, mirroring design-gateway's
  * `createIdentities`. Provisioning is idempotent and deterministic (same Matrix
  * user → same Forgejo username on every call and every replica), so an in-memory
- * store is sufficient: a cold replica re-derives the same identity. The
- * `inFlight` map collapses concurrent first-provisions for one user into a single
- * upstream call.
+ * store is sufficient: a cold replica re-derives the same identity. The shared
+ * single-flight cache collapses concurrent first-provisions for one user into a
+ * single upstream call.
  */
 export interface ForgeIdentity {
   /** The value injected as `X-WEBAUTH-USER` — the Forgejo user this Matrix user maps to. */
@@ -29,29 +31,12 @@ export interface IdentityDeps {
 }
 
 export const createIdentities = (deps: IdentityDeps) => {
-  const inFlight = new Map<string, Promise<ForgeIdentity>>();
-
-  const resolve = async (matrixUserId: string): Promise<ForgeIdentity> => {
-    const cached = await deps.store.lookup(matrixUserId);
-    if (cached !== undefined) return cached;
-
-    const existing = inFlight.get(matrixUserId);
-    if (existing !== undefined) return existing;
-
-    const pending = (async (): Promise<ForgeIdentity> => {
-      const identity = await deps.admin.provision(matrixUserId);
-      await deps.store.save(matrixUserId, identity);
-      return identity;
-    })();
-    inFlight.set(matrixUserId, pending);
-    try {
-      return await pending;
-    } finally {
-      // Cleared whether or not it resolved: a failed provision must be retryable,
-      // not cached as permanently in-flight.
-      inFlight.delete(matrixUserId);
-    }
-  };
+  // A failed provision is cleared from the in-flight set rather than cached as
+  // permanently pending, so it stays retryable — see `createProvisioningCache`.
+  const resolve = createProvisioningCache<ForgeIdentity>({
+    store: deps.store,
+    provision: (matrixUserId) => deps.admin.provision(matrixUserId),
+  });
 
   return { forUser: resolve };
 };

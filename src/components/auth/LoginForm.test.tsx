@@ -36,7 +36,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
     expect(screen.getByLabelText(/server url/i)).toHaveValue("https://chat.agency.gov");
@@ -51,7 +53,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
     expect(screen.queryByLabelText(/server url/i)).toBeNull();
@@ -115,7 +119,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
 
@@ -147,7 +153,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
 
@@ -170,7 +178,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
     expect(screen.getByRole("button", { name: /sign in with sso/i })).toBeInTheDocument();
@@ -199,7 +209,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
     // Discovery resolves → the config-allowed SSO button is gated off (the server can't serve it).
@@ -236,7 +248,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
     // Discovery lists two IdPs → two provider buttons, no generic one.
@@ -263,7 +277,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
 
@@ -297,7 +313,9 @@ describe("LoginForm", () => {
         boards: DEFAULT_CONFIG.boards,
         boardServiceUserId: null,
         designServiceUserId: null,
-        forgeEnabled: false,
+        forgeOrigin: null,
+        workspaceOrigin: null,
+        workspaceServiceUserId: null,
       },
     });
 

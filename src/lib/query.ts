@@ -10,6 +10,8 @@ import { invalidatesRoomState } from "@chat/contracts/events";
  * invalidates" is a single-line review check rather than a debugging session.
  */
 export const QUERY_KEYS = {
+  workspaceDocs: ["workspace", "docs"] as const,
+  workspaceRoom: (roomId: string) => ["workspace", "room", roomId] as const,
   session: ["session"] as const,
   /**
    * Session E2EE status (`getEncryptionState`). Invalidated on `session.state`

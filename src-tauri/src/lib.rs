@@ -2,7 +2,7 @@
 // `tokio::spawn` (bridge.rs) overflows the default trait-solver recursion depth.
 #![recursion_limit = "256"]
 
-//! Native (Tauri) shell for the Chat client.
+//! Native (Tauri) shell for the AstroNote client.
 //!
 //! The React frontend is unchanged — Tauri hosts it in a webview and the TS
 //! `TauriDataLayer` calls the `#[tauri::command]`s below (which drive
@@ -116,6 +116,7 @@ pub fn run() {
             commands::search,
             commands::list_users,
             commands::create_user,
+            commands::update_admin_user,
             commands::deactivate_user,
             commands::reset_user_password,
             commands::list_all_rooms,
@@ -124,5 +125,5 @@ pub fn run() {
             commands::login_sso_complete,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running the Chat Tauri application");
+        .expect("error while running the AstroNote Tauri application");
 }

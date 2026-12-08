@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
@@ -17,8 +18,19 @@ import { defineConfig, devices } from "@playwright/test";
 // ::1 (IPv6), whose bind fails (EPERM) in some sandboxed environments, and IPv4 is
 // more deterministic for a test server. The dev-server commands pass a matching
 // `--host 127.0.0.1`.
-const REAL_URL = "http://127.0.0.1:5173";
-const E2E_URL = "http://127.0.0.1:5174";
+// vite.config.ts serves HTTPS whenever a locally-trusted cert is present, so this
+// must agree with it. It did not: with dev-certs/ in place the dev server is https
+// and `reuseExistingServer` could never match an http URL, so Playwright tried to
+// start a SECOND server and died on "Port 5173 is already in use". The suite was
+// unrunnable for anyone who had done the one-time `npm run dev:certs` setup.
+const HAS_CERTS = existsSync("dev-certs/cert.pem") && existsSync("dev-certs/key.pem");
+const SCHEME = HAS_CERTS ? "https" : "http";
+// The cert is issued for the localtest.me names, not 127.0.0.1 — and the workspace
+// tier NEEDS them: CryptPad is framed from a same-site sibling origin, which a
+// bare-IP host can never be.
+const REAL_HOST = HAS_CERTS ? "app.localtest.me" : "127.0.0.1";
+const REAL_URL = `${SCHEME}://${REAL_HOST}:5173`;
+const E2E_URL = `${SCHEME}://${REAL_HOST}:5174`;
 const isCI = !!process.env.CI;
 
 export default defineConfig({
@@ -29,6 +41,8 @@ export default defineConfig({
   reporter: isCI ? "github" : "list",
   use: {
     trace: "on-first-retry",
+    // mkcert's CA is trusted by the OS but not by Playwright's bundled Chromium.
+    ignoreHTTPSErrors: HAS_CERTS,
   },
   projects: [
     {
@@ -52,19 +66,33 @@ export default defineConfig({
       fullyParallel: false,
       use: { ...devices["Desktop Chrome"], baseURL: REAL_URL },
     },
+    {
+      // SSO against a live Synapse AND a live Keycloak. Serial and slow by nature:
+      // a real popup, a real IdP form, a real token exchange. Self-skips when
+      // either service is missing, so the default run stays green without them.
+      name: "sso",
+      testMatch: /sso\.spec\.ts/,
+      fullyParallel: false,
+      use: { ...devices["Desktop Chrome"], baseURL: REAL_URL },
+    },
   ],
   webServer: [
     {
-      command: "npm run dev:web -- --host 127.0.0.1",
+      command: `npm run dev:web -- --host ${HAS_CERTS ? "0.0.0.0" : "127.0.0.1"}`,
       url: REAL_URL,
       reuseExistingServer: !isCI,
       timeout: 120_000,
+      // Separate from `use.ignoreHTTPSErrors`, which only covers the BROWSER.
+      // The webServer readiness probe is its own fetch and rejects the mkcert CA
+      // without this — the failure looks like a server that never started.
+      ignoreHTTPSErrors: HAS_CERTS,
     },
     {
       command: "npm run dev:e2e",
       url: E2E_URL,
       reuseExistingServer: !isCI,
       timeout: 120_000,
+      ignoreHTTPSErrors: HAS_CERTS,
     },
   ],
 });

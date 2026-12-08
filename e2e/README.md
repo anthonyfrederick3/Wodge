@@ -57,7 +57,14 @@ alone was NOT enough — a `VITE_E2E=1` prod build would have shipped it.)
   devices, the full E2EE delivery path). The project runs serially and retries
   Synapse 429s, so the bursty fresh-account registrations don't flake. Extending to
   federation / cross-server would need a second homeserver.
-- **SSO popup flow** — blocked on an OIDC-configured IdP regardless of the above.
+- ~~**SSO popup flow**~~ — **COVERED** since 2026-08-31 by the `sso` project
+  (`sso.spec.ts`), once the dev Keycloak landed. It drives the real popup, the
+  real IdP form and a real token exchange, and self-skips when Synapse or Keycloak
+  is missing. Covers sign-in, the E2EE bootstrap over SSO completing with no
+  password challenge, and device reuse across two sign-ins.
+  **Still not covered:** the Tauri loopback redirect — it swaps the popup for a
+  system browser and an RFC 8252 listener in Rust, so it needs the desktop build
+  and cannot be driven from a page context.
 - ~~**Admin _mutations_**~~ ✅ **done** — `admin.spec.ts` now drives all four
   through the seeded in-memory layer: create account (appears in the list),
   deactivate (two-step confirm → badge), reset password (entry closes on success),

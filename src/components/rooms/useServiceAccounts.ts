@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { serviceAccountIds } from "../../lib/config";
+import { serviceAccountIds } from "../../lib/addons";
 import { useRuntimeConfig } from "../../lib/config-context";
 
 /**
@@ -26,7 +26,7 @@ export function useServiceAccounts(): ReadonlySet<string> {
     // The set's contents are fully determined by these two fields; depending on
     // `config` itself would recompute on every unrelated config change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [config.boardServiceUserId, config.designServiceUserId],
+    [config.boardServiceUserId, config.designServiceUserId, config.workspaceServiceUserId],
   );
 }
 

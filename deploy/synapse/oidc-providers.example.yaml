@@ -1,0 +1,72 @@
+# Synapse OIDC delegation to the dev Keycloak (docker-compose service `keycloak`).
+#
+# APPLY THIS LOCALLY: `synapse-data/` is gitignored (.gitignore:38 — it also holds
+# the signing key and dev DB), so this file is the tracked, reviewable artifact.
+# Paste the block below into `synapse-data/homeserver.yaml` and restart Synapse.
+#
+# Production deployments substitute their own issuer/client. A single-host
+# production deploy can usually drop `discover: false` and the explicit endpoints
+# and just set `issuer` — those exist here to solve a DEV-ONLY split horizon
+# (see below), not because Synapse needs them in general.
+
+# REQUIRED COMPANION SETTING — set this too, at the top level of homeserver.yaml.
+# Synapse derives the OAuth redirect_uri from it
+# (`{public_baseurl}_synapse/client/oidc/callback`). Left unset it defaults to
+# https://<server_name>/, which in dev is https://localhost/ — unreachable, and
+# not a redirect_uri the Keycloak client has registered. SSO fails with a
+# connection error that looks nothing like a config problem.
+public_baseurl: "http://localhost:8008/"
+
+oidc_providers:
+  - idp_id: keycloak
+    idp_name: "Agency SSO"
+
+    # ── SPLIT HORIZON (dev only) ────────────────────────────────────────────────
+    # The browser reaches Keycloak on the host at localhost:8081. Synapse reaches
+    # it INSIDE the compose network at keycloak:8081 — from Synapse's container,
+    # `localhost` is Synapse itself and the connection is refused.
+    #
+    # So discovery is disabled and each endpoint is pointed at whichever name can
+    # actually reach it: the authorization endpoint is browser-facing, the token,
+    # userinfo and jwks endpoints are server-facing. `issuer` stays the
+    # browser-facing URL because that is what Keycloak stamps into `iss` (it is
+    # pinned via KC_HOSTNAME in docker-compose.yml), and it is what Synapse
+    # validates the token against.
+    discover: false
+    issuer: "http://localhost:8081/realms/chat-dev"
+    authorization_endpoint: "http://localhost:8081/realms/chat-dev/protocol/openid-connect/auth"
+    token_endpoint: "http://keycloak:8081/realms/chat-dev/protocol/openid-connect/token"
+    userinfo_endpoint: "http://keycloak:8081/realms/chat-dev/protocol/openid-connect/userinfo"
+    jwks_uri: "http://keycloak:8081/realms/chat-dev/protocol/openid-connect/certs"
+
+    # ── DEV ONLY — REMOVE FOR ANY REAL DEPLOYMENT ──────────────────────────────
+    # Synapse validates OIDC metadata and REFUSES a non-HTTPS token_endpoint
+    # ('"token_endpoint" MUST use "https" scheme'). The dev Keycloak is plain
+    # http on localhost, so verification is skipped here.
+    #
+    # A production IdP is HTTPS and this line MUST NOT be carried over — it
+    # disables the check that the provider is OIDC-compliant and reachable over
+    # TLS. If you find it in a deployed homeserver.yaml, that is a finding.
+    skip_verification: true
+
+    client_id: "synapse"
+    client_secret: "dev-synapse-secret"
+    scopes: ["openid", "profile"]
+    user_mapping_provider:
+      config:
+        # ── SPEC INVARIANT 7.11 — DO NOT CHANGE WITHOUT READING IT ──────────────
+        # The external subject must be immutable and never reassigned. `sub` is
+        # the only claim that guarantees this.
+        #
+        # Setting this to `preferred_username` or `email` reopens an
+        # impersonation channel: an IdP-side rename, or a delete-and-recreate,
+        # makes one `external_id` refer to a different human later — and every
+        # `idp-group` document grant resolved through that id follows the string,
+        # not the person.
+        #
+        # See docs/superpowers/specs/2026-08-29-workspace-tier-rev4-design.md §2.2.
+        subject_claim: "sub"
+        # The localpart is cosmetic and MAY be mutable — it is never used for
+        # authorization. It is only how the MXID reads.
+        localpart_template: "{{ user.preferred_username }}"
+        display_name_template: "{{ user.name }}"

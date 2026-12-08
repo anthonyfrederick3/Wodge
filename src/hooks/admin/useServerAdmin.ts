@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MatrixDataLayer } from "@chat/contracts/data-layer";
-import type { AdminRoomDTO, AdminUserDTO } from "@chat/contracts/dtos/admin";
+import type { AdminRoomDTO, AdminUserDTO, AdminUserUpdate } from "@chat/contracts/dtos/admin";
 import { useDataLayer } from "../../data/data-layer-context";
 import type { DataLayerError } from "../../data/errors";
 import { useLogger } from "../../lib/log-context";
@@ -169,6 +169,24 @@ export function useCreateUser() {
     label: "Account create",
     run: (dataLayer, { localpart, password, displayName }) =>
       dataLayer.createUser(localpart, password, displayName),
+    invalidate: [QUERY_KEYS.serverUsers],
+  });
+}
+
+/**
+ * Update an account's server-admin flag and/or profile (toggle admin, clear the
+ * display name / avatar). Invalidates the user list so the changed admin badge or
+ * cleared name is reflected. The self-guard (no changing your OWN admin flag) is
+ * enforced by the data layer, surfaced here as an inline `InvalidInput` error.
+ */
+export function useUpdateAdminUser() {
+  return useAdminMutation<undefined, { userId: string; patch: AdminUserUpdate }>({
+    event: "admin.update_user",
+    label: "Account update",
+    run: async (dataLayer, { userId, patch }) => {
+      await dataLayer.updateAdminUser(userId, patch);
+      return undefined;
+    },
     invalidate: [QUERY_KEYS.serverUsers],
   });
 }

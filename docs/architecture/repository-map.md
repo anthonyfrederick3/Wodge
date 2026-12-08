@@ -6,24 +6,43 @@ purposes don't). For the authoritative shape of anything, read the code.
 
 ## Top level
 
-| Path                                                       | What it is                                                                                                                   |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| [`src/`](../../src/)                                       | The React frontend (web UI + the client-side data layers). → [frontend.md](frontend.md)                                      |
-| [`src-tauri/`](../../src-tauri/)                           | The native desktop app: Rust backend + Tauri shell. → [native.md](native.md)                                                 |
-| [`packages/contracts/src/`](../../packages/contracts/src/) | **The contract** — `MatrixDataLayer` + all DTOs. The source of truth. → [data-layer.md](data-layer.md)                       |
-| [`archival-bot/`](../../archival-bot/)                     | Standalone Node service: the E2EE compliance archival member. → [e2ee-and-data-at-rest.md](e2ee-and-data-at-rest.md)         |
-| [`e2e/`](../../e2e/)                                       | Playwright end-to-end specs (three projects). → [testing-and-ci.md](testing-and-ci.md)                                       |
-| [`verification/`](../../verification/)                     | By-hand live-server verification: Synapse compose + runbook, the `tauri-spike` Rust probes, and an opt-in integration suite. |
-| [`deploy/`](../../deploy/)                                 | Deployment assets: `config.example.json`, nginx conf, Dockerfile. → [go-live.md](../go-live.md)                              |
-| [`docs/`](../)                                             | Design decisions + this architecture folder + the roadmap.                                                                   |
-| [`scripts/`](../../scripts/)                               | Build/utility scripts (icon generation, coverage-floor check, …).                                                            |
-| [`public/`](../../public/)                                 | Static web assets served as-is.                                                                                              |
-| [`.github/workflows/`](../../.github/workflows/)           | CI: `ci` → `gate`, `security`, `release`. → [testing-and-ci.md](testing-and-ci.md)                                           |
+| Path                                                       | What it is                                                                                                               |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [`src/`](../../src/)                                       | The React frontend (web UI + the client-side data layers). → [frontend.md](frontend.md)                                  |
+| [`src-tauri/`](../../src-tauri/)                           | The native desktop app: Rust backend + Tauri shell. → [native.md](native.md)                                             |
+| [`packages/contracts/src/`](../../packages/contracts/src/) | **The contract** — `MatrixDataLayer` + all DTOs. The source of truth. → [data-layer.md](data-layer.md)                   |
+| [`archival-bot/`](../../archival-bot/)                     | Standalone Node service: the E2EE compliance archival member. → [e2ee-and-data-at-rest.md](e2ee-and-data-at-rest.md)     |
+| **Standalone services** (below)                            | Six Node services + three consumed libraries, each gating itself outside the root toolchain (`npm run test:standalone`). |
+| [`e2e/`](../../e2e/)                                       | Playwright end-to-end specs (four projects: boot, flows, synapse, sso). → [testing-and-ci.md](testing-and-ci.md)         |
+| [`verification/`](../../verification/)                     | By-hand live-server verification: Synapse compose + runbook, and an opt-in integration suite.                            |
+| [`deploy/`](../../deploy/)                                 | Deployment assets: `config.example.json`, nginx conf, Dockerfile. → [go-live.md](../go-live.md)                          |
+| [`docs/`](../)                                             | Design decisions + this architecture folder + the roadmap.                                                               |
+| [`scripts/`](../../scripts/)                               | Build/utility scripts (icon generation, coverage-floor check, …).                                                        |
+| [`public/`](../../public/)                                 | Static web assets served as-is.                                                                                          |
+| [`.github/workflows/`](../../.github/workflows/)           | CI: `ci` → `gate`, `security`, `release`. → [testing-and-ci.md](testing-and-ci.md)                                       |
 
 Root config files: `package.json`, `vite.config.ts` (build + Vitest),
 `playwright.config.ts`, the `tsconfig.*` project references, `eslint.config.js`,
 `prettier.config.js`, `knip.jsonc` (dead-code), `osv-scanner.toml` (CVE
-exceptions), `docker-compose.yml` (local Synapse for dev/e2e).
+exceptions), `docker-compose.yml` (the local dev stack: Synapse, Keycloak, Forgejo, CryptPad + its TLS front, and two Postgres instances).
+
+## Standalone services and libraries
+
+Outside the root workspace on purpose: each has its own tsconfig, its own Vitest
+run, and is ignored by root ESLint. `npm run test:standalone` gates them all.
+`scripts/dev-up.sh` starts and provisions the services.
+
+| Path                                             | What it is                                                                                            |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| [`jam-sync/`](../../jam-sync/)                   | Board sync relay (Excalidraw), Postgres-backed, ticket-authorised.                                    |
+| [`forge-gateway/`](../../forge-gateway/)         | Authorising reverse proxy for the embedded Forgejo. HTTPS on its own same-site origin.                |
+| [`design-gateway/`](../../design-gateway/)       | The same shape for Penpot, plus a WebSocket path.                                                     |
+| [`workspace-gateway/`](../../workspace-gateway/) | Document custody + the five-principal ACL for the workspace tier. Postgres, AES-256-GCM at rest.      |
+| [`identity-link/`](../../identity-link/)         | Answers `mxid → {issuer, subject}`. Holds the ONLY Synapse admin credential, so the gateway does not. |
+| [`archival-bot/`](../../archival-bot/)           | The E2EE compliance archival member.                                                                  |
+| [`acl-bridge/`](../../acl-bridge/)               | **Library**, not a service. Grades a user against room membership; holds no privileged token.         |
+| [`board-identity/`](../../board-identity/)       | **Library**: board id ↔ scope.                                                                        |
+| [`chat-gateway-kit/`](../../chat-gateway-kit/)   | **Library**: shared env/ticket/envelope helpers for the gateways.                                     |
 
 ## `src/` (frontend)
 

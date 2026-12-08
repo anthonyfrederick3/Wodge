@@ -105,6 +105,10 @@ function MessageBubbleImpl({
   // Touch has no hover/focus, so a tap on the bubble toggles its toolbar.
   // Desktop keeps hover/keyboard (mouse taps don't toggle).
   const liRef = useRef<HTMLLIElement>(null);
+  // Row mount time: reaction pills that arrive WITH the row (initial load,
+  // virtualized remount) prime quiet; a pill created later by an optimistic
+  // add (demo 10) must pop on arrival. 1s covers the row's own entrance.
+  const mountedAtRef = useRef(Date.now());
   const [tapRevealed, setTapRevealed] = useState(false);
   // Pinned visible while a delete confirmation is active (the ⋯ menu closing
   // would otherwise hide the toolbar and its inline confirm).
@@ -174,6 +178,16 @@ function MessageBubbleImpl({
     if (reaction.reactedByMe)
       remove.mutate({ roomId: event.roomId, eventId: event.id, emoji: reaction.emoji });
     else add.mutate({ roomId: event.roomId, eventId: event.id, emoji: reaction.emoji });
+  }
+
+  // Dossier demo 10 (Telegram grammar): double-click / double-tap quick-reacts
+  // 👍 — forceOn (it never removes; the pill's own click un-reacts). The
+  // optimistic cache patch makes the pill pop on the tap, not a sync later.
+  function quickReact() {
+    if (!canReact) return;
+    const existing = event.reactions.find((r) => r.emoji === "👍");
+    if (existing?.reactedByMe) return;
+    add.mutate({ roomId: event.roomId, eventId: event.id, emoji: "👍" });
   }
 
   // A membership change (join/leave/kick/ban/…) renders as a centered SYSTEM notice, not a message
@@ -249,7 +263,12 @@ function MessageBubbleImpl({
           )}
           <div
             {...(exactTitle ? { title: exactTitle } : {})}
-            className="text-fg"
+            // touch-action:manipulation kills the 300ms tap delay and lets
+            // double-tap fire dblclick (quick-react) instead of zooming.
+            className="text-fg [touch-action:manipulation]"
+            onDoubleClick={() => {
+              quickReact();
+            }}
             onPointerUp={(e) => {
               // Touch has no hover: a tap reveals this row's time (gutter) and, when
               // reactions are allowed, its toolbar. Mouse uses hover, so ignore it.
@@ -289,6 +308,7 @@ function MessageBubbleImpl({
                     eventId={event.id}
                     reaction={reaction}
                     disabled={!canReact}
+                    quietOnMount={Date.now() - mountedAtRef.current < 1000}
                     onToggle={() => {
                       toggle(reaction);
                     }}
@@ -408,11 +428,16 @@ function ReactionPill({
   eventId,
   reaction,
   disabled,
+  quietOnMount = true,
   onToggle,
 }: {
   eventId: string;
   reaction: ReactionDTO;
   disabled: boolean;
+  /** Pills arriving with a freshly-mounted row prime quiet (no pop storm on
+   * room open / virtualized remount); a pill created later — an optimistic
+   * add — pops on arrival (demo 10). */
+  quietOnMount?: boolean;
   onToggle: () => void;
 }) {
   const pending = useIsMutating({
@@ -427,7 +452,11 @@ function ReactionPill({
   // primed on mount, so pills that render with the timeline don't all pop.
   const [pop, setPop] = useState(false);
   const [bump, setBump] = useState(false);
-  const prevRef = useRef({ count: reaction.count, reactedByMe: reaction.reactedByMe });
+  const prevRef = useRef(
+    quietOnMount
+      ? { count: reaction.count, reactedByMe: reaction.reactedByMe }
+      : { count: 0, reactedByMe: false },
+  );
   useEffect(() => {
     const prev = prevRef.current;
     prevRef.current = { count: reaction.count, reactedByMe: reaction.reactedByMe };

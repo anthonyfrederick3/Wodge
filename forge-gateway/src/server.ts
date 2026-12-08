@@ -1,14 +1,20 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { bridgeScript } from "./bridge.js";
 import { handleForge, handleSession, type ForgeProxyDeps, type SessionDeps } from "./handler.js";
 
 export interface ServerDeps {
   readonly port: number;
   readonly session: SessionDeps;
   readonly proxy: ForgeProxyDeps;
+  /** When present, the gateway serves HTTPS (dev TLS via a locally-trusted cert). */
+  readonly tls?: { key: Buffer; cert: Buffer } | undefined;
 }
 
 /** The gateway's own namespace under /forge — never forwarded upstream. */
 export const SESSION_PATH = "/forge/_gateway/session";
+/** The child postMessage bridge, served (not proxied) with the app origin baked in. */
+export const BRIDGE_PATH = "/forge/_gateway/bridge.js";
 const GATEWAY_PREFIX = "/forge/_gateway/";
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 
@@ -61,21 +67,55 @@ export const createHandler = (deps: ServerDeps) => {
       try {
         const url = new URL(req.url ?? "/", "http://localhost");
 
+        // Baseline framing for EVERY response emitted on the forge origin
+        // (health, session, 404/401/413/500) — the gateway serves the whole forge
+        // origin, so nothing on it should be framable by anyone but the app. The
+        // proxy path overrides this with Forgejo's MERGED CSP (handleForge ->
+        // enforceFrameAncestors), which writeHead gives precedence.
+        res.setHeader("content-security-policy", `frame-ancestors ${deps.proxy.appOrigin}`);
+
         if (req.method === "GET" && url.pathname === "/health") {
           sendJson(res, 200, { status: "ok", service: "forge-gateway" });
           return;
         }
 
         if (url.pathname === SESSION_PATH) {
+          // CORS preflight for the cross-origin mint: unauthenticated by design,
+          // echoes ONLY the pinned app origin, allows POST + Authorization.
+          if (req.method === "OPTIONS") {
+            res.writeHead(204, {
+              "access-control-allow-origin": deps.session.appOrigin,
+              "access-control-allow-credentials": "true",
+              "access-control-allow-methods": "POST",
+              "access-control-allow-headers": "Authorization",
+              vary: "Origin",
+            });
+            res.end();
+            return;
+          }
           if (req.method !== "POST") {
             sendJson(res, 405, { error: "method_not_allowed" });
             return;
           }
           const result = await handleSession(deps.session, { matrixToken: bearer(req) });
-          const headers: Record<string, string> = { "content-type": "application/json" };
+          const headers: Record<string, string> = {
+            "content-type": "application/json",
+            ...(result.headers ?? {}),
+          };
           if (result.setCookie !== undefined) headers["set-cookie"] = result.setCookie;
           res.writeHead(result.status, headers);
           res.end(JSON.stringify(result.body));
+          return;
+        }
+
+        // The bridge CHILD script, served (never proxied) with the pinned app
+        // origin baked in — referenced from Forgejo's <head>. Public, no auth.
+        if (req.method === "GET" && url.pathname === BRIDGE_PATH) {
+          res.writeHead(200, {
+            "content-type": "application/javascript; charset=utf-8",
+            "cache-control": "no-cache",
+          });
+          res.end(bridgeScript(deps.proxy.appOrigin));
           return;
         }
 
@@ -133,7 +173,10 @@ export const createHandler = (deps: ServerDeps) => {
 };
 
 export const start = (deps: ServerDeps): { close: () => Promise<void> } => {
-  const server = createServer(createHandler(deps));
+  const handler = createHandler(deps);
+  const server = deps.tls
+    ? createHttpsServer({ key: deps.tls.key, cert: deps.tls.cert }, handler)
+    : createServer(handler);
   server.listen(deps.port);
   return {
     close: () =>

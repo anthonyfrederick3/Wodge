@@ -76,3 +76,24 @@ reason = "Transitive unmaintained unicode crate; advisory is unmaintained-status
 [[IgnoredVulns]]
 id = "RUSTSEC-2025-0098" # unic-ucd-version — unmaintained
 reason = "Transitive unmaintained unicode crate; advisory is unmaintained-status, no known exploit, no successor version in the tree."
+
+# ── bitmaps 3.2.1 (transitive via matrix-sdk's imbl immutable collections) ───────────────
+# Chain: matrix-sdk / matrix-sdk-ui → eyeball-im → imbl → bitmaps. imbl pins bitmaps ^3 and
+# 3.2.1 is the latest 3.x — no fixed release exists (`cargo update -p bitmaps` locks 0
+# packages). We never call bitmaps directly; imbl uses it internally for its chunk-occupancy
+# bitmap and does not construct Bitmaps from untrusted &[u8]. Gated on a matrix-sdk/imbl bump.
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0167" # bitmaps — `Bitmap::try_from(&[u8])` can create invalid values (soundness)
+reason = "Transitive via matrix-sdk → imbl → bitmaps; imbl never feeds untrusted &[u8] to Bitmap::try_from and app code never calls bitmaps directly. No fixed release (imbl pins bitmaps ^3, 3.2.1 is latest)."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0247" # bitmaps — unmaintained
+reason = "Transitive via matrix-sdk → imbl → bitmaps; unmaintained-status advisory with no successor release. Gated on a matrix-sdk/imbl bump off bitmaps."
+
+# --- lodash-es / nanoid (transitive via Excalidraw's mermaid parser) -----------
+# FIXED via package.json `overrides`, not ignored: the chain (excalidraw →
+# mermaid-to-excalidraw → @mermaid-js/parser → langium → chevrotain → lodash-es,
+# and excalidraw/mermaid → nanoid) now resolves to the PATCHED leaf versions —
+# nanoid 3.3.18 and lodash-es 4.18.1 (jdalton's security line, past the vulnerable
+# <=4.17.23). npm audit + osv-scanner report zero, so no ignore is needed for
+# GHSA-r5fr/f23m/xxjr (lodash-es) or GHSA-28wg/2v37/mwcw (nanoid). Re-add entries
+# only if Excalidraw's chain later regresses to a version the overrides can't pin.

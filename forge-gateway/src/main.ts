@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { createAclBridge } from "chat-acl-bridge";
 import { loadConfig } from "./config.js";
 import { createForgejoAdmin } from "./forgejo-admin.js";
 import { createIdentities } from "./identity.js";
 import { createMemoryStore } from "./memory-store.js";
 import { forward } from "./forward.js";
+import { isRoomMember } from "./membership.js";
 import { start } from "./server.js";
 import { createTickets } from "./ticket.js";
 
@@ -15,6 +17,18 @@ import { createTickets } from "./ticket.js";
  */
 export const main = (): { close: () => Promise<void> } => {
   const config = loadConfig();
+
+  // Dev HTTPS: serve TLS when a locally-trusted cert is configured AND present.
+  // If it's configured but not generated yet (run mkcert), fall back to http so
+  // the gateway still boots rather than crashing on a missing file.
+  let tls: { key: Buffer; cert: Buffer } | undefined;
+  if (config.tlsCertFile !== undefined && config.tlsKeyFile !== undefined) {
+    try {
+      tls = { cert: readFileSync(config.tlsCertFile), key: readFileSync(config.tlsKeyFile) };
+    } catch {
+      tls = undefined;
+    }
+  }
 
   const bridge = createAclBridge({
     homeserver: config.homeserver,
@@ -29,6 +43,17 @@ export const main = (): { close: () => Promise<void> } => {
   });
   const identities = createIdentities({ store: createMemoryStore(), admin });
 
+  // Forge ACCESS GATE (audit S-01): wired ONLY when a room/space is configured.
+  // Absent → undefined → the mint skips the gate and preserves the global view.
+  // Present → admit only members of that room, proved with the user's OWN token
+  // (no privileged creds), exactly as acl-bridge checks room state.
+  const accessRoom = config.accessRoom;
+  const checkForgeAccess =
+    accessRoom === undefined
+      ? undefined
+      : (matrixToken: string, userId: string): Promise<boolean> =>
+          isRoomMember(config.homeserver, matrixToken, accessRoom, userId);
+
   return start({
     port: config.port,
     session: {
@@ -38,6 +63,8 @@ export const main = (): { close: () => Promise<void> } => {
       cookieName: config.cookieName,
       cookieSecure: config.cookieSecure,
       ttlMs: config.ticketTtlMs,
+      appOrigin: config.appOrigin,
+      checkForgeAccess,
     },
     proxy: {
       tickets,
@@ -45,8 +72,11 @@ export const main = (): { close: () => Promise<void> } => {
       upstreamOrigin: config.upstreamOrigin,
       webauthHeader: config.webauthHeader,
       cookieName: config.cookieName,
+      appOrigin: config.appOrigin,
+      forgeOrigin: config.forgeOrigin,
       forward,
     },
+    ...(tls ? { tls } : {}),
   });
 };
 

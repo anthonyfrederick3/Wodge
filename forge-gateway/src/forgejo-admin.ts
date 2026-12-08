@@ -46,7 +46,21 @@ export const deriveUsername = (matrixUserId: string, prefix = "mx-"): string => 
  */
 export const deriveDisplayName = (matrixUserId: string): string => {
   const localpart = matrixUserId.replace(/^@/, "").split(":")[0] ?? "";
-  return localpart.length > 0 ? localpart : "user";
+  // This value travels in an HTTP header (Latin-1, no control bytes) and becomes
+  // Forgejo's stored full name. Modern Matrix localparts are already safe ASCII,
+  // but HISTORICAL ids may carry control or non-Latin1 bytes that fetch's header
+  // construction rejects outright — which would 500 EVERY request for that user.
+  // Keep only printable single-byte characters so such an account degrades to a
+  // plainer name instead of a broken forge; empty → a neutral fallback.
+  const safe = Array.from(localpart)
+    .filter((ch) => {
+      const code = ch.codePointAt(0) ?? 0;
+      return code >= 0x20 && code !== 0x7f && code <= 0xff;
+    })
+    .join("")
+    .slice(0, 100)
+    .trim();
+  return safe.length > 0 ? safe : "user";
 };
 
 const randomPassword = (): string => randomBytes(24).toString("base64url");

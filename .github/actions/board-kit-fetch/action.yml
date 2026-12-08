@@ -1,0 +1,30 @@
+name: Fetch board-kit
+description: >
+  Clone the private board-kit sibling at the pinned revision (board-kit.pin) BESIDE
+  the workspace, so the `file:../board-kit/*` dependencies resolve in CI. board-kit
+  is a separate private repo, so this needs a token with read access to it. Run this
+  AFTER checkout and BEFORE `npm ci`. After `npm ci`, symlink the workspace's
+  node_modules into board-kit so its sources share the one React (see the callers).
+inputs:
+  token:
+    description: A token (PAT/deploy) with read access to haveanuke/board-kit.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Clone board-kit at the pinned revision
+      shell: bash
+      env:
+        BOARD_KIT_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        if [ -z "${BOARD_KIT_TOKEN:-}" ]; then
+          echo "::error::BOARD_KIT_TOKEN is empty — set the repo secret AND pass it through to the reusable gate (secrets: BOARD_KIT_TOKEN in ci.yml/release.yml). Reusable workflows do not inherit caller secrets."
+          exit 1
+        fi
+        pin="$(grep -oiE '[0-9a-f]{40}' board-kit.pin | head -1)"
+        [ -n "$pin" ] || { echo "::error::no SHA in board-kit.pin"; exit 1; }
+        git clone --filter=blob:none \
+          "https://x-access-token:${BOARD_KIT_TOKEN}@github.com/haveanuke/board-kit.git" ../board-kit
+        git -C ../board-kit checkout --quiet "$pin"
+        echo "board-kit provisioned at ${pin:0:12}"

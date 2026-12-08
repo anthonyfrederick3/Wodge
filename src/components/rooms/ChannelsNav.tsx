@@ -3,7 +3,6 @@ import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
-  KeyboardSensor,
   PointerSensor,
   closestCenter,
   pointerWithin,
@@ -15,12 +14,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS, type Transform } from "@dnd-kit/utilities";
 import type { RoomDTO } from "@chat/contracts/dtos/rooms";
 import { useRooms } from "../../hooks/rooms/useRooms";
@@ -103,9 +97,10 @@ function SortableCategory({
     setNodeRef: (node: HTMLElement | null) => void;
     style: CSSProperties;
     dragHandleProps: HTMLAttributes<HTMLElement>;
+    dragHandleRef: (node: HTMLElement | null) => void;
   }) => ReactNode;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({
+  const { listeners, setNodeRef, setActivatorNodeRef, transform, transition } = useSortable({
     id: `cathdr:${categoryId}`,
   });
   return (
@@ -113,7 +108,12 @@ function SortableCategory({
       {children({
         setNodeRef,
         style: sortableStyle(transform, transition),
-        dragHandleProps: { ...attributes, ...listeners },
+        // Pointer-drag only (keyboard reorder is the ⋮ "Move up/down" menu), so the
+        // handle is the category's own collapse button: a press-drag reorders, a plain
+        // click collapses — the PointerSensor distance:6 constraint lets the click
+        // through, and with no KeyboardSensor an Enter can't hijack into a drag.
+        dragHandleProps: { ...listeners },
+        dragHandleRef: setActivatorNodeRef,
       })}
     </>
   );
@@ -214,10 +214,7 @@ export function ChannelsNav({ onSelect, filter, selectedRoomId }: ChannelsNavPro
     name: g.category.name,
   }));
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   // The id of the row/header currently being dragged, so the DragOverlay can
   // render a floating preview of it.
@@ -343,13 +340,14 @@ export function ChannelsNav({ onSelect, filter, selectedRoomId }: ChannelsNavPro
             if (filtering && group.rooms.length === 0) return null;
             return (
               <SortableCategory key={cat.id} categoryId={cat.id}>
-                {({ setNodeRef, style, dragHandleProps }) => (
+                {({ setNodeRef, style, dragHandleProps, dragHandleRef }) => (
                   <div ref={setNodeRef} style={style}>
                     <CategorySection
                       id={cat.id}
                       title={cat.name}
                       collapsed={isCollapsed(cat.id)}
                       dragHandleProps={dragHandleProps}
+                      dragHandleRef={dragHandleRef}
                       onToggleCollapse={() => {
                         toggleCollapse(cat.id);
                       }}

@@ -13,9 +13,12 @@
 #     -f deploy/Dockerfile -t chat-web .
 #   docker run --rm -p 8080:8080 chat-web
 #
-# The two checkouts must be at REVISIONS that agree — nothing pins board-kit's
-# version here. Publishing board-kit to a registry is the durable fix, parked
-# with the existing registry-destination decision (deploy/README.md "Releases").
+# The two checkouts must be at REVISIONS that agree. board-kit.pin records the
+# expected board-kit commit; run `scripts/check-board-kit-pin.sh` before this
+# build — it fails loudly on drift or a dirty tree. (The Dockerfile itself can't
+# verify it: the build context carries no .git, so enforcement lives in the build
+# command, not here.) Publishing board-kit to a registry is the heavier durable
+# fix, parked with the registry-destination decision (deploy/README.md "Releases").
 #
 # Pin the connect-src homeserver in deploy/nginx.conf first (see deploy/README.md).
 
@@ -49,6 +52,9 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS serve
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+# nginx-unprivileged already runs as uid 101; make it EXPLICIT so the image
+# self-documents its non-root runtime and satisfies Trivy DS-0002.
+USER 101
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
   CMD wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1

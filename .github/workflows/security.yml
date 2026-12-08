@@ -35,26 +35,28 @@ jobs:
         run: |
           curl -sSfL "https://github.com/google/osv-scanner/releases/download/v2.4.0/osv-scanner_linux_amd64" -o osv-scanner
           chmod +x osv-scanner
-          # verification/tauri-spike is a gitignored throwaway crate (not shipped, not in the
-          # checkout) — scan only the product surfaces: the app deps + the Tauri crate.
+          # Scan only the product surfaces: the app deps + the Tauri crate.
           ./osv-scanner scan source \
             --config=osv-scanner.toml \
             --lockfile=package-lock.json \
             --lockfile=src-tauri/Cargo.lock
 
   trivy:
-    name: Deps + IaC + secrets (Trivy, report-only)
+    name: IaC + secrets (Trivy, blocking)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Trivy filesystem scan (table → Actions log)
+      - name: Trivy filesystem scan (secrets + misconfig, HIGH/CRITICAL — blocking)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
-          scanners: vuln,secret,misconfig
+          # Lockfile CVEs are osv-scanner's + npm-audit's job (both block). Trivy owns
+          # what they don't — committed secrets and IaC/misconfig — and BLOCKS on those
+          # at HIGH/CRITICAL. Deliberate baselined exceptions live in .trivyignore.yaml.
+          scanners: secret,misconfig
+          severity: HIGH,CRITICAL
           format: table
-          # Report-only: surface findings in the job log without failing the run. Flip to "1"
-          # once the findings are baselined to make Trivy blocking.
-          exit-code: "0"
+          exit-code: "1"
           # Skip the vendored dep trees — osv-scanner owns the lockfile CVEs.
-          skip-dirs: node_modules,src-tauri/target,verification/tauri-spike/target
+          skip-dirs: node_modules,src-tauri/target
+          trivyignores: .trivyignore.yaml

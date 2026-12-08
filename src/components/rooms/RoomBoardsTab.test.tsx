@@ -113,16 +113,26 @@ const stubScreen = (wide: boolean): void => {
   );
 };
 
+/**
+ * A deployment with the board tier wired (enabled). Board affordances only render
+ * for an enabled tier (registry semantics), so the board-tab tests configure it.
+ */
+const BOARDS_ENABLED_CONFIG: RuntimeConfig = {
+  ...DEFAULT_CONFIG,
+  boardServiceUserId: "@jam-sync:agency.gov",
+  designServiceUserId: "@design-sync:agency.gov",
+};
+
 /** A deployment that has raised both board thresholds off their defaults. */
 const readMostlyConfig: RuntimeConfig = {
-  ...DEFAULT_CONFIG,
+  ...BOARDS_ENABLED_CONFIG,
   boards: { editPowerLevel: 50, managerPowerLevel: 100 },
 };
 
 const renderRoom = (
   layer: InMemoryDataLayer,
   roomId: string = ROOM_A,
-  config: RuntimeConfig = DEFAULT_CONFIG,
+  config: RuntimeConfig = BOARDS_ENABLED_CONFIG,
 ) =>
   renderWithProviders(<RoomView roomId={roomId} onBack={vi.fn()} />, {
     dataLayer: layer,
@@ -340,7 +350,7 @@ describe("RoomView — activities tab", () => {
       },
     });
     renderRoom(layer, ROOM_A, {
-      ...DEFAULT_CONFIG,
+      ...BOARDS_ENABLED_CONFIG,
       boards: { editPowerLevel: 0, managerPowerLevel: 101 },
     });
     await screen.findByText("Welcome to the team");
@@ -427,7 +437,7 @@ describe("RoomView — activities tab", () => {
 
     const { rerender } = renderWithProviders(
       <RoomView roomId={roomOne} jumpToEventId={`$y${SEP}$z`} onBack={vi.fn()} />,
-      { dataLayer: layer },
+      { dataLayer: layer, config: BOARDS_ENABLED_CONFIG },
     );
     // The jump never resolves — its event is not in the loaded window — so the
     // user gives up and opens Boards.

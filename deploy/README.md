@@ -1,4 +1,4 @@
-# Deploying the Chat web client (serving-tier hardening)
+# Deploying the AstroNote web client (serving-tier hardening)
 
 The app is a static SPA. This directory is the production delivery path: a
 multi-stage `Dockerfile` that builds the bundle and serves it from an
@@ -14,16 +14,18 @@ client Dockerfile / serving config / CSP.)
 ## Build & run
 
 ```sh
-# From the Chat repo root, board-kit checked out beside it — the board
+# From the AstroNote repo root, board-kit checked out beside it — the board
 # surfaces are file:../board-kit dependencies, so they arrive through a
 # BuildKit named context rather than this repo's own:
+scripts/check-board-kit-pin.sh   # fails loudly if board-kit has drifted from board-kit.pin
 docker build --build-context board-kit=../board-kit -f deploy/Dockerfile -t chat-web .
 docker run --rm -p 8080:8080 chat-web
 ```
 
-The two checkouts must be at revisions that agree — nothing pins board-kit's
-version in this build. Publishing board-kit to a registry is the durable fix,
-parked with the registry-destination decision under "Releases" below.
+`board-kit.pin` records the board-kit commit this image must be built against, and
+`scripts/check-board-kit-pin.sh` enforces it (run it before the build; dev-up warns
+on drift). Publishing board-kit to a registry is the heavier durable fix, parked
+with the registry-destination decision under "Releases" below.
 
 Serves on `:8080` as a non-root user. Put it behind your TLS-terminating
 ingress; `Strict-Transport-Security` assumes HTTPS.
@@ -40,7 +42,19 @@ source edit, no rebuild. Start from [`config.example.json`](./config.example.jso
   "homeserver": { "pinned": true, "defaultUrl": "https://chat.agency.gov" },
   "branding": { "appName": "Agency Chat" },
   "features": { "allowPasswordLogin": true, "allowSso": false },
-  "boards": { "editPowerLevel": 0, "managerPowerLevel": 50 }
+  "addons": {
+    "boards": {
+      "serviceUserId": "@jam-sync:agency.gov",
+      "editPowerLevel": 0,
+      "managerPowerLevel": 50
+    },
+    "design": { "serviceUserId": "@design-sync:agency.gov" },
+    "forge": { "origin": "https://forge.agency.gov" },
+    "workspace": {
+      "origin": "https://workspace.agency.gov",
+      "serviceUserId": "@workspace-sync:agency.gov"
+    }
+  }
 }
 ```
 
@@ -49,17 +63,37 @@ source edit, no rebuild. Start from [`config.example.json`](./config.example.jso
 - **`features.allowSso` / `allowPasswordLogin`** — show/hide each sign-in method.
   Set `allowSso: true` only once your homeserver's OIDC/SSO is wired (see the
   go-live guide).
-- **`boards.editPowerLevel` / `managerPowerLevel`** — the power level a member
-  needs to edit a board's contents, and to rename or archive the board itself.
-  The block is **optional**: leaving it out gives collaborative boards (edit from
-  PL 0, manage from PL 50), which is what deployments ran with before it existed.
-  Include it and you must set **both** keys — a half-written block is fatal in
-  production, because a mistyped key would silently leave editing open at PL 0.
-  Enabling boards in a room writes this threshold into the room's
-  `m.room.power_levels`, so it binds every Matrix client, not just this one.
-  **`chat-acl-bridge` is configured separately and must be given the same
-  numbers** — see `acl-bridge/README.md`; if they disagree, this UI offers users
-  actions the bridge refuses.
+- **`addons`** — the optional add-on tiers. Each is turned **on** by wiring it and
+  **off** by omitting it; when a tier is off its whole surface disappears. Every tier
+  is named the same way:
+
+  | Tier                          | `addons` key           | Wire it with                                                       | Effect set / unset                                                             |
+  | ----------------------------- | ---------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+  | **Boards** (jam / Excalidraw) | `boards.serviceUserId` | the jam-sync relay MXID (`@jam-sync:your.server`)                  | boards + "New jam board" appear and the relay is invited / no board UI         |
+  | **Design** (Penpot)           | `design.serviceUserId` | the design-gateway MXID (`@design-sync:your.server`)               | design boards + "New design board" appear / no design UI                       |
+  | **Forge** (Forgejo)           | `forge.origin`         | the forge's own **cross-origin** URL (`https://forge.your.server`) | the Activity hub embeds the forge / a "not connected" tile                     |
+  | **Workspace** (CryptPad)      | `workspace.origin`     | the workspace's own **cross-origin** URL                           | reserved — parsed + isolation-checked; its hub surface ships in a later update |
+
+  `workspace` also takes **`serviceUserId`** — the MXID workspace-gateway signs in as.
+  It is invited to a room when a document is first created in or shared with that
+  room; without it, room documents don't work.
+
+  `boards` also takes **`editPowerLevel` / `managerPowerLevel`** — the power a member
+  needs to edit a board's contents, and to rename or archive the board itself
+  (default: edit from PL 0, manage from PL 50). Include them and you must set
+  **both** — a half-written policy is fatal in production, because a mistyped key
+  would silently leave editing open at PL 0. Enabling boards in a room writes these
+  into `m.room.power_levels`, so they bind every Matrix client. **`chat-acl-bridge`
+  is configured separately and must be given the same numbers** — see
+  `acl-bridge/README.md`; if they disagree, this UI offers actions the bridge refuses.
+
+  `forge.origin` / `workspace.origin` **must differ from the app's own origin** —
+  isolation: an embedded-app XSS must not run where the E2EE keys and Matrix session
+  live, so a same-origin value is treated as unconfigured.
+
+  The legacy flat keys (`boardServiceUserId`, `designServiceUserId`, `forgeOrigin`,
+  and a top-level `boards`) are still accepted for back-compat, but `addons` is
+  canonical; when both appear, `addons` wins.
 
 Place it in the served root (mount it into `/usr/share/nginx/html/config.json`, or
 add it via your ingress) — **do not bake it into the image**, so the same image
@@ -130,7 +164,7 @@ instances is a split-brain with both sides accepting writes. Clients ride out
 the stop-start gap by reconnecting with fresh tickets and replaying. Its
 `/jam-sync/health` answer names any room it cannot read
 (`inaccessibleRooms`) — the fix is the "Re-invite board service" action in
-Chat's board list.
+AstroNote's board list.
 
 ## Design boards: the Penpot tier
 
@@ -145,7 +179,7 @@ web tier publishes a port.
 
 **The ingress contract** (this is the portable part — an ATO gateway can
 reproduce the routing and denial rules without these exact containers). Under a
-single Chat-owned prefix `/design-assets/`, from which the editor derives every
+single AstroNote-owned prefix `/design-assets/`, from which the editor derives every
 URL:
 
 - `…/js`, `…/css`, `…/fonts`, `…/translation.*.js`, the embed bundle → the
@@ -175,7 +209,7 @@ both to your registry, and set the **digest-pinned** refs in `design.env` (see
 defaults, so a missing pin fails the deploy instead of silently pulling the
 vulnerable image.
 
-**Publish once, then run without the fork (clone only Chat + board-kit).** The
+**Publish once, then run without the fork (clone only AstroNote + board-kit).** The
 two fork-built images — `penpot-backend` (patched) and `penpot-design-assets`
 (the embed bundle) — are the _only_ reason to have the Penpot fork checked out.
 A maintainer builds and pushes them to a **private** registry with
@@ -186,7 +220,7 @@ A maintainer builds and pushes them to a **private** registry with
 
 It prints digest-pinned `DESIGN_BACKEND_IMAGE` / `DESIGN_ASSETS_IMAGE` refs. Keep
 the packages **private** while the upstream advisories are pre-disclosure — the
-patched image discloses the fix. After that, anyone with a Chat + board-kit
+patched image discloses the fix. After that, anyone with an AstroNote + board-kit
 checkout (no fork) runs the tier: set those two refs in `design.env`, and let the
 two repo-built images (`web`, `design-gateway`) build from the checkout via the
 overlay [`docker-compose.design.build.yml`](./docker-compose.design.build.yml):

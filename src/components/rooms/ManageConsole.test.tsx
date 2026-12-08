@@ -52,25 +52,28 @@ describe("ManageConsole", () => {
     ).toBeInTheDocument();
   });
 
-  it("collapses and re-expands the Rooms section from its chevron", async () => {
+  it("collapses and re-expands the Rooms section from its header", async () => {
     renderWithProviders(<ManageConsole onExit={vi.fn()} />, { dataLayer: setup() });
     expect(
       within(await screen.findByRole("region", { name: "Rooms" })).getByText("general"),
     ).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /collapse rooms/i }));
+    // The section heading itself is the disclosure — a top-of-section fold.
+    const toggle = screen.getByRole("button", { name: "Rooms" });
+    await userEvent.click(toggle);
     expect(screen.queryByText("general")).toBeNull();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     // The Spaces section is independent — still showing.
     expect(screen.getByText("Engineering")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /expand rooms/i }));
+    await userEvent.click(toggle);
     expect(screen.getByText("general")).toBeInTheDocument();
   });
 
   it("force-expands a collapsed section while filtering so matches stay visible", async () => {
     renderWithProviders(<ManageConsole onExit={vi.fn()} />, { dataLayer: setup() });
     await screen.findByText("general");
-    await userEvent.click(screen.getByRole("button", { name: /collapse rooms/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Rooms" }));
     expect(screen.queryByText("general")).toBeNull();
 
     await userEvent.type(
@@ -160,7 +163,7 @@ describe("ManageConsole", () => {
     // Non-admin: the entry must not exist at all.
     renderWithProviders(<ManageConsole onExit={vi.fn()} />, { dataLayer: setup() });
     await screen.findByRole("region", { name: "Spaces" });
-    expect(screen.queryByRole("button", { name: /^users/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /users/i })).toBeNull();
   });
 
   it("opens the server Users view for a server admin", async () => {
@@ -178,8 +181,10 @@ describe("ManageConsole", () => {
     });
     renderWithProviders(<ManageConsole onExit={vi.fn()} />, { dataLayer: layer });
 
-    await userEvent.click(await screen.findByRole("button", { name: /^users/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /users/i }));
     expect(await screen.findByText("@bob:agency.gov")).toBeInTheDocument();
+    // The create action lives in the section banner (not the list).
+    expect(screen.getByRole("button", { name: /new account/i })).toBeInTheDocument();
   });
 
   it("shows the server-admin sections even with NO manageable rooms/spaces (P1)", async () => {
@@ -189,9 +194,9 @@ describe("ManageConsole", () => {
     layer.seed({ serverAdmin: true }); // no rooms, no spaces
     renderWithProviders(<ManageConsole onExit={vi.fn()} />, { dataLayer: layer });
 
-    expect(await screen.findByRole("button", { name: /^users/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /users/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /all rooms/i })).toBeInTheDocument();
-    expect(screen.queryByText(/you're not in any rooms or spaces/i)).toBeNull();
+    expect(screen.queryByText(/you’re not managing any rooms or spaces/i)).toBeNull();
   });
 
   it("calls onExit when Done is clicked", async () => {

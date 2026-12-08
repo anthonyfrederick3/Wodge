@@ -43,6 +43,9 @@ jam-postgres-data/
 forgejo-data/
 jam-sync/.env.dev
 
+# Local dev TLS certs (mkcert — locally-trusted; never commit)
+dev-certs/
+
 # Generated SBOM (produced in CI, uploaded as an artifact per commit).
 sbom.cdx.json
 
@@ -68,3 +71,10 @@ forge-gateway/.env.dev
 /data/
 /.devdata/
 .impeccable/
+keycloak-data/
+identity-link/.env.dev
+identity-link/dist/
+workspace-postgres-data/
+workspace-gateway/.env.dev
+workspace-gateway/dist/
+cryptpad-data/

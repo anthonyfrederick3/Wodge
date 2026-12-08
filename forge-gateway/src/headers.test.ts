@@ -1,4 +1,9 @@
-import { filterRequestHeaders, filterResponseHeaders, redact } from "./headers.js";
+import {
+  enforceFrameAncestors,
+  filterRequestHeaders,
+  filterResponseHeaders,
+  redact,
+} from "./headers.js";
 
 describe("filterRequestHeaders", () => {
   it("strips authorization and EVERY x-webauth-* header (spoof/over-grant prevention)", () => {
@@ -58,6 +63,54 @@ describe("filterResponseHeaders", () => {
     expect(out["content-encoding"]).toBeUndefined();
     expect(out["content-length"]).toBeUndefined();
     expect(out["content-type"]).toBe("text/html");
+  });
+
+  it("strips upstream Access-Control-* so the proxy is never a CORS-readable surface", () => {
+    const out = filterResponseHeaders({
+      "access-control-allow-origin": "https://evil.example",
+      "access-control-allow-credentials": "true",
+      "content-type": "text/html",
+    });
+    expect(out["access-control-allow-origin"]).toBeUndefined();
+    expect(out["access-control-allow-credentials"]).toBeUndefined();
+    expect(out["content-type"]).toBe("text/html");
+  });
+});
+
+describe("enforceFrameAncestors", () => {
+  const APP = "https://app.example";
+
+  it("drops X-Frame-Options and sets our frame-ancestors when there is no upstream CSP", () => {
+    const out = enforceFrameAncestors(
+      { "x-frame-options": "SAMEORIGIN", "content-type": "text/html" },
+      APP,
+    );
+    expect(out["x-frame-options"]).toBeUndefined();
+    expect(out["content-security-policy"]).toBe(`frame-ancestors ${APP}`);
+    expect(out["content-type"]).toBe("text/html");
+  });
+
+  it("keeps other directives but replaces frame-ancestors in a single upstream policy", () => {
+    const out = enforceFrameAncestors(
+      { "content-security-policy": "default-src 'self'; frame-ancestors 'none'" },
+      APP,
+    );
+    expect(out["content-security-policy"]).toEqual([
+      "default-src 'self'",
+      `frame-ancestors ${APP}`,
+    ]);
+  });
+
+  it("keeps MULTIPLE upstream CSP policies distinct (no flattening) and appends ours", () => {
+    const out = enforceFrameAncestors(
+      { "content-security-policy": ["default-src 'self'", "img-src *; frame-ancestors 'none'"] },
+      APP,
+    );
+    expect(out["content-security-policy"]).toEqual([
+      "default-src 'self'",
+      "img-src *",
+      `frame-ancestors ${APP}`,
+    ]);
   });
 });
 

@@ -62,6 +62,14 @@ const settle = async (): Promise<void> => {
   await Promise.resolve();
 };
 
+// The failure-path tests below deliberately trip the library's `console.warn`;
+// each spies + asserts on it, which verifies the log AND keeps the expected
+// warning out of the suite's stderr. Restore after every test so the spy can't
+// swallow an unexpected warning elsewhere.
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("the library seed", () => {
   it("hands the canvas what was stored", async () => {
     const h = harness([{ id: "lib-1" }]);
@@ -76,17 +84,21 @@ describe("the library seed", () => {
   it("opens the board anyway when the store cannot be read", async () => {
     // A library that cannot be read is a board without its palette, not a
     // board that failed.
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
     const h = harness(null, { load: () => Promise.reject(new Error("relay down")) });
     await expect(persistenceOf(h).initial).resolves.toEqual([]);
+    expect(warn).toHaveBeenCalledWith("[engine-jam] asset library load failed:", expect.any(Error));
   });
 
   it("never saves the empty FALLBACK of a failed load over the store", async () => {
     // The canvas echoes its seed. After a failed load the seed is `[]` — an
     // echo counting as an edit would replace the user's real library with
     // emptiness the moment the backend recovered.
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
     const h = harness(null, { load: () => Promise.reject(new Error("relay down")) });
     const p = persistenceOf(h);
     await p.initial;
+    expect(warn).toHaveBeenCalledWith("[engine-jam] asset library load failed:", expect.any(Error));
 
     p.changed([]);
     h.fire();
@@ -141,6 +153,7 @@ describe("what reaches the store", () => {
   });
 
   it("retries on the next change after a failed save", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
     const h = harness(null);
     let failures = 1;
     h.library.save = (items) => {
@@ -158,6 +171,7 @@ describe("what reaches the store", () => {
     h.fire();
     await settle();
     expect(h.saved).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("[engine-jam] asset library save failed:", expect.any(Error));
 
     // The store never learned of "a", so the identical retry is NOT a dupe.
     p.changed([{ id: "a" }]);

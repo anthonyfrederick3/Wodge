@@ -1,10 +1,20 @@
 import { readFileSync } from "node:fs";
+import {
+  optional,
+  optionalBool,
+  optionalInt,
+  required,
+  requiredKey,
+  requiredOrigin,
+} from "chat-gateway-kit";
 
 /**
  * Configuration for the forge gateway, read from the environment. A1b adds the
  * mediation config: the homeserver (for verifying Matrix tokens via acl-bridge),
  * the ticket signing key + TTL, the reverse-proxy identity header, the cookie
- * settings, and optional Forgejo admin provisioning.
+ * settings, and optional Forgejo admin provisioning. The generic env readers
+ * (required/optional/optionalInt/optionalBool/requiredKey/requiredOrigin) are
+ * `chat-gateway-kit`, shared with design-gateway; only the FORGE_* wiring is here.
  */
 export interface ForgeGatewayConfig {
   readonly port: number;
@@ -12,6 +22,14 @@ export interface ForgeGatewayConfig {
   readonly upstreamOrigin: string;
   /** The Matrix homeserver whose tokens the gateway verifies. */
   readonly homeserver: string;
+  /**
+   * OPTIONAL forge ACCESS GATE (audit S-01). A Matrix room or space id. When SET,
+   * the session mint admits a user ONLY IF their Matrix identity is a member of
+   * this room/space (checked with the user's own token — see membership.ts). When
+   * UNSET, the forge keeps today's GLOBAL behaviour: any authenticated Matrix user
+   * is admitted. Authentication alone is not authorisation; this pins the "who".
+   */
+  readonly accessRoom?: string | undefined;
   /** HMAC key for forge tickets (base64, ≥32 bytes). */
   readonly ticketKey: Buffer;
   readonly ticketTtlMs: number;
@@ -22,6 +40,25 @@ export interface ForgeGatewayConfig {
   readonly usernamePrefix: string;
   readonly cookieName: string;
   readonly cookieSecure: boolean;
+  /**
+   * The exact browser origin of the app (pinned) — the ONLY origin allowed to
+   * mint a session (CORS) and to frame the forge (CSP frame-ancestors). PINNED
+   * config; never derived from Origin/Referer/a postMessage.
+   */
+  readonly appOrigin: string;
+  /**
+   * The exact public origin the forge is served from (pinned) — must DIFFER from
+   * appOrigin so a Forgejo XSS is contained by the same-origin policy (no reach
+   * into the app origin's keys/session/DOM).
+   */
+  readonly forgeOrigin: string;
+  /**
+   * Dev HTTPS: paths to a locally-trusted cert + key (mkcert). Absent → http.
+   * The forge runs on a same-site SIBLING host, which is only a secure context
+   * (crypto / E2EE) over https — so dev needs TLS, not just for prod parity.
+   */
+  readonly tlsCertFile?: string | undefined;
+  readonly tlsKeyFile?: string | undefined;
 }
 
 /**
@@ -47,38 +84,6 @@ export const loadDotEnvDev = (): void => {
   }
 };
 
-const required = (env: NodeJS.ProcessEnv, name: string): string => {
-  const value = env[name];
-  if (value === undefined || value === "") {
-    throw new Error(`missing required environment variable ${name}`);
-  }
-  return value;
-};
-
-const optional = (env: NodeJS.ProcessEnv, name: string, fallback: string): string => {
-  const value = env[name];
-  return value === undefined || value === "" ? fallback : value;
-};
-
-const optionalInt = (env: NodeJS.ProcessEnv, name: string, fallback: number): number => {
-  const value = env[name];
-  if (value === undefined || value === "") return fallback;
-  if (!/^\d+$/.test(value)) throw new Error(`${name} must be a non-negative integer`);
-  return Number.parseInt(value, 10);
-};
-
-const optionalBool = (env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean => {
-  const value = env[name];
-  if (value === undefined || value === "") return fallback;
-  return value === "true" || value === "1";
-};
-
-const requiredKey = (env: NodeJS.ProcessEnv, name: string): Buffer => {
-  const key = Buffer.from(required(env, name), "base64");
-  if (key.length < 32) throw new Error(`${name} must decode to at least 32 bytes of base64`);
-  return key;
-};
-
 /** Parse a config from an explicit environment — injectable, so it is testable. */
 export const parseConfig = (env: NodeJS.ProcessEnv): ForgeGatewayConfig => {
   const port = optionalInt(env, "PORT", 8790);
@@ -96,15 +101,29 @@ export const parseConfig = (env: NodeJS.ProcessEnv): ForgeGatewayConfig => {
   }
 
   const homeserver = required(env, "HOMESERVER_URL");
+  // OPTIONAL access gate: absent or empty → no gate (global view preserved).
+  const accessRoomRaw = env["FORGE_ACCESS_ROOM"];
+  const accessRoom =
+    accessRoomRaw === undefined || accessRoomRaw === "" ? undefined : accessRoomRaw;
   const ticketKey = requiredKey(env, "FORGE_TICKET_KEY");
   const adminTokenRaw = env["FORGE_ADMIN_TOKEN"];
   const adminToken =
     adminTokenRaw === undefined || adminTokenRaw === "" ? undefined : adminTokenRaw;
 
+  const requireHttps = env["NODE_ENV"] === "production";
+  const appOrigin = requiredOrigin(env, "FORGE_APP_ORIGIN", requireHttps);
+  const forgeOrigin = requiredOrigin(env, "FORGE_ORIGIN", requireHttps);
+  if (appOrigin === forgeOrigin) {
+    throw new Error("FORGE_ORIGIN must differ from FORGE_APP_ORIGIN (origin isolation)");
+  }
+
   return {
     port,
+    tlsCertFile: env["FORGE_TLS_CERT_FILE"] || undefined,
+    tlsKeyFile: env["FORGE_TLS_KEY_FILE"] || undefined,
     upstreamOrigin,
     homeserver,
+    ...(accessRoom === undefined ? {} : { accessRoom }),
     ticketKey,
     ticketTtlMs: optionalInt(env, "FORGE_TICKET_TTL_MS", 300_000),
     webauthHeader: optional(env, "FORGE_WEBAUTH_HEADER", "X-WEBAUTH-USER"),
@@ -112,6 +131,8 @@ export const parseConfig = (env: NodeJS.ProcessEnv): ForgeGatewayConfig => {
     usernamePrefix: optional(env, "FORGE_USERNAME_PREFIX", "mx-"),
     cookieName: optional(env, "FORGE_COOKIE_NAME", "forge_ticket"),
     cookieSecure: optionalBool(env, "FORGE_COOKIE_SECURE", env["NODE_ENV"] === "production"),
+    appOrigin,
+    forgeOrigin,
   };
 };
 

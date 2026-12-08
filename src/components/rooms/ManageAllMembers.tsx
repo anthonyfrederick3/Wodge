@@ -4,6 +4,7 @@ import { useAllMembers, type AggregatedMember } from "../../hooks/rooms/useAllMe
 import { canModerate } from "../../lib/rbac";
 import { Badge } from "../primitives/Badge";
 import { FilterableList } from "../primitives/FilterableList";
+import { ChevronRightIcon } from "../primitives/icons";
 import { MediaAvatar } from "../primitives/MediaAvatar";
 import { MemberActions } from "./MemberActions";
 import { excludeServiceAccounts, useServiceAccounts } from "./useServiceAccounts";
@@ -72,12 +73,11 @@ function MemberRow({ person, myUserId }: { person: AggregatedMember; myUserId: s
         }}
         className="flex w-full items-center gap-2 text-left"
       >
-        <span
-          aria-hidden="true"
-          className="w-4 shrink-0 text-center text-xs leading-none text-fg-muted"
-        >
-          {expanded ? "⌃" : "⌄"}
-        </span>
+        <ChevronRightIcon
+          className={`h-3.5 w-3.5 shrink-0 text-fg-muted transition-transform duration-fast ${
+            expanded ? "rotate-90" : ""
+          }`}
+        />
         <MediaAvatar name={person.displayName} mxc={person.avatarMxc} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{person.displayName}</p>

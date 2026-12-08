@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useDestroyRoom, useServerRooms } from "../../hooks/admin/useServerAdmin";
+import { ActionMenu, ActionMenuItem } from "../primitives/ActionMenu";
 import { Badge } from "../primitives/Badge";
-import { Button } from "../primitives/Button";
 import { FilterableList } from "../primitives/FilterableList";
 import { InlineConfirm } from "../primitives/InlineConfirm";
 import { InlineError } from "../primitives/InlineError";
@@ -49,31 +49,34 @@ export function ManageServerRooms() {
       renderRow={(room) => (
         <>
           <div className="flex items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{room.name ?? room.roomId}</p>
-              <p className="truncate text-xs text-fg-muted">
-                {room.roomId} ·{" "}
-                {room.joinedMembers === 1 ? "1 member" : `${String(room.joinedMembers)} members`}
-              </p>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{room.name ?? room.roomId}</p>
+                <p className="truncate text-xs text-fg-muted">
+                  {room.roomId} ·{" "}
+                  {room.joinedMembers === 1 ? "1 member" : `${String(room.joinedMembers)} members`}
+                </p>
+              </div>
+              {room.isSpace && <Badge>space</Badge>}
+              {room.encrypted && <Badge title="End-to-end encrypted">e2ee</Badge>}
+              {room.isPublic && <Badge>public</Badge>}
             </div>
-            {room.isSpace && <Badge>space</Badge>}
-            {room.encrypted && <Badge title="End-to-end encrypted">e2ee</Badge>}
-            {room.isPublic && <Badge>public</Badge>}
             {confirming !== room.roomId && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  closeConfirm();
-                  setConfirming(room.roomId);
-                }}
-              >
-                Destroy
-              </Button>
+              <ActionMenu label={`Manage ${room.name ?? room.roomId}`}>
+                <ActionMenuItem
+                  danger
+                  onSelect={() => {
+                    closeConfirm();
+                    setConfirming(room.roomId);
+                  }}
+                >
+                  Destroy room
+                </ActionMenuItem>
+              </ActionMenu>
             )}
           </div>
           {confirming === room.roomId && (
-            <div className="mt-2 flex items-center gap-2">
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
               <InlineConfirm
                 question={`Destroy ${room.name ?? room.roomId}? Members are removed and its history is purged — this cannot be undone.`}
                 confirmLabel="Destroy"

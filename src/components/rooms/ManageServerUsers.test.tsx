@@ -25,6 +25,16 @@ function adminLayer() {
   });
 }
 
+/** Open a row's ⋯ menu and pick one of its items (menu items portal to the body). */
+async function pickAction(
+  user: ReturnType<typeof userEvent.setup>,
+  row: HTMLElement,
+  item: RegExp,
+): Promise<void> {
+  await user.click(within(row).getByRole("button", { name: /manage/i }));
+  await user.click(await screen.findByRole("menuitem", { name: item }));
+}
+
 describe("ManageServerUsers", () => {
   it("lists accounts with server-admin / deactivated / you badges", async () => {
     renderWithProviders(<ManageServerUsers />, { dataLayer: adminLayer() });
@@ -46,7 +56,7 @@ describe("ManageServerUsers", () => {
     renderWithProviders(<ManageServerUsers />, { dataLayer });
 
     const bob = (await screen.findByText("@bob:agency.gov")).closest("li") as HTMLElement;
-    await user.click(within(bob).getByRole("button", { name: /deactivate/i }));
+    await pickAction(user, bob, /deactivate/i);
     // Two-step: nothing happened yet; the confirm spells out the consequence.
     expect(within(bob).getByText(/signed out everywhere/i)).toBeInTheDocument();
     await user.click(within(bob).getByRole("button", { name: /^deactivate$/i }));
@@ -67,7 +77,7 @@ describe("ManageServerUsers", () => {
     renderWithProviders(<ManageServerUsers />, { dataLayer: adminLayer() });
 
     const bob = (await screen.findByText("@bob:agency.gov")).closest("li") as HTMLElement;
-    await user.click(within(bob).getByRole("button", { name: /reset password/i }));
+    await pickAction(user, bob, /reset password/i);
     const submit = within(bob).getByRole("button", { name: /^set password$/i });
     expect(submit).toBeDisabled();
 
@@ -81,36 +91,6 @@ describe("ManageServerUsers", () => {
     expect(screen.queryByDisplayValue("n3w-pass")).toBeNull();
   });
 
-  it("creates an account from the form and shows it in the list", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<ManageServerUsers />, { dataLayer: adminLayer() });
-    await screen.findByText("@bob:agency.gov");
-
-    const submit = screen.getByRole("button", { name: /create account/i });
-    expect(submit).toBeDisabled(); // needs username AND password
-    await user.type(screen.getByLabelText(/new account username/i), "carol");
-    expect(submit).toBeDisabled();
-    await user.type(screen.getByLabelText(/new account password/i), "c4rol-pass");
-    await user.click(submit);
-
-    // No display name → the row title falls back to the id (so it appears twice).
-    expect((await screen.findAllByText("@carol:agency.gov")).length).toBeGreaterThan(0);
-    // The form cleared, and the password never lingers in the DOM.
-    expect(screen.queryByDisplayValue("c4rol-pass")).toBeNull();
-  });
-
-  it("surfaces an already-exists refusal inline", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<ManageServerUsers />, { dataLayer: adminLayer() });
-    await screen.findByText("@bob:agency.gov");
-
-    await user.type(screen.getByLabelText(/new account username/i), "bob");
-    await user.type(screen.getByLabelText(/new account password/i), "some-pass");
-    await user.click(screen.getByRole("button", { name: /create account/i }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/already exists/i);
-  });
-
   it("filters accounts by id or display name", async () => {
     const user = userEvent.setup();
     renderWithProviders(<ManageServerUsers />, { dataLayer: adminLayer() });
@@ -121,5 +101,43 @@ describe("ManageServerUsers", () => {
       expect(screen.queryByText("@bob:agency.gov")).toBeNull();
     });
     expect(screen.getByText("@old:agency.gov")).toBeInTheDocument();
+  });
+
+  it("grants server-admin after the two-step confirm", async () => {
+    const user = userEvent.setup();
+    const dataLayer = adminLayer();
+    renderWithProviders(<ManageServerUsers />, { dataLayer });
+
+    const bob = (await screen.findByText("@bob:agency.gov")).closest("li") as HTMLElement;
+    await pickAction(user, bob, /make admin/i);
+    // Two-step: the confirm spells out the privilege; nothing changed yet.
+    expect(within(bob).getByText(/full control of this homeserver/i)).toBeInTheDocument();
+    await user.click(within(bob).getByRole("button", { name: /make admin/i }));
+
+    await waitFor(async () => {
+      const users = await dataLayer.listUsers(null, 50);
+      expect(users.items.find((u) => u.userId === "@bob:agency.gov")?.isServerAdmin).toBe(true);
+    });
+  });
+
+  it("clears an account's display name", async () => {
+    const user = userEvent.setup();
+    const dataLayer = adminLayer();
+    renderWithProviders(<ManageServerUsers />, { dataLayer });
+
+    const bob = (await screen.findByText("@bob:agency.gov")).closest("li") as HTMLElement;
+    await pickAction(user, bob, /clear name/i);
+
+    await waitFor(async () => {
+      const users = await dataLayer.listUsers(null, 50);
+      expect(users.items.find((u) => u.userId === "@bob:agency.gov")?.displayName).toBeNull();
+    });
+  });
+
+  it("offers no actions (no ⋯ menu) against your own account", async () => {
+    renderWithProviders(<ManageServerUsers />, { dataLayer: adminLayer() });
+    const me = (await screen.findByText(SESSION.userId)).closest("li") as HTMLElement;
+    // The self-guard hides the entire action menu on your own row.
+    expect(within(me).queryByRole("button", { name: /manage/i })).toBeNull();
   });
 });

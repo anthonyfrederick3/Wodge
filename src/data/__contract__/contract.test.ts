@@ -25,6 +25,7 @@ import { describePublicRoomsContract } from "./public-rooms-contract";
 import { describePublicSpacesContract } from "./public-spaces-contract";
 import { describeBannedMembersContract } from "./banned-members-contract";
 import { describeBoardsContract } from "./boards-contract";
+import { describeWorkspaceContract } from "./workspace-contract";
 import { describeInvitesContract } from "./invites-contract";
 import { describeCreateRoomContract } from "./create-room-contract";
 import { describeUpdateRoomContract } from "./update-room-contract";
@@ -774,6 +775,29 @@ describeBoardsContract("InMemoryDataLayer", () => {
 });
 
 describeBoardsContract("WebDataLayer", makeWebBoardsHarness);
+
+// Workspace documents. Run against the in-memory layer only, on purpose: the web
+// layer holds no documents, no session keys and no ACL, and makes no authorization
+// decision — it forwards to `workspace-gateway`. What the web layer CAN get wrong is
+// mapping the gateway's responses (especially 503 -> retryable, never Forbidden), and
+// that is unit-tested directly in `workspace-gateway-client.test.ts`. The real rules
+// live in the gateway's own suite plus its live end-to-end checks.
+describeWorkspaceContract("InMemoryDataLayer", () => {
+  const layer = new InMemoryDataLayer({ session: ALICE_SESSION });
+  const internal = layer as unknown as {
+    session: { userId: string } | null;
+    workspaceGroups: Map<string, string[]>;
+  };
+  return {
+    layer,
+    asUser: (userId) => {
+      internal.session = { ...(internal.session ?? {}), userId };
+    },
+    setGroups: (userId, groups) => {
+      internal.workspaceGroups.set(userId, groups);
+    },
+  };
+});
 
 // Invites (listInvites) parity across both layers.
 describeInvitesContract("InMemoryDataLayer", () => {
@@ -1533,13 +1557,18 @@ function webServerAdminLayer(
                   }),
                 );
           }
-          // PUT — the upsert; the layer only calls it after its existence probe.
-          const body = _body as { displayname?: string } | undefined;
+          // PUT — createUser upserts a NEW account; updateAdminUser patches an
+          // existing one. Merge the present fields over what's there so both are
+          // reflected in listUsers (an empty-string displayname clears it).
+          const body = _body as
+            | { displayname?: string; admin?: boolean; avatar_url?: string }
+            | undefined;
+          const existing = users.get(userId);
           users.set(userId, {
             name: userId,
-            displayname: body?.displayname ?? "",
-            admin: false,
-            deactivated: false,
+            displayname: body?.displayname ?? existing?.displayname ?? "",
+            admin: body?.admin ?? existing?.admin ?? false,
+            deactivated: existing?.deactivated ?? false,
           });
           return Promise.resolve({});
         }

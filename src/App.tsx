@@ -1,4 +1,5 @@
 import { LoginForm } from "./components/auth/LoginForm";
+import { LoginBackdrop } from "./components/auth/LoginBackdrop";
 import { Shell } from "./components/Shell";
 import { Toaster } from "./components/Toaster";
 import { useSession } from "./hooks/auth/useSession";
@@ -25,21 +26,24 @@ export function App() {
   }
 
   return (
-    <main className="mx-auto flex min-h-full max-w-md flex-col gap-6 px-4 py-10 sm:py-16">
-      <h1 className="text-3xl font-semibold tracking-tight">{config.branding.appName}</h1>
-      {session.isLoading && <p className="text-fg-muted">Loading…</p>}
-      {session.isSuccess && session.data === null && (
-        <>
-          {/* Why an asset-store link landed on a login screen: the import
-              waits in the URL for the session it needs. */}
-          {parseAddLibraryHash(window.location.hash) !== null && (
-            <p className="rounded-lg border border-border bg-surface p-3 text-sm text-fg-muted">
-              Sign in to add the Excalidraw asset library to your account.
-            </p>
-          )}
-          <SignInArea />
-        </>
-      )}
+    <main className="relative mx-auto flex min-h-full max-w-md flex-col px-4 py-10 sm:py-16">
+      <LoginBackdrop />
+      <div className="relative z-10 flex flex-col gap-6">
+        <h1 className="text-3xl font-semibold tracking-tight">{config.branding.appName}</h1>
+        {session.isLoading && <p className="text-fg-muted">Loading…</p>}
+        {session.isSuccess && session.data === null && (
+          <>
+            {/* Why an asset-store link landed on a login screen: the import
+                waits in the URL for the session it needs. */}
+            {parseAddLibraryHash(window.location.hash) !== null && (
+              <p className="rounded-lg border border-border bg-surface p-3 text-sm text-fg-muted">
+                Sign in to add the Excalidraw asset library to your account.
+              </p>
+            )}
+            <SignInArea />
+          </>
+        )}
+      </div>
       <Toaster />
     </main>
   );

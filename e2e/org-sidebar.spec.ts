@@ -90,14 +90,11 @@ test.describe("org sidebar: keyboard organization + a11y (seeded in-memory)", ()
     await expect(general).toHaveAttribute("aria-current", "true");
   });
 
-  // Best-effort: a keyboard drag-reorder of two category headers via the dnd-kit
-  // keyboard sensor (Space to pick up, Arrow to move, Space to drop). Real-browser dnd
-  // keyboard coordinates can be environment-flaky, so this is wrapped so a failure NEVER
-  // fails the suite — (a)-(d) above are the hard assertions. Coverage is not silently
-  // dropped: a skip is recorded as a test annotation and logged. (The deterministic
-  // keyboard reorder path — the header menu's "Move up"/"Move down" — is unit-tested;
-  // this exercises the dnd sensor end to end.)
-  test("best-effort: keyboard-reorders category headers via the dnd-kit sensor", async ({
+  // Category-header reorder for keyboard users: the header's ⋮ "Move up"/"Move down"
+  // menu (deterministic, headless-safe). Header dragging itself is pointer-only — the
+  // collapse button doubles as the drag handle (press-drag reorders, click collapses),
+  // so there is no keyboard-drag sensor to flake here.
+  test("keyboard-reorders category headers via the header menu (Move up/down)", async ({
     page,
   }) => {
     await page.goto("/");
@@ -115,30 +112,25 @@ test.describe("org sidebar: keyboard organization + a11y (seeded in-memory)", ()
       nav
         .locator("section[data-category-id]")
         .evaluateAll((sections) => sections.map((s) => s.getAttribute("aria-label") ?? ""));
-    const before = (await headerOrder()).join(",");
 
-    await test.step("keyboard drag-reorder (best-effort)", async () => {
-      try {
-        const handle = nav
-          .getByRole("region", { name: "Alpha" })
-          .locator('div[role="button"]')
-          .first();
-        await handle.focus();
-        await handle.press("Space");
-        await handle.press("ArrowDown");
-        await handle.press("Space");
-        await expect
-          .poll(async () => (await headerOrder()).join(","), { timeout: 3000 })
-          .not.toBe(before);
-        console.log("[org-sidebar] keyboard drag-reorder succeeded.");
-      } catch (err) {
-        // Never silently drop coverage: record the skip as an annotation + log it.
-        test.info().annotations.push({
-          type: "skip",
-          description: `keyboard drag-reorder was flaky in this environment: ${String(err)}`,
-        });
-        console.log(`[org-sidebar] keyboard drag-reorder skipped (best-effort): ${String(err)}`);
-      }
-    });
+    // Header dragging is now pointer-only (a category's collapse button is the drag
+    // handle; a press-drag reorders, a click collapses). The keyboard-accessible
+    // reorder path is the header's ⋮ menu — deterministic and headless-safe. Layout:
+    // [userCat, userCat, "Channels" catch-all]; the catch-all always renders last, so
+    // the top user category has a "Move down". Move it down and confirm the two swap.
+    const before = await headerOrder();
+    const [top] = before;
+    if (top === undefined) throw new Error("expected at least one user category");
+
+    // Drive the menu by KEYBOARD — this is the point of the test (the a11y reorder
+    // path now that header drag is pointer-only): focus the ⋮ trigger, open it with
+    // Enter, then activate "Move down" with Enter.
+    await nav
+      .getByRole("region", { name: top })
+      .getByRole("button", { name: `${top} actions` })
+      .press("Enter");
+    await page.getByRole("menuitem", { name: /move down/i }).press("Enter");
+
+    await expect.poll(async () => (await headerOrder())[0]).not.toBe(top);
   });
 });

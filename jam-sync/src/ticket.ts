@@ -1,4 +1,5 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { base64url, createSigner, openSealed, seal } from "chat-gateway-kit";
 
 /**
  * The credential a client presents to open a board socket.
@@ -17,6 +18,13 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
  * at the mint endpoint, which discards the token as soon as the homeserver has
  * named its owner — so the strongest form of "the token is not retained" is that
  * the thing retaining state was never given it.
+ *
+ * The HMAC envelope (base64url encoding, the signer, the `body.sig` shape, the
+ * constant-time signature compare) is `chat-gateway-kit`, shared with the design
+ * and forge gateways. What stays HERE is the part that legitimately differs: this
+ * ticket is SINGLE-USE. It carries a nonce, is spent at redemption against an
+ * in-memory set, and is signed with a per-process key — none of which the
+ * replayable bearer tickets have.
  */
 
 /** What a redeemed ticket establishes. Nothing else is carried. */
@@ -31,18 +39,6 @@ export class TicketError extends Error {
     this.name = "TicketError";
   }
 }
-
-/**
- * Base64url, and no padding.
- *
- * A ticket travels in `Sec-WebSocket-Protocol`, which is a list of HTTP tokens:
- * no `=`, no `+`, no `/`. Ordinary base64 uses all three, and a conforming proxy
- * would reject the handshake before it completed — surfacing to the user as a
- * network fault rather than as anything a log would explain.
- */
-const encode = (bytes: Buffer): string => bytes.toString("base64url");
-
-const SEPARATOR = ".";
 
 interface Payload {
   readonly u: string;
@@ -78,7 +74,7 @@ export interface TicketsConfig {
  */
 export const createTickets = (config: TicketsConfig) => {
   const now = config.now ?? Date.now;
-  const key = randomBytes(32);
+  const sign = createSigner(randomBytes(32));
 
   /**
    * Nonces of tickets already redeemed, with the expiry that lets them be
@@ -119,8 +115,6 @@ export const createTickets = (config: TicketsConfig) => {
     }
   };
 
-  const sign = (body: string): string => encode(createHmac("sha256", key).update(body).digest());
-
   return {
     /**
      * How many spent nonces are still remembered.
@@ -143,10 +137,9 @@ export const createTickets = (config: TicketsConfig) => {
         u: claims.userId,
         b: claims.boardId,
         e: now() + config.ttlMs,
-        n: encode(randomBytes(16)),
+        n: base64url(randomBytes(16)),
       };
-      const body = encode(Buffer.from(JSON.stringify(payload), "utf8"));
-      return `${body}${SEPARATOR}${sign(body)}`;
+      return seal(payload, sign);
     },
 
     /**
@@ -163,32 +156,14 @@ export const createTickets = (config: TicketsConfig) => {
      */
     redeem: (ticket: string, boardId: string): TicketClaims => {
       const at = now();
-      const cut = ticket.indexOf(SEPARATOR);
-      if (cut <= 0 || cut === ticket.length - 1) {
-        throw new TicketError("Malformed ticket");
-      }
-      const body = ticket.slice(0, cut);
-      const signature = ticket.slice(cut + 1);
-
-      // Constant-time, and length-checked first: `timingSafeEqual` throws on a
-      // length mismatch rather than returning false.
-      const expected = Buffer.from(sign(body), "utf8");
-      const offered = Buffer.from(signature, "utf8");
-      if (expected.length !== offered.length || !timingSafeEqual(expected, offered)) {
-        throw new TicketError("Ticket signature does not verify");
-      }
-
-      let payload: Payload;
-      try {
-        payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Payload;
-      } catch {
-        throw new TicketError("Malformed ticket");
-      }
+      // Signature check + JSON decode (constant-time compare, malformed refusals)
+      // live in the shared envelope; everything after is jam's own policy.
+      const raw = openSealed(ticket, sign, (message) => new TicketError(message));
       // Signed by us and still unreadable means a bug in this module, not an
       // attack — but it must not be read as a ticket for `undefined`.
+      if (typeof raw !== "object" || raw === null) throw new TicketError("Malformed ticket");
+      const payload = raw as Payload;
       if (
-        typeof payload !== "object" ||
-        payload === null ||
         typeof payload.u !== "string" ||
         typeof payload.b !== "string" ||
         typeof payload.n !== "string" ||

@@ -4,15 +4,27 @@ name: Gate
 # by ci.yml (every push to main + PR) and release.yml (before publishing a tag),
 # so adding/removing a step here covers BOTH; the two callers can't drift.
 #
-# Four jobs run in parallel, so wall-clock ≈ the slowest (the coverage or native run):
-#   - checks: audit + lint + typecheck + format + SBOM (fast static analysis)
-#   - test:   the full vitest suite with the 80% coverage gate
-#   - e2e:    Playwright browser smoke of the real app (backend-free)
-#   - native: the Tauri/Rust data layer — fmt + clippy (warnings=errors) + cargo test
+# Jobs run in parallel, so wall-clock ≈ the slowest (the coverage or native run):
+#   - checks:         audit + lint + typecheck + format + SBOM (fast static analysis)
+#   - test:           the full vitest suite with the 80% coverage gate
+#   - e2e:            Playwright browser smoke of the real app (backend-free)
+#   - relay-image:    the jam-sync production image (docker build)
+#   - forge-isolation: boots the REAL forge-gateway on its isolated origin and
+#                      drives Chromium to ASSERT the CORS/framing/SOP boundary
+#                      (the origin-isolation invariant) — fails on any violation
+#   - native:         the Tauri/Rust data layer — fmt + clippy (warnings=errors) + cargo test
 # The real-Synapse integration suite is env-gated (VITE_MATRIX_TEST_HS_URL) and
 # self-skips here — there is no homeserver in CI.
 on:
   workflow_call:
+    secrets:
+      BOARD_KIT_TOKEN:
+        # PAT/deploy token with read access to the private board-kit sibling repo.
+        # Reusable workflows do NOT inherit caller secrets automatically — the caller
+        # must pass this through (see ci.yml / release.yml). Optional so callers that
+        # don't provision board-kit still validate; the board-kit-fetch step fails
+        # loudly if it's needed but empty.
+        required: false
 
 permissions:
   contents: read
@@ -30,16 +42,25 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - name: Fetch board-kit (private, pinned)
+        uses: ./.github/actions/board-kit-fetch
+        with:
+          token: ${{ secrets.BOARD_KIT_TOKEN }}
+
       - name: Install dependencies
         run: npm ci
+
+      # board-kit's sources share the workspace's single React (mirrors deploy/Dockerfile).
+      - name: Link board-kit into the workspace node_modules
+        run: ln -s "$PWD/node_modules" ../board-kit/node_modules
 
       # Supply-chain gate (DoD): fail on a HIGH or critical advisory in a SHIPPED
       # (production) dependency. Dev-only deps don't reach the browser, so they're
       # excluded to keep the gate actionable. npm audit queries the live advisory
       # DB, so this can newly fail on an unchanged tree when an advisory is
       # published upstream — that is intended (fail fast on new CVEs in what ships).
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      - name: Audit production dependencies (moderate+, allowlisted)
+        run: bash scripts/audit-allowlist.sh
 
       - name: Lint
         run: npm run lint
@@ -47,12 +68,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      # board-identity, acl-bridge and jam-sync gate THEMSELVES — own tsconfig,
+      # The standalone services gate THEMSELVES — own tsconfig,
       # own vitest run — and the root tooling deliberately ignores them. Without
       # this step their checks exist and never execute: root vitest covers src
       # and packages only, and ESLint skips all three directories. Each needs
       # its OWN install first (the root npm ci does not reach outside the
-      # workspace), and the first two need their BUILDS: dist/ is gitignored,
+      # workspace), and the first three need their BUILDS: dist/ is gitignored,
       # and jam-sync's file: dependencies point their types and main into it —
       # installed-but-unbuilt, its typecheck dies on "cannot find module".
       # Dependency order, same as the clean-machine gate in the plan.
@@ -62,8 +83,14 @@ jobs:
           npm --prefix board-identity run build
           npm --prefix acl-bridge ci
           npm --prefix acl-bridge run build
+          npm --prefix chat-gateway-kit ci
+          npm --prefix chat-gateway-kit run build
           npm --prefix jam-sync ci
           npm --prefix forge-gateway ci
+          npm --prefix design-gateway ci
+          npm --prefix archival-bot ci
+          npm --prefix identity-link ci
+          npm --prefix workspace-gateway ci
 
       - name: Standalone packages
         run: npm run test:standalone
@@ -83,8 +110,17 @@ jobs:
       - name: Startup bundle
         run: npm run build && npm run verify:bundle
 
-      # Supply-chain artifact (DoD requirement): a CycloneDX SBOM of the shipped
-      # (production) dependency tree, retained per commit.
+      # Supply-chain artifact (DoD requirement): a CycloneDX SBOM of the production
+      # dependency tree, retained per commit. Best-effort "production": the script
+      # passes --omit dev, but the board-kit node_modules symlink forces
+      # --ignore-npm-errors (npm ls can't resolve board-kit's nested deps through the
+      # link), and that fallback stops honoring --omit dev for our local file: path
+      # dependencies — so a few build tools (typescript/vitest/vite) also appear, e.g.
+      # from board-identity (a file: dependency of the @chat/contracts workspace) whose
+      # own devDependencies are not pruned. This is over-inclusive,
+      # never under-inclusive: no real production dependency is ever missing. A
+      # strictly production-only tree would need a dedicated `npm ci --omit=dev`
+      # install, which also uninstalls the SBOM generator itself — not worth it here.
       - name: Generate SBOM (CycloneDX)
         run: npm run sbom
 
@@ -110,8 +146,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - name: Fetch board-kit (private, pinned)
+        uses: ./.github/actions/board-kit-fetch
+        with:
+          token: ${{ secrets.BOARD_KIT_TOKEN }}
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Link board-kit into the workspace node_modules
+        run: ln -s "$PWD/node_modules" ../board-kit/node_modules
 
       - name: Test (with coverage gate)
         run: npm run test:coverage
@@ -128,8 +172,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - name: Fetch board-kit (private, pinned)
+        uses: ./.github/actions/board-kit-fetch
+        with:
+          token: ${{ secrets.BOARD_KIT_TOKEN }}
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Link board-kit into the workspace node_modules
+        run: ln -s "$PWD/node_modules" ../board-kit/node_modules
 
       # Browser + its OS deps. Chromium only (the one project we run).
       - name: Install Playwright chromium
@@ -161,6 +213,114 @@ jobs:
       # layer bugs have already slipped through once where no build ran.
       - name: Build jam-sync image
         run: docker build -f jam-sync/Dockerfile -t chat-jam-sync .
+
+  forge-isolation:
+    name: Forge origin-isolation gate
+    runs-on: ubuntu-latest
+    # Boots a headless browser; cap it well under GitHub's 6h default so a wedged
+    # Chromium launch fails fast instead of burning a runner for hours.
+    timeout-minutes: 15
+    # The forge's whole security story is that a Forgejo XSS is contained by the
+    # same-origin policy: the forge is served from its OWN origin, only the pinned
+    # app origin may mint a session (CORS) or frame it (CSP frame-ancestors), and
+    # its document is SOP-isolated from the embedder. e2e/forge-isolation.gate.mts
+    # asserts exactly that in Chromium against the REAL forge-gateway. It SKIPS
+    # (exit 0) when the gateway isn't reachable — so if it isn't wired to actually
+    # boot the gateway, the invariant is never enforced on change. This job boots
+    # the gateway and makes a skip impossible (see the readiness gate below).
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Root deps: the gate itself imports @playwright/test (Chromium driver).
+      - name: Install dependencies
+        run: npm ci
+
+      # The gate runs the REAL gateway via its OWN tsx. forge-gateway imports
+      # chat-acl-bridge (a file: dep whose dist/ is gitignored), so acl-bridge must
+      # be BUILT before the gateway can import it; then install the gateway's own
+      # node_modules (which provides tsx). Same sequence the `checks` job proves out.
+      - name: Build acl-bridge + install forge-gateway
+        run: |
+          npm --prefix acl-bridge ci
+          npm --prefix acl-bridge run build
+          npm --prefix forge-gateway ci
+
+      # Chromium + its OS deps (the gate launches headless Chromium).
+      - name: Install Playwright chromium
+        run: npx playwright install --with-deps chromium
+
+      # The gate serves its app/evil harness on *.localtest.me and points Chromium
+      # at those hosts. localtest.me already resolves *.localtest.me -> 127.0.0.1 in
+      # public DNS, but pin it in /etc/hosts so the gate never depends on egress DNS.
+      - name: Pin the isolation test hosts to loopback
+        run: echo "127.0.0.1 app.localtest.me forge.localtest.me evil.localtest.me" | sudo tee -a /etc/hosts
+
+      # Boot the gateway on its ISOLATED forge origin with the pinned origin-
+      # isolation config, wait until it is genuinely healthy, then run the browser
+      # gate. NODE_ENV=test => plain http and NO .env.dev/TLS load: the gate only
+      # exercises the UNAUTHENTICATED CORS/framing/SOP paths, so it needs neither a
+      # real Forgejo/Synapse nor an mkcert secure context (the assertions are about
+      # CORS + CSP frame-ancestors, which do not require https). FORGE_UPSTREAM_ORIGIN
+      # / HOMESERVER_URL are never dialled on these paths, so unreachable stubs are
+      # fine. The readiness loop FAILS the job if the gateway never comes up, and the
+      # post-run check FAILS if the gate SKIPPED — so this can never be a silent pass.
+      - name: Boot forge-gateway + run the origin-isolation gate
+        env:
+          PORT: "5274"
+          NODE_ENV: test
+          FORGE_APP_ORIGIN: http://app.localtest.me:5273
+          FORGE_ORIGIN: http://forge.localtest.me:5274
+          FORGE_UPSTREAM_ORIGIN: http://127.0.0.1:3999
+          HOMESERVER_URL: http://127.0.0.1:8008
+        run: |
+          set -uo pipefail
+          FORGE_TICKET_KEY="$(openssl rand -base64 32)"
+          export FORGE_TICKET_KEY
+
+          forge-gateway/node_modules/.bin/tsx forge-gateway/src/main.ts &
+          gw_pid=$!
+          trap 'kill "$gw_pid" 2>/dev/null || true' EXIT
+
+          # Readiness gate: fail (never skip) if the gateway doesn't come up healthy.
+          # Match OUR gateway's health body, not just any 2xx on the port, so a
+          # stray listener can't satisfy readiness.
+          ready=""
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5274/health | grep -q '"service":"forge-gateway"'; then ready=1; break; fi
+            if ! kill -0 "$gw_pid" 2>/dev/null; then
+              echo "::error::forge-gateway exited before becoming healthy"; exit 1
+            fi
+            sleep 1
+          done
+          if [ -z "$ready" ]; then
+            echo "::error::forge-gateway never became healthy on :5274 — refusing to let the gate skip"
+            exit 1
+          fi
+
+          # Run the browser gate; it exits non-zero on ANY isolation assertion
+          # failure. Capture via `if` so GitHub's implicit `bash -e` (errexit)
+          # doesn't abort on a failing gate BEFORE we print its diagnostics — we
+          # want the PASS/FAIL lines in the log and then to propagate the code.
+          if out="$(forge-gateway/node_modules/.bin/tsx e2e/forge-isolation.gate.mts 2>&1)"; then
+            rc=0
+          else
+            rc=$?
+          fi
+          printf '%s\n' "$out"
+          # Belt-and-suspenders: the gate prints its assertion lines only when it
+          # actually ran them; a SKIP (exit 0) prints none. Fail if it skipped, so a
+          # boot race can never masquerade as a pass.
+          if ! printf '%s\n' "$out" | grep -q "CORS mint"; then
+            echo "::error::the origin-isolation gate SKIPPED instead of asserting — the gateway was not reachable from the harness"
+            exit 1
+          fi
+          exit "$rc"
 
   native:
     name: Native (Tauri / Rust)

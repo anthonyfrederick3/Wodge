@@ -8,7 +8,13 @@ import type {
   SessionDTO,
   SsoFlowDTO,
 } from "./dtos/auth";
-import type { AdminRoomDTO, AdminUserDTO, MemberDTO, PowerLevelsDTO } from "./dtos/admin";
+import type {
+  AdminRoomDTO,
+  AdminUserDTO,
+  AdminUserUpdate,
+  MemberDTO,
+  PowerLevelsDTO,
+} from "./dtos/admin";
 import type { Page } from "./dtos/page";
 import type { PushStatusDTO } from "./dtos/push";
 import type {
@@ -25,6 +31,13 @@ import type {
   BoardStateEventDTO,
   BoardThumbnailContentDTO,
   BoardThumbnailEventDTO,
+  WorkspaceDocDTO,
+  WorkspaceDocKind,
+  WorkspaceDocContentDTO,
+  WorkspaceAclEntryDTO,
+  WorkspacePrincipalDTO,
+  WorkspaceCapability,
+  WorkspaceGrantResultDTO,
 } from "./dtos/rooms";
 import type { SearchHitDTO, SearchQueryDTO } from "./dtos/search";
 import type { CreateSpaceInput, SpaceDTO, SpaceRoomDTO, SpaceTreeDTO } from "./dtos/spaces";
@@ -475,6 +488,68 @@ export interface MatrixDataLayer {
    * client stale.
    */
   putBoardEvent(roomId: string, boardId: string, content: BoardEventContentDTO): Promise<void>;
+
+  // ─── Workspace (CryptPad) documents ────────────────────────────────────────
+  /**
+   * Every workspace document this account can see: the ones it owns, plus every
+   * one an ACL row actually grants it. NOT room-scoped — a document is a
+   * user-owned object, so this is the "everything in one place" listing.
+   */
+  listWorkspaceDocs(): Promise<WorkspaceDocDTO[]>;
+  /**
+   * Documents shared into one room — the room's own view of the same corpus.
+   * A document may be shared into several rooms and appear in each.
+   */
+  listWorkspaceDocsForRoom(roomId: string): Promise<WorkspaceDocDTO[]>;
+  /**
+   * Create a document owned by this account. `sessionKey` is CryptPad's
+   * collaborative session key from the Integration API's `onNewKey`; the gateway
+   * holds it encrypted at rest and releases it only to an authorised caller.
+   */
+  createWorkspaceDoc(
+    kind: WorkspaceDocKind,
+    title: string,
+    sessionKey: string,
+  ): Promise<WorkspaceDocDTO>;
+  /**
+   * Open a document: its bytes, its session key, and the capability THIS caller
+   * has. Authorised fresh on every call — a cached grade must never release a key.
+   * `shareToken` admits a caller holding a link share; it travels in a header, never
+   * a URL. Rejects `Forbidden` when no ACL row matches, and a RETRYABLE error when
+   * authorization could not be determined (which is never a denial).
+   */
+  openWorkspaceDoc(docId: string, shareToken?: string): Promise<WorkspaceDocContentDTO>;
+  /**
+   * Write a document back (CryptPad's `onSave`). Re-authorises `edit` on EVERY
+   * write, so a client whose grant was revoked cannot keep saving from a live
+   * editing session.
+   */
+  saveWorkspaceDoc(docId: string, content: Uint8Array, shareToken?: string): Promise<void>;
+  /**
+   * Adopt the session key CryptPad generated (`onNewKey`), converging if another
+   * client got there first. `previous` is the key this client believed was in
+   * force (`null` for "none yet"); the RETURNED key is the one now in force and is
+   * what the caller must use. Requires `edit` — setting the key is a write.
+   */
+  setWorkspaceSessionKey(docId: string, key: string, previous: string | null): Promise<string>;
+  /** Rename a document. Owner only — an `edit` grant is permission over content, not identity. */
+  renameWorkspaceDoc(docId: string, title: string): Promise<void>;
+  /** Archive (or restore) a document. Owner only. */
+  setWorkspaceDocLifecycle(docId: string, lifecycle: "active" | "archived"): Promise<void>;
+  /** The document's ACL. Owner only. */
+  listWorkspaceAcl(docId: string): Promise<WorkspaceAclEntryDTO[]>;
+  /**
+   * Share a document with a principal. Owner only — an `edit` grant does not let a
+   * grantee re-share. A `link` grant returns its share token ONCE; only the hash is
+   * stored, so it can never be recovered afterwards.
+   */
+  grantWorkspaceAccess(
+    docId: string,
+    principal: WorkspacePrincipalDTO,
+    capability: WorkspaceCapability,
+  ): Promise<WorkspaceGrantResultDTO>;
+  /** Remove a principal's access. Owner only. Takes effect on the next request. */
+  revokeWorkspaceAccess(docId: string, principal: WorkspacePrincipalDTO): Promise<void>;
   /**
    * Whether this room is PROVISIONED for boards at `level`.
    *
@@ -582,13 +657,15 @@ export interface MatrixDataLayer {
    */
   designTicket(boardId: string): Promise<DesignTicket>;
   /**
-   * Establish a git-forge (Forgejo) session. The platform's Matrix credential
-   * proves who the caller is to the forge gateway, which sets a short-lived,
-   * HttpOnly ticket cookie the embedded forge then carries on every request.
-   * Global — the "all git" view — so no board id. Web-only for now; the desktop
-   * build has no embedded forge and refuses with `Unsupported`.
+   * Establish a git-forge (Forgejo) session against the pinned, CROSS-ORIGIN forge
+   * origin. The platform's Matrix credential proves who the caller is to the forge
+   * gateway, which sets a short-lived, HttpOnly ticket cookie on the FORGE origin
+   * that the embedded forge then carries. `forgeOrigin` is the caller's ALREADY
+   * VALIDATED forge origin (see resolveForgeOrigin) — the mint is the one place a
+   * credentialed cross-origin request is made. Global "all git" view, so no board
+   * id. Web-only; the desktop build has no embedded forge and refuses `Unsupported`.
    */
-  forgeSession(): Promise<ForgeSession>;
+  forgeSession(forgeOrigin: string): Promise<ForgeSession>;
   /**
    * Where this platform's board sync socket connects, or `null` for "derive it
    * from the page" — the same-origin `/jam-sync` path the deployment
@@ -697,6 +774,15 @@ export interface MatrixDataLayer {
    * `Forbidden` for non-admins. Returns the created account.
    */
   createUser(localpart: string, password: string, displayName?: string): Promise<AdminUserDTO>;
+  /**
+   * Update an account's server-admin flag and/or profile (server admins only) —
+   * the Synapse Admin API v2 user PUT. Only the fields present in `patch` change;
+   * a profile field is cleared with `""` (`displayName: ""` / `avatarUrl: ""`).
+   * Rejects `InvalidInput` when changing your OWN admin flag (a self-lockout
+   * foot-gun — have another admin do it) or when `patch` is empty, `Forbidden`
+   * for non-admins.
+   */
+  updateAdminUser(userId: string, patch: AdminUserUpdate): Promise<void>;
   /**
    * Every room on the homeserver (server admins only) — org-wide oversight,
    * including rooms the admin has not joined. Rejects `NotAuthenticated`

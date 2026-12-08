@@ -1,3 +1,5 @@
+import { createProvisioningCache } from "chat-gateway-kit";
+
 /**
  * Chat identity → Penpot identity.
  *
@@ -11,6 +13,10 @@
  * provisioning twice is the same as provisioning once. Presence and authorship
  * inside the editor stay coherent because of it — a user who is two profiles is
  * two people to Penpot.
+ *
+ * The single-flight provisioning cache — one upstream provision per user, even
+ * under concurrent first-opens — is `chat-gateway-kit`'s `createProvisioningCache`,
+ * shared with forge-gateway. `admit` is design-specific and stays here.
  */
 
 export interface PenpotIdentity {
@@ -68,32 +74,16 @@ export interface IdentityDeps {
 
 export const createIdentities = (deps: IdentityDeps) => {
   /**
-   * In-flight provisioning, collapsed per user.
-   *
-   * Two boards opened at once would otherwise race to create the same profile,
-   * and Penpot would answer the loser with a duplicate-email error — a failure
-   * that looks like an outage and is really just impatience.
+   * Resolve a user's Penpot identity, provisioning on first use. Two boards
+   * opened at once would otherwise race to create the same profile, and Penpot
+   * would answer the loser with a duplicate-email error — a failure that looks
+   * like an outage and is really just impatience; the shared cache collapses
+   * them into one provision.
    */
-  const inFlight = new Map<string, Promise<PenpotIdentity>>();
-
-  const resolve = async (matrixUserId: string): Promise<PenpotIdentity> => {
-    const existing = await deps.store.lookup(matrixUserId);
-    if (existing !== undefined) return existing;
-
-    const pending = inFlight.get(matrixUserId);
-    if (pending !== undefined) return pending;
-
-    const work = (async () => {
-      const identity = await deps.admin.provision(matrixUserId);
-      await deps.store.save(matrixUserId, identity);
-      return identity;
-    })().finally(() => {
-      inFlight.delete(matrixUserId);
-    });
-
-    inFlight.set(matrixUserId, work);
-    return work;
-  };
+  const resolve = createProvisioningCache<PenpotIdentity>({
+    store: deps.store,
+    provision: (matrixUserId) => deps.admin.provision(matrixUserId),
+  });
 
   return {
     /**
