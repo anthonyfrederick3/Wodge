@@ -1,0 +1,137 @@
+# Checks every push and pull request. See issue #53.
+#
+#   rust      format, clippy, unit and API tests, release build for the e2e tests
+#   web       install from a clean checkout, build, typecheck, unit and e2e tests
+#   coverage  Rust line coverage against the 80% target (reported, not yet blocking)
+#   security  dependency advisories for Rust and npm, and an SBOM of the source tree
+#   image     builds the production container image without pushing it
+
+name: CI
+
+on:
+  push:
+    branches: [main, add-airlock-app]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: "22"
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: Release build
+        run: cargo build --locked --release -p astronote-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: astronote-server
+          path: target/release/astronote-server
+          retention-days: 3
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    needs: rust
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: npm ci
+      # The build generates .astro/types.d.ts, which the typecheck includes.
+      - name: Build
+        run: npm run build
+      - name: Typecheck
+        run: npm run typecheck
+      # The e2e tests start target/release/astronote-server from the repo root.
+      - uses: actions/download-artifact@v4
+        with:
+          name: astronote-server
+          path: target/release
+      - name: Tests (unit and e2e)
+        run: |
+          chmod +x ../target/release/astronote-server
+          npm test
+
+  coverage:
+    name: Coverage (Rust)
+    runs-on: ubuntu-latest
+    # Reports coverage without failing the run until the first baseline is in.
+    # Remove this line once the 80% target holds.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Coverage summary
+        run: cargo llvm-cov --locked --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Enforce 80% line coverage
+        run: cargo llvm-cov report --fail-under-lines 80
+
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: npm advisories (production dependencies, high and critical)
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high
+      - uses: taiki-e/install-action@cargo-audit
+      # Fails on any known vulnerability; unmaintained or yanked crates only warn.
+      - name: Rust advisories
+        run: cargo audit
+      - name: SBOM (source)
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          artifact-name: astronote-source.spdx.json
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: false
+          tags: astronote:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
