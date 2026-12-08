@@ -14,6 +14,7 @@ import type {
   AdminUserUpdate,
   MemberDTO,
   PowerLevelsDTO,
+  UserSearchResultDTO,
 } from "./dtos/admin";
 import type { Page } from "./dtos/page";
 import type { PushStatusDTO } from "./dtos/push";
@@ -253,6 +254,15 @@ export interface MatrixDataLayer {
   getRoom(roomId: string): Promise<RoomDetailDTO>;
   listDms(): Promise<RoomDTO[]>;
   createDm(userId: string): Promise<RoomDTO>;
+  /**
+   * Find people by display name or user id, for the suggestions shown while
+   * typing into an invite or new-DM field. Matches the homeserver's user
+   * directory (by default: people who share a room with the user, or are in a
+   * public room) plus people already known locally. Never includes the
+   * signed-in user. An empty or blank `term` returns `[]`. At most `limit`
+   * results, best matches first.
+   */
+  searchUsers(term: string, limit: number): Promise<UserSearchResultDTO[]>;
   /**
    * Create a new room. "private" visibility makes it invite-only; "public" gives
    * it an open join rule, *requests* a public-directory listing (best-effort;

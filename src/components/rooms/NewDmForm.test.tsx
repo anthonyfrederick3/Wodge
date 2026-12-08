@@ -43,7 +43,7 @@ describe("NewDmForm", () => {
   it("creates the DM and hands the room id to onCreated, clearing the field", async () => {
     const createDm = vi.fn().mockResolvedValue(DM);
     const { onCreated } = renderForm({ createDm });
-    const input = screen.getByRole("textbox", { name: /user id to message/i });
+    const input = screen.getByRole("combobox", { name: /user id to message/i });
     await userEvent.type(input, "@bob:agency.gov");
     await userEvent.click(screen.getByRole("button", { name: "Message" }));
     await waitFor(() => {
@@ -57,7 +57,7 @@ describe("NewDmForm", () => {
     const createDm = vi.fn().mockRejectedValue(new Error("Invalid user"));
     const { onCreated } = renderForm({ createDm });
     await userEvent.type(
-      screen.getByRole("textbox", { name: /user id to message/i }),
+      screen.getByRole("combobox", { name: /user id to message/i }),
       "@bad:agency.gov",
     );
     await userEvent.click(screen.getByRole("button", { name: "Message" }));

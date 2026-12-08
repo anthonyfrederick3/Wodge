@@ -107,6 +107,7 @@ pub fn run() {
             commands::enable_room_encryption,
             commands::search_public_rooms,
             commands::search_public_spaces,
+            commands::search_users,
             commands::get_read_marker,
             commands::set_profile_avatar,
             commands::set_room_avatar,

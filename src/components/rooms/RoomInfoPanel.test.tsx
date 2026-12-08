@@ -1360,7 +1360,9 @@ describe("RoomInfoPanel invite people", () => {
     renderPanel({ ...noMembers, getPowerLevels: () => Promise.resolve(powerLevels(0)) });
 
     const field = await openInvite();
-    expect(field).toHaveClass("min-w-0", "flex-1");
+    // The flex item is the people picker's wrapper; the input fills it.
+    expect(field.parentElement).toHaveClass("min-w-0", "flex-1");
+    expect(field).toHaveClass("w-full");
     expect(screen.getByRole("button", { name: "Invite" })).toHaveClass("shrink-0");
   });
 

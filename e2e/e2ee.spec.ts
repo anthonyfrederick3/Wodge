@@ -269,7 +269,7 @@ test.describe("browser E2EE against a real Synapse", () => {
       await pageA.getByRole("button", { name: /add channel to channels/i }).click();
       const dialog = pageA.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Channel name" }).fill(roomName);
-      await dialog.getByRole("textbox", { name: "Invite people" }).fill(bobMxid);
+      await dialog.getByRole("combobox", { name: "Invite people" }).fill(bobMxid);
       const encrypt = dialog.getByRole("checkbox", { name: /encrypt this room/i });
       await expect(encrypt).toBeEnabled({ timeout: 30_000 });
       await encrypt.check();

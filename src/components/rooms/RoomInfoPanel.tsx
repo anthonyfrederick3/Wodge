@@ -11,6 +11,7 @@ import { AsyncStates } from "../primitives/AsyncStates";
 import { Button } from "../primitives/Button";
 import { InlineError } from "../primitives/InlineError";
 import { Input } from "../primitives/Input";
+import { PeoplePicker } from "./PeoplePicker";
 import { MemberRow } from "./MemberRow";
 import { RoomManageSurface } from "./RoomManageSurface";
 import { LockIcon } from "../primitives/icons";
@@ -482,22 +483,22 @@ function InviteForm({ roomId }: { roomId: string }) {
           void send(ids);
         }}
       >
-        <Input
+        <PeoplePicker
+          multiple
           value={raw}
-          onChange={(e) => {
-            setRaw(e.target.value);
-          }}
+          onChange={setRaw}
           // Locked while the batch runs, because `send` rewrites this field with
           // whatever failed. Left editable, anything typed during the round trip
           // would be silently discarded the moment the last invite returned.
           disabled={sending}
-          placeholder="Invite by user id (@user:server)"
-          aria-label="Invite by user id"
+          placeholder="Invite by name or @user:server"
+          ariaLabel="Invite by user id"
           // `min-w-0` is what lets it shrink: an input's intrinsic width is
           // about twenty characters, which alongside the button is wider than
           // this 256px panel — and the overflow scrolls the whole panel
           // sideways rather than just this row.
-          className="min-w-0 flex-1 text-sm"
+          className="min-w-0 flex-1"
+          inputClassName="text-sm"
         />
         <Button type="submit" size="sm" className="shrink-0" disabled={ids.length === 0 || sending}>
           {sending ? "Inviting…" : "Invite"}

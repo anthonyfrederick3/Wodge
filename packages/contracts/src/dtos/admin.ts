@@ -37,6 +37,18 @@ export interface MemberDTO {
 }
 
 /**
+ * A person found by `searchUsers`, offered as a suggestion while someone types
+ * into an invite or new-DM field. Not room-scoped (no power level or presence).
+ */
+export interface UserSearchResultDTO {
+  userId: string;
+  /** The display name, or the user id's localpart when the account has none. */
+  displayName: string;
+  /** Raw `mxc://` avatar URI, when the account has one. */
+  avatarMxc?: string;
+}
+
+/**
  * Power-level state for a room, as returned by `getPowerLevels`.
  *
  * `events` and `users` mirror Matrix's `m.room.power_levels` event but use

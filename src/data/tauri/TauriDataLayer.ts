@@ -21,6 +21,7 @@ import type {
   AdminUserUpdate,
   MemberDTO,
   PowerLevelsDTO,
+  UserSearchResultDTO,
 } from "@chat/contracts/dtos/admin";
 import type { Page } from "@chat/contracts/dtos/page";
 import type { PushStatusDTO } from "@chat/contracts/dtos/push";
@@ -420,6 +421,10 @@ export class TauriDataLayer implements MatrixDataLayer {
     limit: number,
   ): Promise<Page<PublicRoomDTO>> {
     return invoke<Page<PublicRoomDTO>>("search_public_rooms", { query, cursor, limit });
+  }
+
+  searchUsers(term: string, limit: number): Promise<UserSearchResultDTO[]> {
+    return invoke<UserSearchResultDTO[]>("search_users", { term, limit });
   }
 
   searchPublicSpaces(

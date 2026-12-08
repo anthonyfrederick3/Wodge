@@ -6,8 +6,8 @@ import { canManageSpace, canModerate } from "../../lib/rbac";
 import { AsyncStates } from "../primitives/AsyncStates";
 import { Button } from "../primitives/Button";
 import { InlineError } from "../primitives/InlineError";
-import { Input } from "../primitives/Input";
 import { MemberRow } from "./MemberRow";
+import { PeoplePicker } from "./PeoplePicker";
 import { excludeServiceAccounts, useServiceAccounts } from "./useServiceAccounts";
 
 /**
@@ -52,14 +52,13 @@ export function ManageSpaceMembers({ spaceId }: { spaceId: string }) {
               });
             }}
           >
-            <Input
+            <PeoplePicker
               value={userId}
-              onChange={(e) => {
-                setUserId(e.target.value);
-              }}
-              placeholder="Invite by user id (@user:server)"
-              aria-label="Invite by user id"
-              className="text-sm"
+              onChange={setUserId}
+              placeholder="Invite by name or @user:server"
+              ariaLabel="Invite by user id"
+              className="min-w-0 flex-1"
+              inputClassName="text-sm"
             />
             <Button type="submit" size="sm" disabled={!trimmed || invite.isPending}>
               {invite.isPending ? "Inviting…" : "Invite"}
