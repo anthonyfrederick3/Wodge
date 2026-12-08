@@ -1,10 +1,12 @@
 //! AstroNote server: one binary that serves the API, the WebSocket and the built
 //! front end.
 
+mod admin;
 mod audit;
 mod auth;
 mod barrier;
 mod config;
+mod docs;
 mod dto;
 mod error;
 mod files;
@@ -12,6 +14,7 @@ mod identity;
 mod messaging;
 mod oidc;
 mod physical;
+mod rooms;
 mod shamir;
 mod state;
 mod sys;
@@ -22,7 +25,7 @@ mod vault;
 
 use axum::{
     Json, Router,
-    extract::Request,
+    extract::{DefaultBodyLimit, Request},
     http::{HeaderValue, header},
     middleware::{self, Next},
     response::Response,
@@ -40,6 +43,7 @@ use crate::config::Config;
 use crate::state::AppState;
 
 pub fn app(st: AppState) -> Router {
+    let large = DefaultBodyLimit::max(docs::MAX_SNAPSHOT + (64 << 10));
     let api = Router::new()
         .route("/sys/health", get(sys::health))
         .route("/sys/init", post(sys::init))
@@ -82,7 +86,43 @@ pub fn app(st: AppState) -> Router {
             "/files/{id}/chunks/{n}",
             put(files::put_chunk).get(files::get_chunk),
         )
-        .route("/messages", post(messaging::send_http))
+        .route("/rooms", get(rooms::list).post(rooms::create))
+        .route("/rooms/directory", get(rooms::directory))
+        .route(
+            "/rooms/{id}",
+            get(rooms::get).post(rooms::update).delete(rooms::destroy),
+        )
+        .route("/rooms/{id}/invite", post(rooms::invite))
+        .route("/rooms/{id}/join", post(rooms::join))
+        .route("/rooms/{id}/leave", post(rooms::leave))
+        .route("/rooms/{id}/members", post(rooms::set_member))
+        .route("/rooms/{id}/keys", post(rooms::put_keys))
+        .route(
+            "/rooms/{id}/messages",
+            get(rooms::history).post(rooms::send),
+        )
+        .route("/rooms/{id}/messages/keys", post(rooms::save_keys))
+        .route("/rooms/{id}/messages/redact", post(rooms::redact))
+        .route("/rooms/{id}/read", post(rooms::read))
+        .route(
+            "/rooms/{id}/docs",
+            get(docs::list).post(docs::create).layer(large),
+        )
+        .route("/rooms/{id}/docs/{doc}", get(docs::open).post(docs::update))
+        .route("/rooms/{id}/docs/{doc}/updates", post(docs::append))
+        .route(
+            "/rooms/{id}/docs/{doc}/snapshot",
+            post(docs::snapshot).layer(large),
+        )
+        .route("/private", get(rooms::private_list))
+        .route("/private/{name}", put(rooms::private_put))
+        .route("/admin", get(admin::overview))
+        .route("/admin/users", post(admin::create_user))
+        .route("/admin/users/{uid}", post(admin::update_user))
+        .route("/admin/rooms/{id}", post(admin::update_room))
+        .route("/admin/policy", post(admin::set_policy))
+        .route("/admin/audit", get(admin::log))
+        .route("/sys/admin", post(admin::bootstrap))
         .route("/ws", get(messaging::ws_handler))
         .with_state(st.clone());
 
@@ -217,6 +257,11 @@ async fn janitor(st: AppState) {
             Ok(0) => {}
             Ok(n) => tracing::info!(removed = n, "removed abandoned uploads"),
             Err(e) => tracing::warn!(error = %e, "upload sweep failed"),
+        }
+        match docs::sweep(&st) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(removed = n, "purged deleted documents"),
+            Err(e) => tracing::warn!(error = %e, "document sweep failed"),
         }
         match messaging::sweep_expired(&st) {
             Ok(0) => {}

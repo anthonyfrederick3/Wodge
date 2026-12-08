@@ -6,9 +6,10 @@
 
 use axum::extract::ws::Message;
 use dashmap::DashMap;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use rusqlite::{Connection, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
+use std::collections::HashSet;
 use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,7 +23,7 @@ use crate::config::Config;
 use crate::dto::ServerMsg;
 use crate::error::{ApiError, ApiResult};
 use crate::physical::{
-    BlobStore, Store, kv_count, kv_del, kv_del_prefix, kv_get, kv_keys, kv_list, kv_put,
+    BlobStore, Store, kv_count, kv_del, kv_del_prefix, kv_get, kv_keys, kv_list, kv_put, kv_tail,
 };
 use crate::util::{now_ms, random_bytes};
 
@@ -86,6 +87,25 @@ impl Tx<'_> {
             .collect()
     }
 
+    pub fn tail_json<T: DeserializeOwned>(
+        &self,
+        prefix: &str,
+        before: Option<&str>,
+        limit: usize,
+    ) -> ApiResult<Vec<(String, T)>> {
+        kv_tail(self.conn, prefix, before, limit)?
+            .into_iter()
+            .map(|(path, ct)| {
+                let raw = self.keyring.decrypt(&path, &ct)?;
+                Ok((path, serde_json::from_slice(&raw)?))
+            })
+            .collect()
+    }
+
+    pub fn last_key(&self, prefix: &str) -> ApiResult<Option<String>> {
+        Ok(kv_tail(self.conn, prefix, None, 1)?.pop().map(|(k, _)| k))
+    }
+
     pub fn keys(&self, prefix: &str) -> ApiResult<Vec<String>> {
         Ok(kv_keys(self.conn, prefix)?)
     }
@@ -104,6 +124,7 @@ pub struct Conn {
     pub id: u64,
     pub uid: String,
     pub tx: UnboundedSender<Message>,
+    pub watching: Mutex<HashSet<String>>,
 }
 
 pub struct Inner {
@@ -229,14 +250,44 @@ impl AppState {
         }
     }
 
-    /// Push an event to every connected device of a user, except one.
-    pub fn push_user(&self, uid: &str, except: Option<&str>, event: &ServerMsg) {
+    fn push_where(&self, wanted: impl Fn(&str, &Conn) -> bool, event: &ServerMsg) {
         let text = event.text();
         for conn in self.conns.iter() {
-            if conn.uid == uid && Some(conn.key().as_str()) != except {
+            if wanted(conn.key(), &conn) {
                 let _ = conn.tx.send(Message::Text(text.clone().into()));
             }
         }
+    }
+
+    pub fn push_users(&self, uids: &[String], except: Option<&str>, event: &ServerMsg) {
+        let uids: HashSet<&str> = uids.iter().map(String::as_str).collect();
+        self.push_where(
+            |did, c| uids.contains(c.uid.as_str()) && Some(did) != except,
+            event,
+        );
+    }
+
+    pub fn push_watchers(
+        &self,
+        doc: &str,
+        uids: &[String],
+        except: Option<&str>,
+        event: &ServerMsg,
+    ) {
+        let uids: HashSet<&str> = uids.iter().map(String::as_str).collect();
+        self.push_where(
+            |did, c| {
+                uids.contains(c.uid.as_str())
+                    && Some(did) != except
+                    && c.watching.lock().contains(doc)
+            },
+            event,
+        );
+    }
+
+    /// Push an event to every connected device of a user, except one.
+    pub fn push_user(&self, uid: &str, except: Option<&str>, event: &ServerMsg) {
+        self.push_where(|did, c| c.uid == uid && Some(did) != except, event);
     }
 
     /// Close a device's socket, for example after it was revoked.

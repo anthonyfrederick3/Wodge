@@ -29,7 +29,6 @@ export function passphraseStrength(p: string): { score: 0 | 1 | 2 | 3 | 4; hint:
   return { score: 4, hint: 'Strong.' };
 }
 
-/** The rule wherever a new passphrase is created: 12 characters and the top score. */
 export function passphraseProblem(value: string): string | null {
   if ([...value].length < 12) return 'Use at least 12 characters.';
   if (passphraseStrength(value).score < 4) return 'Use a strong passphrase. Add a few more unrelated words.';

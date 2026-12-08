@@ -145,7 +145,18 @@ fn kdf() -> Value {
     json!({ "alg": "argon2id", "m": 65536, "t": 3, "p": 1, "salt": b64(random_bytes::<16>()) })
 }
 
+fn box_sig(account: &SigningKey) -> String {
+    let mut msg = b"airlock-box-v1".to_vec();
+    msg.extend(account.verifying_key().to_bytes());
+    msg.extend([5u8; 32]);
+    b64(account.sign(&msg).to_bytes())
+}
+
 async fn register(h: &Harness, name: &str) -> TestUser {
+    enroll(h, name, None).await
+}
+
+async fn enroll(h: &Harness, name: &str, code: Option<&str>) -> TestUser {
     let (auth, recovery, account) = (key(), key(), key());
     let did = device_id();
     let (status, out) = h
@@ -154,6 +165,9 @@ async fn register(h: &Harness, name: &str) -> TestUser {
             "/v1/auth/register",
             None,
             json!({
+                "enrollment_code": code,
+                "box_pub": b64([5u8; 32]),
+                "box_sig": box_sig(&account),
                 "username": name,
                 "display_name": name.to_uppercase(),
                 "kdf": kdf(),
@@ -329,6 +343,7 @@ async fn sign_in_proves_the_key_and_cannot_be_replayed() {
             None,
             json!({
                 "username": "Alice", "display_name": "x", "kdf": kdf(),
+                "box_pub": b64([5u8; 32]), "box_sig": box_sig(&alice.account),
                 "auth_pub": b64([1u8; 32]), "wrapped_ak": b64([7u8; 72]),
                 "recovery_auth_pub": b64([1u8; 32]), "recovery_wrapped_ak": b64([8u8; 72]),
                 "account_pub": b64(alice.account.verifying_key().to_bytes()),
@@ -428,9 +443,9 @@ async fn recovery_and_passphrase_change() {
     let (status, _) = h
         .json(
             "POST",
-            "/v1/messages",
+            "/v1/rooms",
             Some(fresh),
-            json!({ "peer": alice.uid, "recipients": {} }),
+            json!({ "id": "0".repeat(32), "kind": "room", "visibility": "private", "invite": "members", "meta": "", "boards": true, "grants": { &alice.uid: "g" } }),
         )
         .await;
     assert_eq!(status, 403);
@@ -812,111 +827,6 @@ async fn files_upload_in_any_order_and_download_by_capability() {
 }
 
 #[tokio::test]
-async fn messages_need_every_device_and_wait_in_the_queue() {
-    let (h, _) = Harness::ready().await;
-    let alice = register(&h, "alice").await;
-    let bob = register(&h, "bob").await;
-
-    // Bob signs in on a second browser and registers it as a device.
-    let (_, signed) = sign_in(&h, "bob", &bob.auth, "passphrase", None).await;
-    let unbound = signed["token"].as_str().unwrap().to_string();
-    let bob2 = device_id();
-    // A certificate from someone else's account key is refused.
-    let (status, _) = h
-        .json(
-            "POST",
-            "/v1/devices",
-            Some(&unbound),
-            json!({ "device": device_req(&alice.account, &bob2) }),
-        )
-        .await;
-    assert_eq!(status, 400);
-    let (status, added) = h
-        .json(
-            "POST",
-            "/v1/devices",
-            Some(&unbound),
-            json!({ "device": device_req(&bob.account, &bob2) }),
-        )
-        .await;
-    assert_eq!(status, 200, "{added}");
-    let bob2_token = added["token"].as_str().unwrap().to_string();
-    // The token used before registering is replaced.
-    assert_eq!(h.get("/v1/me", Some(&unbound)).await.0, 401);
-
-    let send = |recipients: Value| {
-        h.json(
-            "POST",
-            "/v1/messages",
-            Some(&alice.token),
-            json!({ "peer": bob.uid, "recipients": recipients }),
-        )
-    };
-
-    // Leaving out a device is refused, and the reply names it.
-    let (status, body) = send(json!({ &bob.uid: { &bob.did: "Y3Q" } })).await;
-    assert_eq!(status, 412);
-    assert_eq!(body["detail"]["missing"][&bob.uid], json!([bob2]));
-    // So is addressing a device that does not exist.
-    let (status, body) =
-        send(json!({ &bob.uid: { &bob.did: "Y3Q", &bob2: "Y3Q", "ghost-device": "Y3Q" } })).await;
-    assert_eq!(status, 412);
-    assert_eq!(body["detail"]["deleted"][&bob.uid], json!(["ghost-device"]));
-
-    let (status, sent) = send(json!({ &bob.uid: { &bob.did: "Y3QtMQ", &bob2: "Y3QtMg" } })).await;
-    assert_eq!(status, 200, "{sent}");
-    let id = sent["id"].as_str().unwrap();
-    let queued = |did: &str| {
-        h.st.tx(|tx| tx.get_json::<crate::messaging::Envelope>(&format!("mq/{did}/{id}")))
-            .unwrap()
-    };
-    assert_eq!(queued(&bob.did).unwrap().ct, "Y3QtMQ");
-    let second = queued(&bob2).unwrap();
-    assert_eq!(second.ct, "Y3QtMg");
-    assert_eq!(second.from_user, alice.uid);
-    assert_eq!(second.from_device, alice.did);
-
-    // Prekey bundles: one one-time key per device per request, then none.
-    let bundles_path = format!("/v1/users/{}/bundles", bob.uid);
-    let fetch = || h.json("POST", &bundles_path, Some(&alice.token), json!({}));
-    let (_, b1) = fetch().await;
-    assert_eq!(b1["bundles"].as_array().unwrap().len(), 2);
-    assert!(b1["bundles"][0]["opk"]["key"].is_string());
-    let _ = fetch().await;
-    let (_, b3) = fetch().await;
-    assert_eq!(b3["bundles"][0]["opk"], Value::Null);
-    assert!(b3["bundles"][0]["spk"]["key"].is_string());
-
-    // Bob revokes the second browser: its token, keys and queue go.
-    let (status, _) = h
-        .json(
-            "DELETE",
-            &format!("/v1/devices/{bob2}"),
-            Some(&bob.token),
-            json!({}),
-        )
-        .await;
-    assert_eq!(status, 200);
-    assert_eq!(h.get("/v1/me", Some(&bob2_token)).await.0, 401);
-    assert!(queued(&bob2).is_none());
-    assert!(queued(&bob.did).is_some());
-    let (status, body) = send(json!({ &bob.uid: { &bob.did: "Y3Q", &bob2: "Y3Q" } })).await;
-    assert_eq!(status, 412);
-    assert_eq!(body["detail"]["deleted"][&bob.uid], json!([bob2]));
-
-    // Alice cannot revoke Bob's device.
-    let (status, _) = h
-        .json(
-            "DELETE",
-            &format!("/v1/devices/{}", bob.did),
-            Some(&alice.token),
-            json!({}),
-        )
-        .await;
-    assert_eq!(status, 404);
-}
-
-#[tokio::test]
 async fn stored_records_are_ciphertext_and_the_audit_chain_verifies() {
     let (h, _) = Harness::ready().await;
     let alice = register(&h, "alice-in-chains").await;
@@ -1090,6 +1000,8 @@ async fn reprovision_requires_named_admin_and_replaces_the_identity_once() {
     let mut registration = json!({
         "username": before.name,
         "display_name": "Ignored during replacement",
+        "box_pub": b64([5u8; 32]),
+        "box_sig": box_sig(&account),
         "kdf": kdf(),
         "auth_pub": b64(auth.verifying_key().to_bytes()),
         "wrapped_ak": b64([27u8; 72]),
@@ -1262,6 +1174,8 @@ async fn oidc_only_uses_a_browser_bound_grant_and_local_key_proof() {
     let registration = json!({
         "username": "sso-user",
         "display_name": "SSO user",
+        "box_pub": b64([5u8; 32]),
+        "box_sig": box_sig(&account),
         "oidc_grant": grant,
         "recovery_auth_pub": b64(recovery.verifying_key().to_bytes()),
         "recovery_wrapped_ak": b64([8u8; 72]),
@@ -1368,4 +1282,800 @@ async fn upgrading_invalidates_sessions_that_could_have_been_cached() {
             .0,
         200
     );
+}
+
+async fn ok(h: &Harness, method: &str, path: &str, token: &str, body: Value) -> Value {
+    let (status, out) = h.json(method, path, Some(token), body).await;
+    assert_eq!(status, 200, "{method} {path}: {out}");
+    out
+}
+
+async fn code(h: &Harness, method: &str, path: &str, token: &str, body: Value) -> (u16, String) {
+    let (status, out) = h.json(method, path, Some(token), body).await;
+    (
+        status.as_u16(),
+        out["error"].as_str().unwrap_or_default().into(),
+    )
+}
+
+async fn new_room(h: &Harness, owner: &TestUser, kind: &str, people: &[&TestUser]) -> String {
+    let id = crate::util::random_id();
+    let mut grants = json!({ &owner.uid: "grant" });
+    for p in people {
+        grants[&p.uid] = json!("grant");
+    }
+    let out = ok(
+        h,
+        "POST",
+        "/v1/rooms",
+        &owner.token,
+        json!({ "id": id, "kind": kind, "visibility": "private", "invite": "members", "meta": "m", "boards": true, "grants": grants }),
+    )
+    .await;
+    out["id"].as_str().unwrap().into()
+}
+
+async fn view(h: &Harness, room: &str, who: &TestUser) -> Value {
+    let (status, out) = h.get(&format!("/v1/rooms/{room}"), Some(&who.token)).await;
+    assert_eq!(status, 200, "{out}");
+    out["rooms"][0].clone()
+}
+
+#[tokio::test]
+async fn room_messages_need_every_device_and_wait_in_the_queue() {
+    let (h, _) = Harness::ready().await;
+    let alice = register(&h, "alice").await;
+    let bob = register(&h, "bob").await;
+    let eve = register(&h, "eve").await;
+    let (_, signed) = sign_in(&h, "bob", &bob.auth, "passphrase", None).await;
+    let unbound = signed["token"].as_str().unwrap().to_string();
+    let bob2 = device_id();
+    let foreign = json!({ "device": device_req(&alice.account, &bob2) });
+    assert_eq!(
+        code(&h, "POST", "/v1/devices", &unbound, foreign).await.0,
+        400
+    );
+    let added = ok(
+        &h,
+        "POST",
+        "/v1/devices",
+        &unbound,
+        json!({ "device": device_req(&bob.account, &bob2) }),
+    )
+    .await;
+    let bob2_token = added["token"].as_str().unwrap().to_string();
+    assert_eq!(h.get("/v1/me", Some(&unbound)).await.0, 401);
+
+    let room = new_room(&h, &alice, "room", &[&bob]).await;
+    let path = format!("/v1/rooms/{room}/messages");
+    let send = |rev: u64, mid: &str, recipients: Value| {
+        h.json("POST", &path, Some(&alice.token), json!({ "rev": rev, "mid": mid, "body": "Ym9keQ", "aux": false, "recipients": recipients, "key": "own" }))
+    };
+    let (status, sent) = send(1, "message-0", json!({})).await;
+    assert_eq!(status, 200, "invited people receive nothing yet: {sent}");
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/rooms/{room}/join"),
+        &bob.token,
+        json!({}),
+    )
+    .await;
+    let (status, body) = send(1, "message-1", json!({})).await;
+    assert_eq!(
+        (status.as_u16(), body["error"].as_str()),
+        (409, Some("stale_roster"))
+    );
+    let (status, body) = send(2, "message-1", json!({ &bob.uid: { &bob.did: "Y3Q" } })).await;
+    assert_eq!(status, 412);
+    assert_eq!(body["detail"]["missing"][&bob.uid], json!([bob2]));
+    let (status, body) = send(
+        2,
+        "message-1",
+        json!({ &bob.uid: { &bob.did: "Y3Q", &bob2: "Y3Q", "ghost-device": "Y3Q" } }),
+    )
+    .await;
+    assert_eq!(status, 412);
+    assert_eq!(body["detail"]["deleted"][&bob.uid], json!(["ghost-device"]));
+    let both = json!({ &bob.uid: { &bob.did: "Y3QtMQ", &bob2: "Y3QtMg" } });
+    let (status, sent) = send(2, "message-1", both.clone()).await;
+    assert_eq!(status, 200, "{sent}");
+    let (_, again) = send(2, "message-1", both).await;
+    assert_eq!(again["id"], sent["id"], "a retry cannot arrive twice");
+    let id = sent["id"].as_str().unwrap();
+    let queued = |did: &str| {
+        h.st.tx(|tx| tx.get_json::<crate::messaging::Envelope>(&format!("mq/{did}/{id}")))
+            .unwrap()
+    };
+    assert_eq!(queued(&bob.did).unwrap().ct, "Y3QtMQ");
+    assert_eq!(queued(&bob2).unwrap().from_device, alice.did);
+
+    assert_eq!(h.get(&path, Some(&eve.token)).await.0, 404);
+    let (_, history) = h.get(&path, Some(&bob.token)).await;
+    let messages: Vec<&Value> = history["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "message")
+        .collect();
+    assert_eq!(messages.len(), 1, "nothing from before Bob joined");
+    assert_eq!(messages[0]["body"], "Ym9keQ");
+    assert!(history["keys"].as_object().unwrap().is_empty());
+    ok(
+        &h,
+        "POST",
+        &format!("{path}/keys"),
+        &bob.token,
+        json!({ "keys": { id: "wrapped" } }),
+    )
+    .await;
+    let (_, history) = h.get(&format!("{path}?limit=1"), Some(&bob.token)).await;
+    assert_eq!(history["keys"][id], "wrapped");
+    assert_eq!(history["more"], true);
+    assert_eq!(view(&h, &room, &bob).await["unread"], 1);
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/rooms/{room}/read"),
+        &bob.token,
+        json!({ "id": id, "private": true }),
+    )
+    .await;
+    let seen = view(&h, &room, &bob).await;
+    assert_eq!(
+        (seen["unread"].as_u64(), seen["marker"].as_str()),
+        (Some(0), Some(id))
+    );
+    assert!(
+        view(&h, &room, &alice).await["read"]
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/rooms/{room}/read"),
+        &alice.token,
+        json!({ "id": id, "private": false }),
+    )
+    .await;
+    assert_eq!(view(&h, &room, &bob).await["read"][&alice.uid], id);
+
+    let redact = json!({ "id": id });
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &format!("{path}/redact"),
+            &bob.token,
+            redact.clone()
+        )
+        .await
+        .0,
+        403
+    );
+    ok(&h, "POST", &format!("{path}/redact"), &alice.token, redact).await;
+    let (_, history) = h.get(&format!("{path}?limit=1"), Some(&bob.token)).await;
+    assert_eq!(history["items"][0]["body"], Value::Null);
+    assert_eq!(history["items"][0]["removed_by"], alice.uid);
+    assert!(history["keys"].as_object().unwrap().is_empty());
+
+    ok(
+        &h,
+        "DELETE",
+        &format!("/v1/devices/{bob2}"),
+        &bob.token,
+        json!({}),
+    )
+    .await;
+    assert_eq!(h.get("/v1/me", Some(&bob2_token)).await.0, 401);
+    assert!(queued(&bob2).is_none() && queued(&bob.did).is_some());
+    assert_eq!(
+        code(
+            &h,
+            "DELETE",
+            &format!("/v1/devices/{}", bob.did),
+            &alice.token,
+            json!({})
+        )
+        .await
+        .0,
+        404
+    );
+
+    let bundles = format!("/v1/users/{}/bundles", bob.uid);
+    assert!(
+        ok(&h, "POST", &bundles, &alice.token, json!({})).await["bundles"][0]["opk"]["key"]
+            .is_string()
+    );
+    ok(&h, "POST", &bundles, &alice.token, json!({})).await;
+    assert_eq!(
+        ok(&h, "POST", &bundles, &alice.token, json!({})).await["bundles"][0]["opk"],
+        Value::Null
+    );
+}
+
+#[tokio::test]
+async fn roles_bans_keys_spaces_and_direct_messages() {
+    let (h, _) = Harness::ready().await;
+    let alice = register(&h, "alice").await;
+    let bob = register(&h, "bob").await;
+    let carol = register(&h, "carol").await;
+    let room = new_room(&h, &alice, "room", &[&bob, &carol]).await;
+    let at = |tail: &str| format!("/v1/rooms/{room}{tail}");
+    for p in [&bob, &carol] {
+        ok(&h, "POST", &at("/join"), &p.token, json!({})).await;
+    }
+    let member = |uid: &str, action: &str| json!({ "uid": uid, "action": action });
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &at("/members"),
+            &bob.token,
+            member(&carol.uid, "kick")
+        )
+        .await
+        .0,
+        403
+    );
+    ok(
+        &h,
+        "POST",
+        &at("/members"),
+        &alice.token,
+        json!({ "uid": bob.uid, "action": "level", "level": 50 }),
+    )
+    .await;
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &at("/members"),
+            &bob.token,
+            member(&alice.uid, "kick")
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &at(""),
+            &bob.token,
+            json!({ "visibility": "public", "label": "x" })
+        )
+        .await
+        .0,
+        403
+    );
+    ok(
+        &h,
+        "POST",
+        &at("/members"),
+        &bob.token,
+        member(&carol.uid, "ban"),
+    )
+    .await;
+    assert_eq!(h.get(&at(""), Some(&carol.token)).await.0, 404);
+    assert_eq!(
+        code(&h, "POST", &at("/join"), &carol.token, json!({}))
+            .await
+            .0,
+        404
+    );
+
+    assert_eq!(
+        code(&h, "POST", &at(""), &alice.token, json!({ "meta": "m2" }))
+            .await
+            .1,
+        "rekey_needed"
+    );
+    let rekey =
+        |grants: Value| json!({ "epoch": 2, "grants": grants, "prev": "sealed-old", "meta": "m2" });
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &at("/keys"),
+            &alice.token,
+            rekey(json!({ &alice.uid: "a2" }))
+        )
+        .await
+        .1,
+        "roster_changed"
+    );
+    ok(
+        &h,
+        "POST",
+        &at("/keys"),
+        &alice.token,
+        rekey(json!({ &alice.uid: "a2", &bob.uid: "b2", &carol.uid: "c2" })),
+    )
+    .await;
+    let seen = view(&h, &room, &bob).await;
+    assert_eq!(
+        seen["key"],
+        json!({ "epoch": 2, "from": alice.uid, "sealed": "b2" })
+    );
+    assert_eq!(seen["chain"], json!(["sealed-old"]));
+    assert_eq!(
+        (&seen["room"]["stale"], &seen["keyless"]),
+        (&json!(false), &json!([]))
+    );
+
+    ok(
+        &h,
+        "POST",
+        &at("/members"),
+        &bob.token,
+        member(&carol.uid, "unban"),
+    )
+    .await;
+    ok(
+        &h,
+        "POST",
+        &at(""),
+        &alice.token,
+        json!({ "visibility": "public", "label": "Lobby" }),
+    )
+    .await;
+    let (_, found) = h.get("/v1/rooms/directory", Some(&carol.token)).await;
+    assert_eq!(found["rooms"][0]["label"], "Lobby");
+    ok(&h, "POST", &at("/join"), &carol.token, json!({})).await;
+    assert_eq!(view(&h, &room, &bob).await["keyless"], json!([carol.uid]));
+    ok(
+        &h,
+        "POST",
+        &at("/keys"),
+        &bob.token,
+        json!({ "epoch": 2, "grants": { &carol.uid: "c2" } }),
+    )
+    .await;
+    assert_eq!(view(&h, &room, &carol).await["key"]["sealed"], "c2");
+
+    assert_eq!(
+        code(&h, "POST", &at("/leave"), &alice.token, json!({}))
+            .await
+            .1,
+        "last_owner"
+    );
+    ok(
+        &h,
+        "POST",
+        &at("/members"),
+        &alice.token,
+        member(&bob.uid, "transfer"),
+    )
+    .await;
+    ok(&h, "POST", &at("/leave"), &alice.token, json!({})).await;
+
+    let space = new_room(&h, &bob, "space", &[]).await;
+    let inner = new_room(&h, &bob, "space", &[]).await;
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/rooms/{inner}"),
+        &bob.token,
+        json!({ "parent": space }),
+    )
+    .await;
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &format!("/v1/rooms/{space}"),
+            &bob.token,
+            json!({ "parent": inner })
+        )
+        .await
+        .0,
+        400
+    );
+    ok(
+        &h,
+        "POST",
+        &at(""),
+        &bob.token,
+        json!({ "parent": space, "visibility": "space", "label": "Inner" }),
+    )
+    .await;
+    let (_, hidden) = h.get("/v1/rooms/directory", Some(&alice.token)).await;
+    assert_eq!(hidden["rooms"], json!([]));
+    ok(
+        &h,
+        "DELETE",
+        &format!("/v1/rooms/{space}"),
+        &bob.token,
+        json!({}),
+    )
+    .await;
+    assert_eq!(view(&h, &room, &bob).await["room"]["parent"], Value::Null);
+
+    let dm = new_room(&h, &alice, "dm", &[&bob]).await;
+    assert_eq!(
+        new_room(&h, &bob, "dm", &[&alice]).await,
+        dm,
+        "one conversation per pair"
+    );
+    let (status, _) = h
+        .json("POST", &format!("/v1/rooms/{dm}/messages"), Some(&alice.token), json!({ "rev": 1, "mid": "message-1", "body": "x", "aux": false, "key": "k", "recipients": { &bob.uid: { &bob.did: "ct" }, &alice.uid: {} } }))
+        .await;
+    assert_eq!(
+        status, 200,
+        "a direct message reaches someone before they accept"
+    );
+
+    ok(
+        &h,
+        "PUT",
+        "/v1/private/draft.one",
+        &alice.token,
+        json!({ "data": "sealed" }),
+    )
+    .await;
+    assert_eq!(
+        h.get("/v1/private", Some(&alice.token)).await.1["records"],
+        json!({ "draft.one": "sealed" })
+    );
+    assert_eq!(
+        h.get("/v1/private", Some(&bob.token)).await.1["records"],
+        json!({})
+    );
+    ok(&h, "PUT", "/v1/private/draft.one", &alice.token, json!({})).await;
+    assert_eq!(
+        h.get("/v1/private", Some(&alice.token)).await.1["records"],
+        json!({})
+    );
+}
+
+#[tokio::test]
+async fn documents_follow_room_access_and_purge_after_thirty_days() {
+    let (h, _) = Harness::ready().await;
+    let alice = register(&h, "alice").await;
+    let bob = register(&h, "bob").await;
+    let room = new_room(&h, &alice, "room", &[&bob]).await;
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/rooms/{room}/join"),
+        &bob.token,
+        json!({}),
+    )
+    .await;
+    let base = format!("/v1/rooms/{room}/docs");
+    let make = |kind: &str| json!({ "id": crate::util::random_id(), "kind": kind, "epoch": 1, "meta": "name", "ct": "start" });
+    let board = ok(&h, "POST", &base, &bob.token, make("board")).await;
+    let id = board["id"].as_str().unwrap().to_string();
+    let doc = format!("{base}/{id}");
+    for n in 1..=3 {
+        let out = ok(
+            &h,
+            "POST",
+            &format!("{doc}/updates"),
+            &alice.token,
+            json!({ "epoch": 1, "ct": format!("u{n}") }),
+        )
+        .await;
+        assert_eq!(out["seq"], n);
+    }
+    ok(
+        &h,
+        "POST",
+        &format!("{doc}/snapshot"),
+        &bob.token,
+        json!({ "seq": 2, "epoch": 1, "ct": "snap" }),
+    )
+    .await;
+    let (_, state) = h.get(&doc, Some(&bob.token)).await;
+    assert_eq!(state["snapshot"]["ct"], "snap");
+    assert_eq!(state["updates"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &format!("{doc}/updates"),
+            &bob.token,
+            json!({ "epoch": 9, "ct": "x" })
+        )
+        .await
+        .1,
+        "epoch_taken"
+    );
+
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/rooms/{room}"),
+        &alice.token,
+        json!({ "edit_level": 50 }),
+    )
+    .await;
+    let edit = json!({ "epoch": 1, "ct": "x" });
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &format!("{doc}/updates"),
+            &bob.token,
+            edit.clone()
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(h.get(&doc, Some(&bob.token)).await.0, 200);
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/rooms/{room}"),
+        &alice.token,
+        json!({ "edit_level": 0 }),
+    )
+    .await;
+
+    let retro = ok(&h, "POST", &base, &alice.token, make("retro")).await;
+    assert_eq!(
+        code(&h, "POST", &base, &bob.token, make("retro")).await.1,
+        "retro_live"
+    );
+    let retro_path = format!("{base}/{}", retro["id"].as_str().unwrap());
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &retro_path,
+            &bob.token,
+            json!({ "action": "close" })
+        )
+        .await
+        .0,
+        403
+    );
+    ok(
+        &h,
+        "POST",
+        &retro_path,
+        &alice.token,
+        json!({ "action": "close" }),
+    )
+    .await;
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &format!("{retro_path}/updates"),
+            &alice.token,
+            edit.clone()
+        )
+        .await
+        .1,
+        "frozen"
+    );
+    ok(&h, "POST", &base, &bob.token, make("retro")).await;
+
+    ok(&h, "POST", &doc, &bob.token, json!({ "action": "delete" })).await;
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &format!("{doc}/updates"),
+            &bob.token,
+            edit.clone()
+        )
+        .await
+        .1,
+        "frozen"
+    );
+    ok(&h, "POST", &doc, &bob.token, json!({ "action": "restore" })).await;
+    ok(&h, "POST", &doc, &bob.token, json!({ "action": "delete" })).await;
+    assert_eq!(crate::docs::sweep(&h.st).unwrap(), 0);
+    h.st.tx(|tx| {
+        let path = format!("dc/d/{room}/{id}");
+        let mut d: crate::docs::Doc = tx.get_json(&path)?.unwrap();
+        d.deleted = Some(1);
+        tx.put_json(&path, &d)
+    })
+    .unwrap();
+    assert_eq!(crate::docs::sweep(&h.st).unwrap(), 1);
+    assert_eq!(h.get(&doc, Some(&bob.token)).await.0, 404);
+    let log =
+        h.st.tx(|tx| crate::audit::tail(tx, crate::audit::SYSTEM, 50))
+            .unwrap();
+    assert!(serde_json::to_string(&log).unwrap().contains("doc_purged"));
+
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/rooms/{room}/members"),
+        &alice.token,
+        json!({ "uid": bob.uid, "action": "kick" }),
+    )
+    .await;
+    assert_eq!(h.get(&base, Some(&bob.token)).await.0, 404);
+    assert_eq!(
+        code(&h, "POST", &base, &alice.token, make("board")).await.1,
+        "rekey_needed"
+    );
+}
+
+#[tokio::test]
+async fn admins_invite_disable_record_and_destroy() {
+    let h = Harness::configured(|cfg| cfg.open_registration = false);
+    let init = h.init().await;
+    let operator = init["operator_token"].as_str().unwrap();
+    let boot = ok(
+        &h,
+        "POST",
+        "/v1/sys/admin",
+        operator,
+        json!({ "username": "root-admin" }),
+    )
+    .await;
+    let admin = enroll(&h, "root-admin", boot["enrollment_code"].as_str()).await;
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            "/v1/sys/admin",
+            operator,
+            json!({ "username": "second" })
+        )
+        .await
+        .1,
+        "admin_exists"
+    );
+    assert_eq!(
+        h.get("/v1/me", Some(&admin.token)).await.1["is_admin"],
+        true
+    );
+    let invite = |name: &str, service: bool| json!({ "username": name, "display_name": name, "service": service, "admin": false });
+    let (status, _) = h
+        .json("POST", "/v1/auth/register", None, json!({
+            "username": "walk-in", "display_name": "x", "kdf": kdf(), "auth_pub": b64([1u8; 32]), "wrapped_ak": b64([7u8; 72]),
+            "recovery_auth_pub": b64([1u8; 32]), "recovery_wrapped_ak": b64([8u8; 72]),
+            "account_pub": b64(admin.account.verifying_key().to_bytes()), "box_pub": b64([5u8; 32]), "box_sig": box_sig(&admin.account),
+            "device": device_req(&admin.account, &device_id()),
+        }))
+        .await;
+    assert_eq!(status, 403);
+    let out = ok(
+        &h,
+        "POST",
+        "/v1/admin/users",
+        &admin.token,
+        invite("bob", false),
+    )
+    .await;
+    let bob = enroll(&h, "bob", out["enrollment_code"].as_str()).await;
+    let out = ok(
+        &h,
+        "POST",
+        "/v1/admin/users",
+        &admin.token,
+        invite("archive", true),
+    )
+    .await;
+    let archive = enroll(&h, "archive", out["enrollment_code"].as_str()).await;
+    for path in ["/v1/admin", "/v1/admin/audit"] {
+        assert_eq!(h.get(path, Some(&bob.token)).await.0, 403);
+    }
+
+    let room = new_room(&h, &bob, "room", &[]).await;
+    let dm = new_room(&h, &bob, "dm", &[&admin]).await;
+    let policy = |record: &str, archive: Value| json!({ "registration": "invite", "record": record, "archive": archive });
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            "/v1/admin/policy",
+            &admin.token,
+            policy("all", Value::Null)
+        )
+        .await
+        .0,
+        400
+    );
+    ok(
+        &h,
+        "POST",
+        "/v1/admin/policy",
+        &admin.token,
+        policy("all", json!(archive.uid)),
+    )
+    .await;
+    let seen = view(&h, &room, &bob).await;
+    assert_eq!(seen["room"]["recorded"], true);
+    assert!(
+        seen["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["uid"] == archive.uid)
+    );
+    assert_eq!(view(&h, &dm, &bob).await["room"]["recorded"], false);
+    let later = new_room(&h, &bob, "room", &[]).await;
+    assert_eq!(view(&h, &later, &bob).await["room"]["recorded"], true);
+    assert_eq!(
+        code(
+            &h,
+            "POST",
+            &format!("/v1/rooms/{room}/members"),
+            &bob.token,
+            json!({ "uid": archive.uid, "action": "kick" })
+        )
+        .await
+        .0,
+        403
+    );
+    ok(
+        &h,
+        "POST",
+        "/v1/admin/policy",
+        &admin.token,
+        policy("none", Value::Null),
+    )
+    .await;
+    assert_eq!(view(&h, &room, &bob).await["room"]["recorded"], false);
+
+    let (_, all) = h.get("/v1/admin", Some(&admin.token)).await;
+    assert_eq!(all["users"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        all["rooms"].as_array().unwrap().len(),
+        2,
+        "direct messages are not listed"
+    );
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/admin/rooms/{later}"),
+        &admin.token,
+        json!({ "action": "destroy" }),
+    )
+    .await;
+    assert_eq!(
+        h.get(&format!("/v1/rooms/{later}"), Some(&bob.token))
+            .await
+            .0,
+        404
+    );
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/admin/users/{}", bob.uid),
+        &admin.token,
+        json!({ "action": "disable" }),
+    )
+    .await;
+    assert_eq!(h.get("/v1/me", Some(&bob.token)).await.0, 401);
+    assert_eq!(
+        sign_in(&h, "bob", &bob.auth, "passphrase", None).await.0,
+        401
+    );
+    ok(
+        &h,
+        "POST",
+        &format!("/v1/admin/users/{}", bob.uid),
+        &admin.token,
+        json!({ "action": "enable" }),
+    )
+    .await;
+    assert_eq!(
+        sign_in(&h, "bob", &bob.auth, "passphrase", None).await.0,
+        200
+    );
+    let (_, log) = h.get("/v1/admin/audit", Some(&admin.token)).await;
+    let text = log.to_string();
+    for kind in [
+        "admin_bootstrapped",
+        "user_invited",
+        "policy_changed",
+        "room_destroyed",
+        "user_disabled",
+    ] {
+        assert!(text.contains(kind), "{kind}");
+    }
 }

@@ -12,7 +12,12 @@ use std::collections::BTreeMap;
 use crate::audit::Entry;
 use crate::identity::{Kdf, OneTimeKey, SignedPrekey};
 use crate::messaging::Envelope;
+use crate::rooms::{Item, Member, Room};
 use crate::vault::Version;
+use crate::{
+    admin::Policy,
+    docs::{Doc, Snapshot, Update},
+};
 
 #[derive(Serialize, Deserialize)]
 pub struct Done {
@@ -29,6 +34,8 @@ pub struct PublicUser {
     pub username: String,
     pub display_name: String,
     pub account_pub: String,
+    pub box_pub: String,
+    pub box_sig: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -98,7 +105,6 @@ pub struct Me {
     pub expires: u64,
 }
 
-/// The grant is this browser's handle on the sign-in happening in the pop-up.
 #[derive(Serialize, Deserialize)]
 pub struct OidcStarted {
     pub url: String,
@@ -108,7 +114,6 @@ pub struct OidcStarted {
 #[derive(Serialize, Deserialize)]
 pub struct OidcStatus {
     pub ready: bool,
-    /// The linked account, once verified; null for someone new.
     pub username: Option<String>,
 }
 
@@ -244,6 +249,147 @@ pub struct Sent {
     pub ts: u64,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct Delivery {
+    pub env: Envelope,
+    pub item: Option<Item>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct RoomCreated {
+    pub id: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct RoomKey {
+    pub epoch: u32,
+    pub from: String,
+    pub sealed: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct RoomView {
+    pub room: Room,
+    pub members: Vec<Member>,
+    pub key: Option<RoomKey>,
+    pub chain: Vec<String>,
+    pub keyless: Vec<String>,
+    pub read: BTreeMap<String, String>,
+    pub marker: Option<String>,
+    pub unread: u64,
+    pub last: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct UserCard {
+    pub id: String,
+    pub username: String,
+    pub display_name: String,
+    pub account_pub: String,
+    pub box_pub: String,
+    pub box_sig: String,
+    pub service: bool,
+    pub disabled: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct RoomList {
+    pub rooms: Vec<RoomView>,
+    pub users: BTreeMap<String, UserCard>,
+    pub devices: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DirectoryRoom {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    pub parent: Option<String>,
+    pub members: u64,
+    pub recorded: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Directory {
+    pub rooms: Vec<DirectoryRoom>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct History {
+    pub items: Vec<Item>,
+    pub keys: BTreeMap<String, String>,
+    pub more: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct PrivateRecords {
+    pub records: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DocList {
+    pub docs: Vec<Doc>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DocState {
+    pub doc: Doc,
+    pub snapshot: Option<Snapshot>,
+    pub updates: Vec<Update>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Appended {
+    pub seq: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct AdminUser {
+    pub id: String,
+    pub username: String,
+    pub display_name: String,
+    pub admin: bool,
+    pub service: bool,
+    pub disabled: bool,
+    pub pending: bool,
+    pub created: u64,
+    pub last_seen: u64,
+    pub devices: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct AdminRoom {
+    pub id: String,
+    pub kind: String,
+    pub visibility: String,
+    pub label: Option<String>,
+    pub members: u64,
+    pub recorded: bool,
+    pub created: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct PendingInvite {
+    pub username: String,
+    pub display_name: String,
+    pub service: bool,
+    pub admin: bool,
+    pub expires: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct AdminOverview {
+    pub users: Vec<AdminUser>,
+    pub rooms: Vec<AdminRoom>,
+    pub invites: Vec<PendingInvite>,
+    pub policy: Policy,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Bootstrapped {
+    pub enrollment_code: Option<String>,
+}
+
 /// `detail` of a `device_mismatch` error: user id -> device ids.
 #[derive(Serialize, Deserialize, Default)]
 pub struct DeviceMismatch {
@@ -270,22 +416,43 @@ pub enum ServerMsg {
     },
     /// Queued envelopes, oldest first.
     Batch {
-        items: Vec<Envelope>,
+        items: Vec<Delivery>,
     },
     /// The queue has been sent.
     Synced,
     Msg {
         env: Envelope,
+        item: Option<Item>,
     },
-    Sent {
-        rid: u64,
-        #[serde(flatten)]
-        sent: Sent,
+    Room {
+        room: String,
     },
-    Failed {
-        rid: u64,
-        #[serde(flatten)]
-        error: ErrorBody,
+    Item {
+        room: String,
+        item: Item,
+    },
+    Read {
+        room: String,
+        uid: String,
+        id: String,
+    },
+    Signal {
+        room: String,
+        doc: Option<String>,
+        from: String,
+        device: String,
+        ct: String,
+    },
+    Private {
+        name: String,
+        data: Option<String>,
+    },
+    Doc {
+        doc: Doc,
+    },
+    Update {
+        doc: String,
+        update: Update,
     },
     Pong {
         n: u64,
@@ -383,7 +550,7 @@ pub struct ServerStatus {
 #[cfg(test)]
 mod parity {
     use super::*;
-    use crate::{barrier, files, identity, messaging, sys, vault};
+    use crate::{admin, barrier, docs, files, identity, messaging, rooms, sys, vault};
     use serde::de::DeserializeOwned;
     use serde_json::{Map, json};
     use std::collections::BTreeSet;
@@ -481,8 +648,13 @@ mod parity {
             ServerMsg::Batch { .. } => "batch",
             ServerMsg::Synced => "synced",
             ServerMsg::Msg { .. } => "msg",
-            ServerMsg::Sent { .. } => "sent",
-            ServerMsg::Failed { .. } => "failed",
+            ServerMsg::Room { .. } => "room",
+            ServerMsg::Item { .. } => "item",
+            ServerMsg::Read { .. } => "read",
+            ServerMsg::Signal { .. } => "signal",
+            ServerMsg::Private { .. } => "private",
+            ServerMsg::Doc { .. } => "doc",
+            ServerMsg::Update { .. } => "update",
             ServerMsg::Pong { .. } => "pong",
             ServerMsg::Replaced => "replaced",
             ServerMsg::Vault { .. } => "vault",
@@ -551,7 +723,47 @@ mod parity {
             "ChunkStored": ChunkStored,
             "UploadStatus": UploadStatus,
             "Envelope": Envelope,
-            "SendReq": messaging::SendReq,
+            "Delivery": Delivery,
+            "Room": Room,
+            "Member": Member,
+            "Item": Item,
+            "RoomCreateReq": rooms::CreateReq,
+            "RoomUpdateReq": rooms::UpdateReq,
+            "RoomInviteReq": rooms::InviteReq,
+            "RoomMemberReq": rooms::MemberReq,
+            "RoomKeysReq": rooms::KeysReq,
+            "RoomSendReq": rooms::SendReq,
+            "SaveKeysReq": rooms::SaveKeysReq,
+            "RedactReq": rooms::RedactReq,
+            "ReadReq": rooms::ReadReq,
+            "PrivateReq": rooms::PrivateReq,
+            "RoomCreated": RoomCreated,
+            "RoomKey": RoomKey,
+            "RoomView": RoomView,
+            "UserCard": UserCard,
+            "RoomList": RoomList,
+            "DirectoryRoom": DirectoryRoom,
+            "Directory": Directory,
+            "History": History,
+            "PrivateRecords": PrivateRecords,
+            "Doc": Doc,
+            "DocUpdate": Update,
+            "DocSnapshot": Snapshot,
+            "DocCreateReq": docs::CreateReq,
+            "DocAppendReq": docs::AppendReq,
+            "DocUpdateReq": docs::UpdateReq,
+            "DocList": DocList,
+            "DocState": DocState,
+            "Appended": Appended,
+            "Policy": Policy,
+            "AdminUser": AdminUser,
+            "AdminRoom": AdminRoom,
+            "PendingInvite": PendingInvite,
+            "AdminOverview": AdminOverview,
+            "CreateUserReq": admin::CreateUserReq,
+            "ActionReq": admin::ActionReq,
+            "BootstrapReq": admin::BootstrapReq,
+            "Bootstrapped": Bootstrapped,
             "Sent": Sent,
             "DeviceMismatch": DeviceMismatch,
             "ErrorBody": ErrorBody,
@@ -568,12 +780,13 @@ mod parity {
             "ServerStatus": ServerStatus,
             "ClientMsg.auth": messaging::ClientMsg,
             "ClientMsg.ack": messaging::ClientMsg,
-            "ClientMsg.send": messaging::ClientMsg,
+            "ClientMsg.signal": messaging::ClientMsg,
+            "ClientMsg.watch": messaging::ClientMsg,
             "ClientMsg.ping": messaging::ClientMsg,
         }
         for t in [
-            "ready", "batch", "synced", "msg", "sent", "failed", "pong", "replaced", "vault",
-            "files", "devices", "error", "invalid",
+            "ready", "batch", "synced", "msg", "room", "item", "read", "signal", "private", "doc",
+            "update", "pong", "replaced", "vault", "files", "devices", "error", "invalid",
         ] {
             let msg: ServerMsg = s.check(&format!("ServerMsg.{t}"));
             assert_eq!(event_name(&msg), t);

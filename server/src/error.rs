@@ -21,6 +21,7 @@ pub enum ApiError {
     Sealed,
     Unauthorized,
     Forbidden(&'static str),
+    Reauthenticate,
     NotFound,
     /// A check-and-set or uniqueness rule failed. `detail` says what the
     /// current state is so the client can recover without another round trip.
@@ -58,6 +59,12 @@ impl ApiError {
                 None,
             ),
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", (*m).into(), None),
+            ApiError::Reauthenticate => (
+                StatusCode::FORBIDDEN,
+                "fresh_required",
+                "Sign in again to make this change.".into(),
+                None,
+            ),
             ApiError::NotFound => (
                 StatusCode::NOT_FOUND,
                 "not_found",

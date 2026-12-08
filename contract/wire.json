@@ -43,6 +43,8 @@
     "recovery_auth_pub": "string",
     "recovery_wrapped_ak": "string",
     "account_pub": "string",
+    "box_pub": "string",
+    "box_sig": "string",
     "device": "DeviceReq"
   },
   "StartReq": {
@@ -84,13 +86,17 @@
     "id": "string",
     "username": "string",
     "display_name": "string",
-    "account_pub": "string"
+    "account_pub": "string",
+    "box_pub": "string",
+    "box_sig": "string"
   },
   "UserWithDevices": {
     "id": "string",
     "username": "string",
     "display_name": "string",
     "account_pub": "string",
+    "box_pub": "string",
+    "box_sig": "string",
     "devices": "string[]"
   },
   "Registered": {
@@ -230,7 +236,7 @@
     "meta": "string",
     "wrapped_key?": "string",
     "cap_hash": "string",
-    "scope?": "'drive'|'transfer'",
+    "scope?": "'drive'|'transfer'|'room'",
     "link?": "boolean"
   },
   "FileCompleteReq": {
@@ -243,7 +249,7 @@
   "File": {
     "id": "string",
     "state": "'uploading'|'ready'",
-    "scope": "'drive'|'transfer'",
+    "scope": "'drive'|'transfer'|'room'",
     "chunks": "number",
     "stored": "number",
     "created": "number",
@@ -268,14 +274,15 @@
   },
   "Envelope": {
     "id": "string",
+    "room": "string",
     "from_user": "string",
     "from_device": "string",
     "ct": "string",
     "ts": "number"
   },
-  "SendReq": {
-    "peer": "string",
-    "recipients": "{}{}string"
+  "Delivery": {
+    "env": "Envelope",
+    "item": "Item|null"
   },
   "Sent": {
     "id": "string",
@@ -285,6 +292,261 @@
     "missing": "{}string[]",
     "deleted": "{}string[]"
   },
+  "Room": {
+    "id": "string",
+    "kind": "'room'|'space'|'dm'",
+    "visibility": "'private'|'space'|'public'",
+    "invite": "'members'|'moderators'",
+    "label": "string|null",
+    "parent": "string|null",
+    "rev": "number",
+    "epoch": "number",
+    "stale": "boolean",
+    "meta": "string",
+    "meta_epoch": "number",
+    "boards": "boolean",
+    "edit_level": "number",
+    "recorded": "boolean",
+    "created": "number",
+    "creator": "string"
+  },
+  "Member": {
+    "uid": "string",
+    "level": "number",
+    "state": "'joined'|'invited'|'banned'",
+    "since": "number",
+    "by": "string"
+  },
+  "Item": {
+    "id": "string",
+    "ts": "number",
+    "kind": "string",
+    "from": "string",
+    "from_device": "string|null",
+    "body": "string|null",
+    "mid": "string|null",
+    "aux?": "boolean",
+    "target": "string|null",
+    "level": "number|null",
+    "removed_by": "string|null"
+  },
+  "RoomCreateReq": {
+    "id": "string",
+    "kind": "'room'|'space'|'dm'",
+    "visibility": "'private'|'space'|'public'",
+    "invite": "'members'|'moderators'",
+    "label?": "string",
+    "parent?": "string",
+    "meta": "string",
+    "boards": "boolean",
+    "grants": "{}string"
+  },
+  "RoomUpdateReq": {
+    "meta?": "string",
+    "visibility?": "'private'|'space'|'public'",
+    "label?": "string",
+    "invite?": "'members'|'moderators'",
+    "parent?": "string",
+    "boards?": "boolean",
+    "edit_level?": "number"
+  },
+  "RoomInviteReq": {
+    "uid": "string",
+    "grant": "string"
+  },
+  "RoomMemberReq": {
+    "uid": "string",
+    "action": "'kick'|'ban'|'unban'|'level'|'transfer'",
+    "level?": "number"
+  },
+  "RoomKeysReq": {
+    "epoch": "number",
+    "grants": "{}string",
+    "prev?": "string",
+    "meta?": "string"
+  },
+  "RoomSendReq": {
+    "rev": "number",
+    "mid": "string",
+    "body": "string",
+    "aux": "boolean",
+    "recipients": "{}{}string",
+    "key": "string"
+  },
+  "SaveKeysReq": {
+    "keys": "{}string"
+  },
+  "RedactReq": {
+    "id": "string"
+  },
+  "ReadReq": {
+    "id": "string",
+    "private": "boolean"
+  },
+  "PrivateReq": {
+    "data?": "string"
+  },
+  "RoomCreated": {
+    "id": "string"
+  },
+  "RoomKey": {
+    "epoch": "number",
+    "from": "string",
+    "sealed": "string"
+  },
+  "RoomView": {
+    "room": "Room",
+    "members": "Member[]",
+    "key": "RoomKey|null",
+    "chain": "string[]",
+    "keyless": "string[]",
+    "read": "{}string",
+    "marker": "string|null",
+    "unread": "number",
+    "last": "string|null"
+  },
+  "UserCard": {
+    "id": "string",
+    "username": "string",
+    "display_name": "string",
+    "account_pub": "string",
+    "box_pub": "string",
+    "box_sig": "string",
+    "service": "boolean",
+    "disabled": "boolean"
+  },
+  "RoomList": {
+    "rooms": "RoomView[]",
+    "users": "{}UserCard",
+    "devices": "{}string[]"
+  },
+  "DirectoryRoom": {
+    "id": "string",
+    "kind": "'room'|'space'",
+    "label": "string",
+    "parent": "string|null",
+    "members": "number",
+    "recorded": "boolean"
+  },
+  "Directory": {
+    "rooms": "DirectoryRoom[]"
+  },
+  "History": {
+    "items": "Item[]",
+    "keys": "{}string",
+    "more": "boolean"
+  },
+  "PrivateRecords": {
+    "records": "{}string"
+  },
+  "Doc": {
+    "id": "string",
+    "room": "string",
+    "kind": "'board'|'design'|'retro'|'doc'",
+    "meta": "string",
+    "meta_epoch": "number",
+    "creator": "string",
+    "created": "number",
+    "updated": "number",
+    "seq": "number",
+    "base": "number",
+    "live": "boolean",
+    "frozen": "boolean",
+    "deleted": "number|null"
+  },
+  "DocUpdate": {
+    "seq": "number",
+    "epoch": "number",
+    "from": "string",
+    "ts": "number",
+    "ct": "string"
+  },
+  "DocSnapshot": {
+    "seq": "number",
+    "epoch": "number",
+    "ct": "string"
+  },
+  "DocCreateReq": {
+    "id": "string",
+    "kind": "'board'|'design'|'retro'|'doc'",
+    "epoch": "number",
+    "meta": "string",
+    "ct?": "string"
+  },
+  "DocAppendReq": {
+    "epoch": "number",
+    "ct": "string"
+  },
+  "DocUpdateReq": {
+    "action": "'rename'|'close'|'delete'|'restore'",
+    "epoch?": "number",
+    "meta?": "string"
+  },
+  "DocList": {
+    "docs": "Doc[]"
+  },
+  "DocState": {
+    "doc": "Doc",
+    "snapshot": "DocSnapshot|null",
+    "updates": "DocUpdate[]"
+  },
+  "Appended": {
+    "seq": "number"
+  },
+  "Policy": {
+    "registration": "'open'|'invite'",
+    "record": "'none'|'chosen'|'all'",
+    "archive": "string|null"
+  },
+  "AdminUser": {
+    "id": "string",
+    "username": "string",
+    "display_name": "string",
+    "admin": "boolean",
+    "service": "boolean",
+    "disabled": "boolean",
+    "pending": "boolean",
+    "created": "number",
+    "last_seen": "number",
+    "devices": "number"
+  },
+  "AdminRoom": {
+    "id": "string",
+    "kind": "'room'|'space'",
+    "visibility": "'private'|'space'|'public'",
+    "label": "string|null",
+    "members": "number",
+    "recorded": "boolean",
+    "created": "number"
+  },
+  "PendingInvite": {
+    "username": "string",
+    "display_name": "string",
+    "service": "boolean",
+    "admin": "boolean",
+    "expires": "number"
+  },
+  "AdminOverview": {
+    "users": "AdminUser[]",
+    "rooms": "AdminRoom[]",
+    "invites": "PendingInvite[]",
+    "policy": "Policy"
+  },
+  "CreateUserReq": {
+    "username": "string",
+    "display_name": "string",
+    "service": "boolean",
+    "admin": "boolean"
+  },
+  "ActionReq": {
+    "action": "string"
+  },
+  "BootstrapReq": {
+    "username": "string"
+  },
+  "Bootstrapped": {
+    "enrollment_code": "string|null"
+  },
   "ClientMsg.auth": {
     "t": "'auth'",
     "token": "string"
@@ -293,11 +555,17 @@
     "t": "'ack'",
     "ids": "string[]"
   },
-  "ClientMsg.send": {
-    "t": "'send'",
-    "rid": "number",
-    "peer": "string",
-    "recipients": "{}{}string"
+  "ClientMsg.signal": {
+    "t": "'signal'",
+    "room": "string",
+    "doc?": "string",
+    "ct": "string"
+  },
+  "ClientMsg.watch": {
+    "t": "'watch'",
+    "room": "string",
+    "doc": "string",
+    "on": "boolean"
   },
   "ClientMsg.ping": {
     "t": "'ping'",
@@ -311,27 +579,52 @@
   },
   "ServerMsg.batch": {
     "t": "'batch'",
-    "items": "Envelope[]"
+    "items": "Delivery[]"
   },
   "ServerMsg.synced": {
     "t": "'synced'"
   },
   "ServerMsg.msg": {
     "t": "'msg'",
-    "env": "Envelope"
+    "env": "Envelope",
+    "item": "Item|null"
   },
-  "ServerMsg.sent": {
-    "t": "'sent'",
-    "rid": "number",
-    "id": "string",
-    "ts": "number"
+  "ServerMsg.room": {
+    "t": "'room'",
+    "room": "string"
   },
-  "ServerMsg.failed": {
-    "t": "'failed'",
-    "rid": "number",
-    "error": "string",
-    "message": "string",
-    "detail?": "json"
+  "ServerMsg.item": {
+    "t": "'item'",
+    "room": "string",
+    "item": "Item"
+  },
+  "ServerMsg.read": {
+    "t": "'read'",
+    "room": "string",
+    "uid": "string",
+    "id": "string"
+  },
+  "ServerMsg.signal": {
+    "t": "'signal'",
+    "room": "string",
+    "doc": "string|null",
+    "from": "string",
+    "device": "string",
+    "ct": "string"
+  },
+  "ServerMsg.private": {
+    "t": "'private'",
+    "name": "string",
+    "data": "string|null"
+  },
+  "ServerMsg.doc": {
+    "t": "'doc'",
+    "doc": "Doc"
+  },
+  "ServerMsg.update": {
+    "t": "'update'",
+    "doc": "string",
+    "update": "DocUpdate"
   },
   "ServerMsg.pong": {
     "t": "'pong'",

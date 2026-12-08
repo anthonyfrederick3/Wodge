@@ -89,7 +89,6 @@ interface User {
   accountPub: string;
   passphrase: string | null;
   recoveryKey: string;
-  /** Set while an admin has ended this identity and a new one may replace it. */
   enrollment?: string;
   devices: Device[];
   items: Map<string, StoredItem>;
@@ -110,7 +109,6 @@ export class MemoryBrowser {
 
 export class MemoryServer {
   readonly users = new Map<string, User>();
-  /** User ids of named server admins. */
   readonly admins = new Set<string>();
   readonly files = new Map<string, StoredFile>();
   readonly clients = new Set<MemoryClient>();

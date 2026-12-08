@@ -51,6 +51,14 @@ pub struct User {
     pub recovery_wrapped_ak: String,
     /// Ed25519 public key that certifies this account's devices.
     pub account_pub: String,
+    pub box_pub: String,
+    pub box_sig: String,
+    #[serde(default)]
+    pub admin: bool,
+    #[serde(default)]
+    pub service: bool,
+    #[serde(default)]
+    pub disabled: bool,
     pub created: u64,
 }
 
@@ -91,7 +99,7 @@ pub struct DeviceReq {
     pub opks: Vec<OneTimeKey>,
 }
 
-fn normalize_username(raw: &str) -> ApiResult<String> {
+pub fn normalize_username(raw: &str) -> ApiResult<String> {
     let name = raw.trim().to_ascii_lowercase();
     let ok = (3..=32).contains(&name.len())
         && name.bytes().all(|c| {
@@ -107,7 +115,7 @@ fn normalize_username(raw: &str) -> ApiResult<String> {
 }
 
 /// Usernames are indexed by keyed hash, so they do not appear in storage paths.
-fn name_path(hk: &[u8; 32], name: &str) -> String {
+pub fn name_path(hk: &[u8; 32], name: &str) -> String {
     format!(
         "id/name/{}",
         hex::encode(hmac_sha256(hk, &[b"username", name.as_bytes()]))
@@ -118,7 +126,7 @@ pub fn load_user(tx: &Tx<'_>, uid: &str) -> ApiResult<Option<User>> {
     tx.get_json(&format!("id/user/{uid}"))
 }
 
-fn user_by_name(tx: &Tx<'_>, hk: &[u8; 32], name: &str) -> ApiResult<Option<User>> {
+pub fn user_by_name(tx: &Tx<'_>, hk: &[u8; 32], name: &str) -> ApiResult<Option<User>> {
     match tx.get(&name_path(hk, name))? {
         Some(uid) => load_user(tx, &String::from_utf8_lossy(&uid)),
         None => Ok(None),
@@ -140,6 +148,16 @@ pub fn device_ids(tx: &Tx<'_>, uid: &str) -> ApiResult<Vec<String>> {
         .into_iter()
         .map(|k| k[prefix.len()..].to_string())
         .collect())
+}
+
+pub fn drop_devices(tx: &Tx<'_>, uid: &str) -> ApiResult<Vec<String>> {
+    let ids = device_ids(tx, uid)?;
+    for did in &ids {
+        tx.del(&format!("id/device/{uid}/{did}"))?;
+        tx.del_prefix(&format!("id/opk/{did}/"))?;
+        tx.del_prefix(&format!("mq/{did}/"))?;
+    }
+    Ok(ids)
 }
 
 fn check_kdf(k: &Kdf) -> ApiResult<()> {
@@ -168,6 +186,8 @@ fn public_user(u: &User) -> dto::PublicUser {
         username: u.username.clone(),
         display_name: u.display_name.clone(),
         account_pub: u.account_pub.clone(),
+        box_pub: u.box_pub.clone(),
+        box_sig: u.box_sig.clone(),
     }
 }
 
@@ -264,6 +284,8 @@ pub struct RegisterReq {
     recovery_auth_pub: String,
     recovery_wrapped_ak: String,
     account_pub: String,
+    box_pub: String,
+    box_sig: String,
     device: DeviceReq,
 }
 
@@ -307,7 +329,15 @@ pub async fn register(
         }
     };
     unb64_n::<32>(&req.recovery_auth_pub)?;
-    unb64_n::<32>(&req.account_pub)?;
+    let account_pub = unb64_n::<32>(&req.account_pub)?;
+    let mut box_msg = b"airlock-box-v1".to_vec();
+    box_msg.extend_from_slice(&account_pub);
+    box_msg.extend_from_slice(&unb64_n::<32>(&req.box_pub)?);
+    if !verify_sig(&account_pub, &box_msg, &unb64_n::<64>(&req.box_sig)?) {
+        return Err(ApiError::bad(
+            "the encryption key is not signed by the account key",
+        ));
+    }
     check_wrapped(&req.recovery_wrapped_ak)?;
     let display_name: String = req
         .display_name
@@ -326,8 +356,16 @@ pub async fn register(
     let (token, session, user) = st.tx(|tx| {
         let name_key = name_path(&hk, &username);
         let old = user_by_name(tx, &hk, &username)?;
+        let mut invite = None;
         let uid = match (&old, &req.enrollment_code) {
-            (None, None) => random_id(),
+            (None, None) => {
+                if oidc.is_none() && crate::admin::policy(&st, tx)?.registration != "open" {
+                    return Err(ApiError::Forbidden(
+                        "An admin has to create your account first.",
+                    ));
+                }
+                random_id()
+            }
             (Some(old), Some(code)) => {
                 let reset: Reset = tx
                     .get_json(&format!("id/reset/{}", old.id))?
@@ -347,20 +385,31 @@ pub async fn register(
                     return Err(ApiError::Unauthorized);
                 }
                 tx.del(&format!("id/reset/{}", old.id))?;
+                crate::rooms::forget_identity(tx, &old.id)?;
                 old.id.clone()
             }
             (Some(_), None) => return Err(ApiError::Conflict("username_taken", json!({}))),
-            (None, Some(_)) => return Err(ApiError::Unauthorized),
+            (None, Some(code)) => {
+                invite = Some(crate::admin::take_invite(tx, &hk, &username, code)?);
+                random_id()
+            }
         };
         if let Some(grant) = &oidc {
             bind_oidc(tx, &uid, &grant.binding)?;
         }
+        let first = st.cfg.dev && old.is_none() && tx.count("id/user/")? == 0;
         let user = User {
             id: uid,
             username: username.clone(),
             display_name: old
                 .as_ref()
                 .map(|u| u.display_name.clone())
+                .or_else(|| {
+                    invite
+                        .as_ref()
+                        .map(|i| i.display_name.trim().to_string())
+                        .filter(|n| !n.is_empty())
+                })
                 .unwrap_or_else(|| display_name.clone()),
             kdf: kdf.clone(),
             auth_pub: auth_pub.clone(),
@@ -368,6 +417,14 @@ pub async fn register(
             wrapped_ak: wrapped_ak.clone(),
             recovery_wrapped_ak: req.recovery_wrapped_ak.clone(),
             account_pub: req.account_pub.clone(),
+            box_pub: req.box_pub.clone(),
+            box_sig: req.box_sig.clone(),
+            admin: first
+                || old.as_ref().is_some_and(|u| u.admin)
+                || invite.as_ref().is_some_and(|i| i.admin),
+            service: old.as_ref().is_some_and(|u| u.service)
+                || invite.as_ref().is_some_and(|i| i.service),
+            disabled: old.as_ref().is_some_and(|u| u.disabled),
             created: old.as_ref().map(|u| u.created).unwrap_or_else(now_ms),
         };
         tx.put_json(&format!("id/user/{}", user.id), &user)?;
@@ -519,7 +576,8 @@ pub async fn auth_finish(
         let Some(user) = user_by_name(tx, &hk, &username)? else {
             return Ok(None);
         };
-        if tx.get(&format!("id/reset/{}", user.id))?.is_some()
+        if user.disabled
+            || tx.get(&format!("id/reset/{}", user.id))?.is_some()
             || (method == "passphrase" && user.wrapped_ak.is_empty())
         {
             return Ok(None);
@@ -734,6 +792,7 @@ pub async fn add_device(
         auth::require_current(tx, &session)?;
         let user = load_user(tx, &session.uid)?.ok_or(ApiError::Unauthorized)?;
         let device = store_device(tx, &user, &req.device)?;
+        crate::rooms::check_rooms_of(tx, &user.id)?;
         auth::revoke(tx, &session)?;
         let issued = auth::issue(tx, &user.id, Some(&device.id), false, &session.method, ttl)?;
         audit::record(
@@ -976,10 +1035,12 @@ pub struct ResetReq {
     username: String,
 }
 
-fn is_admin(st: &AppState, user: &User) -> bool {
-    st.cfg
-        .admin_keys
-        .contains(&format!("{}:{}", user.id, user.account_pub))
+pub fn is_admin(st: &AppState, user: &User) -> bool {
+    user.admin
+        || st
+            .cfg
+            .admin_keys
+            .contains(&format!("{}:{}", user.id, user.account_pub))
 }
 
 pub async fn reprovision(
@@ -1008,12 +1069,7 @@ pub async fn reprovision(
                 "Recover a server admin through the deployment operator.",
             ));
         }
-        let ids = device_ids(tx, &user.id)?;
-        for did in &ids {
-            tx.del(&format!("id/device/{}/{did}", user.id))?;
-            tx.del_prefix(&format!("id/opk/{did}/"))?;
-            tx.del_prefix(&format!("mq/{did}/"))?;
-        }
+        let ids = drop_devices(tx, &user.id)?;
         auth::revoke_matching(tx, &user.id, None, None)?;
         tx.put_json(
             &format!("id/reset/{}", user.id),
@@ -1023,12 +1079,11 @@ pub async fn reprovision(
             },
         )?;
         let detail = json!({ "actor": admin.id, "target": user.id, "devices_revoked": ids.len() });
-        audit::record(
+        audit::system(
             tx,
             &hk,
-            &admin.id,
+            &session,
             "account_reprovision_requested",
-            session.did.as_deref(),
             ip.0,
             detail.clone(),
         )?;

@@ -71,7 +71,21 @@ pub fn record(
     tx.put_json(&head_path, &(hash, n + 1))
 }
 
-fn tail(tx: &Tx<'_>, chain: &str, max: u64) -> ApiResult<AuditLog> {
+pub fn system(
+    tx: &Tx<'_>,
+    hk: &[u8; 32],
+    session: &Session,
+    kind: &str,
+    ip: Option<IpAddr>,
+    mut detail: Value,
+) -> ApiResult<()> {
+    let did = session.did.as_deref();
+    record(tx, hk, &session.uid, kind, did, ip, detail.clone())?;
+    detail["actor"] = json!(session.uid);
+    record(tx, hk, SYSTEM, kind, did, ip, detail)
+}
+
+pub fn tail(tx: &Tx<'_>, chain: &str, max: u64) -> ApiResult<AuditLog> {
     let head: Option<(String, u64)> = tx.get_json(&format!("audit/h/{chain}"))?;
     let (head_hash, count) = head.unwrap_or_else(|| (GENESIS.to_string(), 0));
     let prefix = format!("audit/e/{chain}/");

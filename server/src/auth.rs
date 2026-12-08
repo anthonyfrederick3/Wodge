@@ -53,7 +53,7 @@ impl Session {
         if now_ms().saturating_sub(self.issued) <= FRESH_MS {
             Ok(())
         } else {
-            Err(ApiError::Forbidden("Sign in again to make this change."))
+            Err(ApiError::Reauthenticate)
         }
     }
 }

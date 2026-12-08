@@ -41,7 +41,6 @@ export interface Unlocked {
   store: SealedStore;
   local: SessionKV;
   expires: number;
-  /** Named server admin, as the server last said. */
   isAdmin?: boolean;
 }
 

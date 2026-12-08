@@ -24,6 +24,7 @@ pub struct Config {
     pub web_dir: PathBuf,
     pub dev: bool,
     pub passphrase: bool,
+    pub open_registration: bool,
     pub oidc: Option<crate::oidc::Settings>,
     pub admin_keys: Vec<String>,
     pub runtime: RuntimeConfig,
@@ -121,6 +122,12 @@ impl Config {
         let dev = flag("ASTRONOTE_DEV", false)?;
         validate_listener(addr, dev, flag("ASTRONOTE_TLS_PROXY", false)?)?;
         let passphrase = flag("ASTRONOTE_PASSPHRASE", true)?;
+        let open_registration = match var("ASTRONOTE_REGISTRATION")?.as_deref() {
+            Some("open") => true,
+            Some("invite") => false,
+            None => dev,
+            _ => anyhow::bail!("ASTRONOTE_REGISTRATION must be open or invite"),
+        };
         let required = |name| {
             var(name)?
                 .filter(|value| !value.is_empty())
@@ -171,6 +178,7 @@ impl Config {
                 .into(),
             dev,
             passphrase,
+            open_registration,
             oidc,
             admin_keys,
             max_chunk: scaled("ASTRONOTE_MAX_CHUNK_MB", 16, 1024 * 1024, 1024)?
@@ -198,6 +206,7 @@ impl Config {
             web_dir: dir.join("web"),
             dev: false,
             passphrase: true,
+            open_registration: true,
             oidc: None,
             admin_keys: Vec::new(),
             runtime: RuntimeConfig {

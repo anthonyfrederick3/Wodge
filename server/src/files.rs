@@ -184,6 +184,7 @@ pub async fn create(
     let scope = match req.scope.as_deref() {
         None | Some("drive") => "drive",
         Some("transfer") => "transfer",
+        Some("room") => "room",
         _ => return Err(ApiError::bad("unknown scope")),
     };
     let created = now_ms();

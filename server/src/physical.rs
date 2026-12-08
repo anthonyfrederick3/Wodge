@@ -140,6 +140,24 @@ pub fn kv_list(
     Ok(out)
 }
 
+pub fn kv_tail(
+    c: &Connection,
+    prefix: &str,
+    before: Option<&str>,
+    limit: usize,
+) -> rusqlite::Result<Vec<(String, Vec<u8>)>> {
+    let end = before.map_or_else(|| prefix_end(prefix), str::to_owned);
+    let mut st = c.prepare_cached(
+        "SELECT path, value FROM kv WHERE path >= ?1 AND path < ?2 ORDER BY path DESC LIMIT ?3",
+    )?;
+    let rows = st.query_map(params![prefix, end, limit as i64], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    let mut out: Vec<(String, Vec<u8>)> = rows.collect::<rusqlite::Result<_>>()?;
+    out.reverse();
+    Ok(out)
+}
+
 pub fn kv_keys(c: &Connection, prefix: &str) -> rusqlite::Result<Vec<String>> {
     let mut st =
         c.prepare_cached("SELECT path FROM kv WHERE path >= ?1 AND path < ?2 ORDER BY path")?;

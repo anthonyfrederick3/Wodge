@@ -1,15 +1,4 @@
-//! Message delivery. The server is a relay and a queue: it accepts one
-//! ciphertext per recipient device, stores each until that device confirms
-//! receipt, and pushes it over the device's WebSocket if one is open.
-//!
-//! As in Wire, the sender encrypts separately for every device of the
-//! recipient and for their own other devices. The server checks that list
-//! against the devices it knows. If it is out of date the message is refused
-//! and the reply says which devices are missing or gone, so the client can fix
-//! its sessions and send again.
-
 use axum::{
-    Json,
     extract::{
         State, WebSocketUpgrade,
         ws::{Message, WebSocket},
@@ -17,27 +6,27 @@ use axum::{
     response::Response,
 };
 use futures_util::{SinkExt, StreamExt};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashSet;
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-use crate::auth::Session;
-use crate::dto::{DeviceMismatch, Sent, ServerMsg};
-use crate::error::{ApiError, ApiJson, ApiResult};
-use crate::identity::{device_ids, load_user};
+use crate::dto::{Delivery, Sent, ServerMsg};
+use crate::error::{ApiError, ApiResult};
+use crate::rooms::Item;
 use crate::state::{AppState, Conn};
-use crate::util::{check_id, now_ms};
+use crate::util::now_ms;
 
-/// Largest ciphertext for one device, base64 characters.
-const MAX_CIPHERTEXT: usize = 256 * 1024;
-const MAX_RECIPIENT_DEVICES: usize = 32;
-pub const QUEUE_TTL_MS: u64 = 30 * 24 * 3_600_000;
+pub const QUEUE_TTL_MS: u64 = 90 * 24 * 3_600_000;
+const DEDUPE_TTL_MS: u64 = 7 * 24 * 3_600_000;
 const PAGE: usize = 200;
+const MAX_WATCHED: usize = 32;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Envelope {
     pub id: String,
+    pub room: String,
     pub from_user: String,
     pub from_device: String,
     pub ct: String,
@@ -45,126 +34,23 @@ pub struct Envelope {
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct SendReq {
-    /// The other user in the conversation.
-    pub peer: String,
-    /// user id -> device id -> ciphertext
-    pub recipients: HashMap<String, HashMap<String, String>>,
-}
-
-pub fn send(st: &AppState, session: &Session, req: SendReq) -> ApiResult<Sent> {
-    let did = session.device()?;
-    check_id(&req.peer)?;
-    let mut total = 0usize;
-    for (uid, devices) in &req.recipients {
-        check_id(uid)?;
-        for (device, ct) in devices {
-            check_id(device)?;
-            if ct.len() > MAX_CIPHERTEXT {
-                return Err(ApiError::TooLarge);
-            }
-            total += 1;
-        }
-    }
-    if total > MAX_RECIPIENT_DEVICES {
-        return Err(ApiError::bad("too many recipient devices"));
-    }
-
-    let (id, ts) = st.next_id();
-    let deliveries = st.tx(|tx| {
-        crate::auth::require_current(tx, session)?;
-        if load_user(tx, &req.peer)?.is_none() {
-            return Err(ApiError::NotFound);
-        }
-        // Who must receive this: every device of the peer, and every other
-        // device of the sender.
-        let mut expected: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
-        expected
-            .entry(req.peer.as_str())
-            .or_default()
-            .extend(device_ids(tx, &req.peer)?);
-        expected
-            .entry(session.uid.as_str())
-            .or_default()
-            .extend(device_ids(tx, &session.uid)?);
-        if let Some(own) = expected.get_mut(session.uid.as_str()) {
-            own.remove(did);
-        }
-
-        let mut diff = DeviceMismatch::default();
-        for (uid, devices) in &expected {
-            let given = req.recipients.get(*uid);
-            let absent: Vec<String> = devices
-                .iter()
-                .filter(|d| !given.is_some_and(|g| g.contains_key(*d)))
-                .cloned()
-                .collect();
-            if !absent.is_empty() {
-                diff.missing.insert((*uid).to_string(), absent);
-            }
-        }
-        for (uid, devices) in &req.recipients {
-            let known = expected.get(uid.as_str());
-            let gone: Vec<String> = devices
-                .keys()
-                .filter(|d| !known.is_some_and(|k| k.contains(*d)))
-                .cloned()
-                .collect();
-            if !gone.is_empty() {
-                diff.deleted.insert(uid.clone(), gone);
-            }
-        }
-        if !diff.missing.is_empty() || !diff.deleted.is_empty() {
-            return Err(ApiError::Mismatch(serde_json::to_value(diff)?));
-        }
-
-        let mut out = Vec::with_capacity(total);
-        for devices in req.recipients.values() {
-            for (device, ct) in devices {
-                let envelope = Envelope {
-                    id: id.clone(),
-                    from_user: session.uid.clone(),
-                    from_device: did.to_string(),
-                    ct: ct.clone(),
-                    ts,
-                };
-                tx.put_json(&format!("mq/{device}/{id}"), &envelope)?;
-                out.push((device.clone(), envelope));
-            }
-        }
-        Ok(out)
-    })?;
-
-    // Stored first, pushed second: a device that is offline, or whose socket
-    // drops right now, finds the message in its queue when it reconnects.
-    for (device, envelope) in deliveries {
-        st.push(&device, &ServerMsg::Msg { env: envelope });
-    }
-    Ok(Sent { id, ts })
-}
-
-pub async fn send_http(
-    State(st): State<AppState>,
-    session: Session,
-    ApiJson(req): ApiJson<SendReq>,
-) -> ApiResult<Json<Sent>> {
-    send(&st, &session, req).map(Json)
-}
-
-// ------------------------------------------------------------- WebSocket
-
-#[derive(Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum ClientMsg {
-    /// First frame on every connection. The token is not put in the URL,
-    /// where it would end up in logs.
-    Auth { token: String },
-    /// These envelopes were decrypted and stored; drop them from the queue.
-    Ack { ids: Vec<String> },
-    Send {
-        rid: u64,
-        peer: String,
-        recipients: HashMap<String, HashMap<String, String>>,
+    Auth {
+        token: String,
+    },
+    Ack {
+        ids: Vec<String>,
+    },
+    Signal {
+        room: String,
+        doc: Option<String>,
+        ct: String,
+    },
+    Watch {
+        room: String,
+        doc: String,
+        on: bool,
     },
     Ping {
         #[serde(default)]
@@ -177,7 +63,7 @@ fn text(msg: ServerMsg) -> Message {
 }
 
 pub async fn ws_handler(ws: WebSocketUpgrade, State(st): State<AppState>) -> Response {
-    ws.max_message_size(2 << 20)
+    ws.max_message_size(256 << 10)
         .on_upgrade(move |socket| run(socket, st))
 }
 
@@ -207,8 +93,6 @@ async fn run(socket: WebSocket, st: AppState) {
         }
     };
 
-    // All writes go through one channel so pushes from other requests and
-    // replies from this loop cannot interleave inside a frame.
     let (out, mut outbox) = unbounded_channel::<Message>();
     let conn_id = st.next_conn_id();
     if let Some(previous) = st.conns.insert(
@@ -217,6 +101,7 @@ async fn run(socket: WebSocket, st: AppState) {
             id: conn_id,
             uid: session.uid.clone(),
             tx: out.clone(),
+            watching: Mutex::new(HashSet::new()),
         },
     ) {
         let _ = previous.tx.send(text(ServerMsg::Replaced));
@@ -248,7 +133,6 @@ async fn run(socket: WebSocket, st: AppState) {
             Message::Close(_) => break,
             _ => continue,
         };
-        // A revoked or expired session ends the connection.
         if st.session_for_hash(&session.hash).is_none() {
             break;
         }
@@ -263,26 +147,30 @@ async fn run(socket: WebSocket, st: AppState) {
                     Ok(())
                 });
             }
-            Ok(ClientMsg::Send {
-                rid,
-                peer,
-                recipients,
-            }) => {
-                let reply = match send(&st, &session, SendReq { peer, recipients }) {
-                    Ok(sent) => ServerMsg::Sent { rid, sent },
-                    Err(e) => ServerMsg::Failed {
-                        rid,
-                        error: e.body(),
-                    },
-                };
-                let _ = out.send(text(reply));
+            Ok(ClientMsg::Signal { room, doc, ct }) => {
+                if st.limiter.hit(&format!("signal:{did}"), 2400, 60_000) {
+                    let _ = crate::rooms::signal(&st, &session, &room, doc, ct);
+                }
+            }
+            Ok(ClientMsg::Watch { room, doc, on }) => {
+                let allowed = !on
+                    || st
+                        .tx(|tx| crate::docs::watchable(tx, &room, &doc, &session.uid))
+                        .is_ok();
+                if let Some(conn) = st.conns.get(&did).filter(|c| c.id == conn_id) {
+                    let mut watching = conn.watching.lock();
+                    if !on {
+                        watching.remove(&doc);
+                    } else if allowed && watching.len() < MAX_WATCHED {
+                        watching.insert(doc);
+                    }
+                }
             }
             Ok(ClientMsg::Ping { n }) => {
                 let _ = out.send(text(ServerMsg::Pong { n, time: now_ms() }));
             }
             Ok(ClientMsg::Auth { .. }) => {}
             Err(e) => {
-                // Say so, rather than leaving the client waiting for an answer.
                 let _ = out.send(text(ServerMsg::Invalid {
                     message: format!("unreadable frame: {e}"),
                 }));
@@ -295,21 +183,26 @@ async fn run(socket: WebSocket, st: AppState) {
     let _ = writer.await;
 }
 
-/// Send everything waiting in this device's queue, oldest first.
 fn drain(st: &AppState, did: &str, out: &UnboundedSender<Message>) -> ApiResult<()> {
     let prefix = format!("mq/{did}/");
     let cutoff = now_ms().saturating_sub(QUEUE_TTL_MS);
     let mut after: Option<String> = None;
     loop {
-        let page: Vec<(String, Envelope)> =
-            st.tx(|tx| tx.list_json(&prefix, after.as_deref(), PAGE))?;
-        let fetched = page.len();
-        after = page.last().map(|(key, _)| key.clone());
-        let items: Vec<Envelope> = page
-            .into_iter()
-            .map(|(_, e)| e)
-            .filter(|e| e.ts >= cutoff)
-            .collect();
+        let (fetched, last, items) = st.tx(|tx| {
+            let page: Vec<(String, Envelope)> = tx.list_json(&prefix, after.as_deref(), PAGE)?;
+            let fetched = page.len();
+            let last = page.last().map(|(key, _)| key.clone());
+            let mut items = Vec::with_capacity(fetched);
+            for (_, env) in page {
+                if env.ts >= cutoff {
+                    let item: Option<Item> =
+                        tx.get_json(&format!("rm/t/{}/{}", env.room, env.id))?;
+                    items.push(Delivery { env, item });
+                }
+            }
+            Ok((fetched, last, items))
+        })?;
+        after = last;
         if !items.is_empty() {
             let _ = out.send(text(ServerMsg::Batch { items }));
         }
@@ -321,13 +214,11 @@ fn drain(st: &AppState, did: &str, out: &UnboundedSender<Message>) -> ApiResult<
     Ok(())
 }
 
-/// Delete queued messages older than the retention period.
 pub fn sweep_expired(st: &AppState) -> ApiResult<usize> {
     let cutoff = now_ms().saturating_sub(QUEUE_TTL_MS);
     st.tx(|tx| {
         let mut removed = 0;
         for key in tx.keys("mq/")? {
-            // mq/<device>/<13-digit milliseconds><6-digit counter>
             let ts = key
                 .rsplit('/')
                 .next()
@@ -336,6 +227,12 @@ pub fn sweep_expired(st: &AppState) -> ApiResult<usize> {
             if ts.is_some_and(|ts| ts < cutoff) {
                 tx.del(&key)?;
                 removed += 1;
+            }
+        }
+        let cutoff = now_ms().saturating_sub(DEDUPE_TTL_MS);
+        for (key, sent) in tx.list_json::<Sent>("rm/mid/", None, usize::MAX >> 1)? {
+            if sent.ts < cutoff {
+                tx.del(&key)?;
             }
         }
         Ok(removed)
