@@ -2,7 +2,8 @@
 #
 # Policy: CI fails on any UN-triaged advisory (see .github/workflows/security.yml). Every
 # entry below is a TRANSITIVE advisory we cannot fix directly (it belongs to Tauri's or
-# matrix-sdk's dependency tree, not our code) AND is non-exploitable in our context. Each
+# matrix-sdk's dependency tree, not our code) AND is non-exploitable in our context, unless
+# its reason starts with "ACCEPTED RISK" (reachable, deferred to the matrix-sdk bump). Each
 # has a justification so a scanner review (SonarQube / Trivy / a NIAP evaluator) sees an
 # acknowledged, reasoned exception rather than a silent ignore. Re-evaluate on every Tauri /
 # matrix-sdk bump — the goal is to shrink this list, not grow it.
@@ -10,72 +11,13 @@
 # NOTE: `ignoreUntil` is intentionally omitted so these never silently expire; a bump that
 # drops the crate is what removes the entry.
 
-# ── Tauri 2 Linux GTK backend (webkit2gtk) — gtk-rs 0.18 stack ──────────────────────────
-# Transitive via Tauri's LINUX desktop backend only; NOT compiled for macOS/Windows/mobile
-# targets, and never called from our code (the webview is the OS browser engine, not gtk).
-# gtk-rs 0.18 is unmaintained (project moved to 0.20+); Tauri 2 still pins 0.18. Tracked to
-# clear when Tauri bumps its gtk-rs deps.
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0429" # glib 0.18 — the one scored advisory (Medium 6.9): VariantStrIter unsoundness, fixed in glib 0.20.
-reason = "Transitive via Tauri Linux gtk backend; not compiled on our macOS/Windows targets; unreachable from app code. Fixed in glib 0.20 (gated on a Tauri gtk-rs bump)."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0413" # atk — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0416" # atk-sys — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0412" # gdk — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0418" # gdk-sys — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0411" # gdkwayland-sys — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0417" # gdkx11 — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0414" # gdkx11-sys — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0415" # gtk — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0420" # gtk-sys — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0419" # gtk3-macros — unmaintained
-reason = "Tauri Linux gtk-rs 0.18 stack; unmaintained, Linux-target-only, not reachable from app code."
-
 # ── Build-time proc-macros — not in the shipped binary ──────────────────────────────────
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0388" # derivative — unmaintained
 reason = "Build-time proc-macro (transitive); code runs at compile time only, not in the shipped binary."
 [[IgnoredVulns]]
-id = "RUSTSEC-2024-0370" # proc-macro-error — unmaintained
-reason = "Build-time proc-macro (transitive); compile-time only, not in the shipped binary."
-[[IgnoredVulns]]
 id = "RUSTSEC-2026-0173" # proc-macro-error2 — unmaintained
 reason = "Build-time proc-macro (transitive); compile-time only, not in the shipped binary."
-
-# ── Unmaintained unic-* unicode crates (transitive) ─────────────────────────────────────
-[[IgnoredVulns]]
-id = "RUSTSEC-2025-0081" # unic-char-property — unmaintained
-reason = "Transitive unmaintained unicode crate; advisory is unmaintained-status, no known exploit, no successor version in the tree."
-[[IgnoredVulns]]
-id = "RUSTSEC-2025-0075" # unic-char-range — unmaintained
-reason = "Transitive unmaintained unicode crate; advisory is unmaintained-status, no known exploit, no successor version in the tree."
-[[IgnoredVulns]]
-id = "RUSTSEC-2025-0080" # unic-common — unmaintained
-reason = "Transitive unmaintained unicode crate; advisory is unmaintained-status, no known exploit, no successor version in the tree."
-[[IgnoredVulns]]
-id = "RUSTSEC-2025-0100" # unic-ucd-ident — unmaintained
-reason = "Transitive unmaintained unicode crate; advisory is unmaintained-status, no known exploit, no successor version in the tree."
-[[IgnoredVulns]]
-id = "RUSTSEC-2025-0098" # unic-ucd-version — unmaintained
-reason = "Transitive unmaintained unicode crate; advisory is unmaintained-status, no known exploit, no successor version in the tree."
 
 # ── bitmaps 3.2.1 (transitive via matrix-sdk's imbl immutable collections) ───────────────
 # Chain: matrix-sdk / matrix-sdk-ui → eyeball-im → imbl → bitmaps. imbl pins bitmaps ^3 and
@@ -88,6 +30,37 @@ reason = "Transitive via matrix-sdk → imbl → bitmaps; imbl never feeds untru
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0247" # bitmaps — unmaintained
 reason = "Transitive via matrix-sdk → imbl → bitmaps; unmaintained-status advisory with no successor release. Gated on a matrix-sdk/imbl bump off bitmaps."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0510"
+reason = "ACCEPTED RISK: vodozemac 0.10 panics on a malformed Ed25519 key, and keys come from other Matrix users, so a malicious user or server could crash the native client (denial of service only). Fixed in vodozemac 0.11.2, which needs matrix-sdk 0.19+ (Rust 1.96)."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0588"
+reason = "ACCEPTED RISK: ruma mxc:// validation can panic on a server name over 249 bytes, and mxc URIs arrive in room events (denial of service only). Fixed in ruma-identifiers-validation 0.13, gated on the matrix-sdk bump."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0589"
+reason = "ACCEPTED RISK: ruma key ID validation can panic on a non-ASCII algorithm over 255 bytes, and key IDs come from other users and servers (denial of service only). Fixed in ruma-identifiers-validation 0.14, gated on the matrix-sdk bump."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0451"
+reason = "ACCEPTED RISK: vodozemac 0.10 leaves old Olm ratchet keys in freed memory, which weakens forward secrecy if an attacker can already read process memory. Fixed in vodozemac 0.11.2, gated on the matrix-sdk bump."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0318"
+reason = "matrix-sdk-crypto 0.17 can panic when custom to-device messages are encrypted with IdentityBasedStrategy; app code sends no custom to-device messages. Fixed in 0.19."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+reason = "curve25519-dalek 4.1.3 is only affected when built with nightly Rust on its AVX-512 backend; CI and release builds use stable. Fixed in 5.1.0, gated on the matrix-sdk bump."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0292"
+reason = "imbl-sized-chunks 0.1.3 double-frees only if an element's Drop panics; transitive via matrix-sdk's imbl collections, and app code does not use it directly. Fixed in 0.2.0, gated on the matrix-sdk bump."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0459"
+reason = "Bundled SQLite can leak process memory when opening a crafted database and -wal pair; the app only opens its own store in the user's app-data directory. Fixed in libsqlite3-sys 0.39, gated on the matrix-sdk bump."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0319"
+reason = "anymap2 is unmaintained, with no known vulnerability and no fixed release; transitive via matrix-sdk."
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "chrono is unmaintained, with no known vulnerability and no fixed release; transitive via matrix-sdk-ui and oauth2."
 
 # --- lodash-es / nanoid (transitive via Excalidraw's mermaid parser) -----------
 # FIXED via package.json `overrides`, not ignored: the chain (excalidraw →

@@ -29,7 +29,7 @@ services:
     volumes:
       - ./jam-postgres-data:/var/lib/postgresql/data
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     restart: unless-stopped
 
   # Dev/reference IdP. A production deployment brings its own — nothing in app
@@ -62,7 +62,7 @@ services:
       # Subject stability is a spec invariant (7.11); dev has to honour it too.
       - ./keycloak-data:/opt/keycloak/data/h2
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     restart: unless-stopped
 
   # Custody store for the workspace tier: document bytes, session keys and the ACL.
@@ -77,7 +77,7 @@ services:
       - ./workspace-postgres-data:/var/lib/postgresql/data
     ports:
       # 5434 is taken by the sibling penpot-local stack on this machine.
-      - "5435:5432"
+      - "127.0.0.1:5435:5432"
     restart: unless-stopped
 
   # The workspace editor. TWO origins are mandatory (main + sandbox); the sandbox is
@@ -131,7 +131,7 @@ services:
     volumes:
       - ./synapse-data:/data
     ports:
-      - "8008:8008"
+      - "127.0.0.1:8008:8008"
     restart: unless-stopped
     # No Docker-level healthcheck: the matrixdotorg/synapse image is
     # python:slim-based and ships no wget/curl/nc, so an in-container

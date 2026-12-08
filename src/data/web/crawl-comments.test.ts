@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, type Mock } from "vitest";
 import { Direction, type MatrixClient } from "matrix-js-sdk";
 import {
   crawlBoardComments,
@@ -252,7 +252,9 @@ describe("crawlBoardComments", () => {
       };
       const { client } = server([{ chunk: [encrypted] }]);
       // The SDK replaces the event's type and content once it decrypts.
-      (client.decryptEventIfNeeded as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (
+        client.decryptEventIfNeeded as unknown as Mock<(event: never) => Promise<void>>
+      ).mockImplementation(
         (event: { event: Record<string, unknown>; getRoomId: () => string | undefined }) => {
           // Decryption needs the room to find the session the event was
           // encrypted for, and `/messages` may omit `room_id` from the chunk.
@@ -315,7 +317,9 @@ describe("crawlBoardComments", () => {
     });
     const { client } = server([{ chunk: [encrypted("$1"), encrypted("$2"), encrypted("$3")] }]);
     let decrypted = 0;
-    (client.decryptEventIfNeeded as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
+    (
+      client.decryptEventIfNeeded as unknown as Mock<(event: never) => Promise<void>>
+    ).mockImplementation(() => {
       decrypted += 1;
       controller.abort();
       return Promise.resolve();

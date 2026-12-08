@@ -134,6 +134,27 @@ per-deployment value. **Smoke-test in a browser after any CSP change** — a CSP
 that's too strict fails closed (blank app), and only a real browser exercises
 the app's runtime resource loads.
 
+## Local network (LAN) deployment
+
+Serves the production bundle from this Mac to other machines on the same network,
+next to the normal dev stack. Needs `scripts/dev-up.sh` running (plus the design
+tier for design boards), and `caddy` and `mkcert` from Homebrew.
+
+```sh
+scripts/lan-up.sh           # start, or restart after the LAN address changes
+scripts/lan-up.sh --build   # rebuild from the current checkout, then restart
+scripts/lan-down.sh         # stop
+```
+
+The app is at `https://<lan-ip>:8443` and the git forge at `https://<lan-ip>:8444`.
+The bundle is served from `build/lan`, so other builds do not change the live site.
+`/lan-rootCA.pem` is the certificate other machines can trust to avoid a browser
+warning. Settings are in [`lan/config.json`](./lan/config.json).
+
+Documents (CryptPad) are off here because CryptPad is pinned to its `localtest.me`
+origins. The front does not proxy Synapse's admin API, so the server-admin console
+works only through the dev app.
+
 ## Jam boards: the sync relay tier
 
 Boards need one more service: the sync relay (`jam-sync/`) and its Postgres,

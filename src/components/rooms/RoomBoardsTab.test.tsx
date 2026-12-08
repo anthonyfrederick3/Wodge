@@ -104,12 +104,10 @@ const stubScreen = (wide: boolean): void => {
         matches: wide,
         media: query,
         onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
         dispatchEvent: vi.fn(),
-      }) as MediaQueryList,
+      }) as Partial<MediaQueryList> as MediaQueryList,
   );
 };
 

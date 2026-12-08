@@ -32,7 +32,7 @@ import type { Direction, RoomStateEvent } from "matrix-js-sdk";
  * the cast is only needed because the SDK types the parameter as its own
  * nominal string enum.
  */
-export const TIMELINE_FORWARDS = "f" as Direction;
+export const TIMELINE_FORWARDS = "f" as unknown as Direction;
 
 /** `EventType.RoomPowerLevels` — the room's permission state event. */
 export const ROOM_POWER_LEVELS_EVENT = "m.room.power_levels";
@@ -52,4 +52,4 @@ export const ROOM_MESSAGE_EVENT = "m.room.message";
  * only for the REAL enum, so the store's subscription tests fail too if this
  * copy stops matching.
  */
-export const SDK_ROOM_STATE_EVENTS = "RoomState.events" as RoomStateEvent.Events;
+export const SDK_ROOM_STATE_EVENTS = "RoomState.events" as unknown as RoomStateEvent.Events;

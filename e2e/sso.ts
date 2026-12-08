@@ -92,7 +92,7 @@ export async function signInViaSso(page: Page, username: string): Promise<void> 
   // no form to fill. That is correct single-sign-on behaviour, not a missing page,
   // and a helper that insists on the form fails every repeat login.
   const userField = popup.getByLabel(/username|email/i).first();
-  if (await userField.isVisible({ timeout: 10_000 }).catch(() => false)) {
+  if (await userField.isVisible().catch(() => false)) {
     await userField.fill(username);
     await popup
       .getByLabel(/password/i)
@@ -111,7 +111,7 @@ export async function signInViaSso(page: Page, username: string): Promise<void> 
   // the failure looks like SSO silently never completing.
   const consent = popup.getByRole("button", { name: /^continue$/i }).first();
   const consentLink = popup.getByRole("link", { name: /^continue$/i }).first();
-  if (await consent.isVisible({ timeout: 15_000 }).catch(() => false)) {
+  if (await consent.isVisible().catch(() => false)) {
     await consent.click();
   } else if (await consentLink.isVisible().catch(() => false)) {
     await consentLink.click();

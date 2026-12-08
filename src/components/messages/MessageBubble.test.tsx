@@ -735,15 +735,10 @@ describe("MessageBubble authenticity shields (E2EE)", () => {
   });
 
   it("renders a grey shield for a caveat, and none for a clean message", () => {
-    const { rerender, container } = renderBubble(
-      event({ shield: { colour: "grey", code: "authenticity_not_guaranteed" } }),
-      {},
-    );
+    renderBubble(event({ shield: { colour: "grey", code: "authenticity_not_guaranteed" } }), {});
     const shield = screen.getByRole("img", { name: /authenticity warning/i });
     expect(shield).toHaveAccessibleName(/can’t be guaranteed/i);
     expect(shield.className).not.toContain("text-danger");
-    void rerender;
-    void container;
   });
 
   it("shows no shield on an ordinary message", () => {

@@ -26,7 +26,7 @@
     // `paths` duplicates that in a second place which can silently disagree with the
     // manifest. Verified: typecheck, the full suite and the production build all pass
     // with no `paths`, and all three fail when an `exports` entry is missing.
-    "types": ["vitest/globals", "@testing-library/jest-dom"]
+    "types": ["node", "vitest/globals", "@testing-library/jest-dom"]
   },
   "include": ["src", "packages"]
 }

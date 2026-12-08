@@ -13,6 +13,7 @@ export default tseslint.config(
     // project, so the type-aware rules here can't resolve it. It gates itself.
     ignores: [
       "dist",
+      "build",
       "coverage",
       "node_modules",
       "src-tauri/target",

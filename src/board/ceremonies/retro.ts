@@ -303,7 +303,11 @@ export const createRetroFlows = ({
     // map is KEYED by the SDK's enum, which a plain string is not assignable to
     // however equal the values are — and the value is the one thing under our
     // control here, pinned in sdk-constants.test.ts.
-    await client.sendEvent(roomId, ROOM_MESSAGE_EVENT as EventType.RoomMessage, content as never);
+    await client.sendEvent(
+      roomId,
+      ROOM_MESSAGE_EVENT as unknown as EventType.RoomMessage,
+      content as never,
+    );
   };
 
   /**

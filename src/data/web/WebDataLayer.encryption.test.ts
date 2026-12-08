@@ -2,7 +2,7 @@
    -- The stubbed SDK methods are deliberately async without awaits, matching
    -- the real matrix-js-sdk shape. */
 
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi, type Mock } from "vitest";
 import { type MatrixClient } from "matrix-js-sdk";
 import {
   AllDevicesIsolationMode,
@@ -1485,7 +1485,7 @@ describe("WebDataLayer — device_id persistence (invisible reload)", () => {
     // before either resolves; alice resolves first (wins), bob is then superseded.
     let resolveAlice = (): void => undefined;
     let resolveBob = (): void => undefined;
-    const client = h.client as unknown as { loginRequest: ReturnType<typeof vi.fn> };
+    const client = h.client as unknown as { loginRequest: Mock<() => Promise<unknown>> };
     client.loginRequest
       .mockImplementationOnce(
         () =>

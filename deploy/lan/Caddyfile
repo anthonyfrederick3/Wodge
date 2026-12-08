@@ -1,0 +1,77 @@
+{
+	auto_https off
+	admin 127.0.0.1:2020
+	persist_config off
+	default_sni {$LAN_IP}
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$LAN_IP}:8443, https://localhost:8443 {
+	tls {$LAN_ROOT}/dev-certs/lan-cert.pem {$LAN_ROOT}/dev-certs/lan-key.pem
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy same-origin-allow-popups
+		-Server
+	}
+
+	@matrix path /_matrix/* /_synapse/client/*
+	handle @matrix {
+		reverse_proxy 127.0.0.1:8008
+	}
+
+	@blocked path /_synapse/* /.well-known/* /.vite/* *.map
+	handle @blocked {
+		respond 404
+	}
+
+	@jam path /jam-sync /jam-sync/*
+	handle @jam {
+		uri strip_prefix /jam-sync
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle /workspace/* {
+		reverse_proxy 127.0.0.1:8792
+	}
+
+	handle /design-assets/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	handle /config.json {
+		root * {$LAN_ROOT}/deploy/lan
+		header Cache-Control no-store
+		templates {
+			mime application/json
+		}
+		file_server
+	}
+
+	handle /lan-rootCA.pem {
+		root * {$LAN_ROOT}/dev-certs
+		header Content-Type application/x-x509-ca-cert
+		file_server
+	}
+
+	handle {
+		root * {$LAN_ROOT}/build/lan
+		encode zstd gzip
+		header X-Frame-Options DENY
+		header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'; frame-src 'self' https://{$LAN_IP}:8444; connect-src 'self' https://{$LAN_IP}:8444"
+		header Cache-Control no-store
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+https://{$LAN_IP}:8444 {
+	tls {$LAN_ROOT}/dev-certs/lan-cert.pem {$LAN_ROOT}/dev-certs/lan-key.pem
+	reverse_proxy 127.0.0.1:8795
+}
