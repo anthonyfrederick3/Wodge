@@ -35,7 +35,7 @@ export function droppedFiles(data: DataTransfer | null): File[] {
   return out;
 }
 
-function transferLine(t: Transfer): string {
+export function transferLine(t: Transfer): string {
   const seconds = Math.max(0.001, ((t.finished ?? performance.now()) - t.started) / 1000);
   const rate = `${fmtBytes(t.done / seconds)}/s`;
   if (t.state === 'active') return `${fmtBytes(t.done)} of ${fmtBytes(t.size)} · ${rate}`;
