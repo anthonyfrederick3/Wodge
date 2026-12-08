@@ -1,0 +1,22 @@
+{
+  "name": "@chat/engine-jam",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./excalidraw": "./src/mount.tsx",
+    "./export": "./src/export.ts"
+  },
+  "dependencies": {
+    "@board-kit/contracts": "*",
+    "@excalidraw/excalidraw": "0.18.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

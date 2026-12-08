@@ -1,0 +1,8 @@
+node_modules/
+dist/
+# Runtime output: sync state, the crypto store (holds decryption keys), and the
+# archive itself. NEVER commit these — they contain CUI / key material.
+data/
+*.ndjson
+.env
+*.tsbuildinfo

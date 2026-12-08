@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Chat cloud-face mark">
+  <defs>
+    <linearGradient id="g" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#5B8CFF"/>
+      <stop offset="55%" stop-color="#4A6EF7"/>
+      <stop offset="100%" stop-color="#7B5CFF"/>
+    </linearGradient>
+  </defs>
+  <!-- soft cloud / speech silhouette -->
+  <path
+    fill="url(#g)"
+    d="M256 64
+       C196 64 148 96 132 148
+       C96 156 72 186 72 224
+       C72 272 108 308 156 316
+       C164 360 204 392 256 392
+       C308 392 348 360 356 316
+       C404 308 440 272 440 224
+       C440 186 416 156 380 148
+       C364 96 316 64 256 64 Z
+       M210 392
+       C198 420 176 448 148 468
+       C188 456 222 432 242 400 Z"/>
+  <!-- calm pill eyes + smile (Studiyo cloud-face energy) -->
+  <rect x="176" y="208" width="52" height="28" rx="14" fill="#ffffff"/>
+  <rect x="284" y="208" width="52" height="28" rx="14" fill="#ffffff"/>
+  <path
+    d="M210 286 C230 318 282 318 302 286"
+    fill="none"
+    stroke="#ffffff"
+    stroke-width="18"
+    stroke-linecap="round"/>
+</svg>

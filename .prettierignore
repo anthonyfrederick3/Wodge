@@ -1,0 +1,19 @@
+dist
+coverage
+node_modules
+# Point-in-time report artifacts (generated HTML + its markdown), not living source.
+docs/audit
+src-tauri/target
+# Tauri build-generated schemas/capabilities (gitignored build artifacts).
+src-tauri/gen
+# Generated throwaway-Synapse config from the verification runbook (gitignored;
+# holds signing keys — never formatted, never committed).
+verification/data
+package-lock.json
+*.tsbuildinfo
+public/emojibase
+sbom.cdx.json
+# Generated design-research dossier (report HTML + shader JS + synthesis), like docs/audit.
+docs/design-research
+# Throwaway session-recording dumps that slipped into the tree — not source.
+omp-session-*.html

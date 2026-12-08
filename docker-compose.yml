@@ -1,0 +1,183 @@
+# Local Matrix homeserver for development.
+#
+# First-time setup:
+#   ./scripts/matrix-dev.sh
+#
+# That creates an admin/admin user automatically. Sign in at
+# http://localhost:5173 with:
+#   Server URL: http://localhost:8008
+#   Username:   admin
+#   Password:   admin
+#
+# The username is the localpart only — Matrix's m.id.user identifier
+# resolves against the homeserver. No @user:domain typing required.
+#
+# Data persists in ./synapse-data (gitignored). Delete that directory
+# (or run `./scripts/matrix-dev.sh reset`) to start clean.
+
+services:
+  # The relay's database, dev-sized. The relay itself runs on the HOST in dev
+  # (`cd jam-sync && npm run dev`) so its logs sit next to vite's; production
+  # composition ships with the deploy pipeline.
+  jam-postgres:
+    image: postgres:16-alpine
+    container_name: chat-jam-postgres-dev
+    environment:
+      - POSTGRES_USER=jam
+      - POSTGRES_PASSWORD=jam
+      - POSTGRES_DB=jam
+    volumes:
+      - ./jam-postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    oom_score_adj: -800
+    restart: unless-stopped
+
+  # Dev/reference IdP. A production deployment brings its own — nothing in app
+  # code may assume Keycloak specifically, so this stays a plain OIDC provider.
+  # The realm export is committed (deploy/keycloak/) so dev identity is
+  # reproducible rather than hand-clicked.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: chat-keycloak-dev
+    command: ["start-dev", "--import-realm", "--http-port=8081"]
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+      - KC_HTTP_ENABLED=true
+      # PIN the advertised hostname. In start-dev Keycloak otherwise derives it
+      # from the request Host, so a token fetched via `keycloak:8081` carries a
+      # different `iss` than one fetched via `localhost:8081` — and Synapse's
+      # issuer validation then fails depending on which path was used. Pinning
+      # makes `iss` always the browser-facing URL; Synapse reaches the backchannel
+      # endpoints by service name (see deploy/synapse/oidc-providers.example.yaml).
+      - KC_HOSTNAME=http://localhost:8081
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=false
+    volumes:
+      - ./deploy/keycloak:/opt/keycloak/data/import:ro
+      # PERSIST the embedded H2 database. Without this, recreating the container
+      # re-imports the realm and mints BRAND NEW user UUIDs — which are the `sub`
+      # claim, hence Synapse's external_id. Every existing binding would silently
+      # orphan, and the next SSO login would provision a SECOND account for the
+      # same human. Verified the hard way: alice's id changed on first recreate.
+      # Subject stability is a spec invariant (7.11); dev has to honour it too.
+      - ./keycloak-data:/opt/keycloak/data/h2
+    ports:
+      - "127.0.0.1:8081:8081"
+    oom_score_adj: -800
+    restart: unless-stopped
+
+  # Custody store for the workspace tier: document bytes, session keys and the ACL.
+  workspace-postgres:
+    image: postgres:16-alpine
+    container_name: chat-workspace-postgres-dev
+    environment:
+      - POSTGRES_USER=workspace
+      - POSTGRES_PASSWORD=workspace
+      - POSTGRES_DB=workspace
+    volumes:
+      - ./workspace-postgres-data:/var/lib/postgresql/data
+    ports:
+      # 5434 is taken by the sibling penpot-local stack on this machine.
+      - "127.0.0.1:5435:5432"
+    oom_score_adj: -800
+    restart: unless-stopped
+
+  # The workspace editor. TWO origins are mandatory (main + sandbox); the sandbox is
+  # what contains untrusted pad content, which is why they must differ. Fronted by
+  # `cryptpad-tls` because the app is a secure context and would refuse an http frame.
+  cryptpad:
+    image: cryptpad/cryptpad:version-2026.5.1
+    container_name: chat-cryptpad-dev
+    environment:
+      - CPAD_MAIN_DOMAIN=https://cryptpad.localtest.me:3220
+      - CPAD_SANDBOX_DOMAIN=https://cryptpad-sandbox.localtest.me:3221
+      # The entrypoint reads this to find the config; without it the image writes a
+      # default one and ignores the mount.
+      - CPAD_CONF=/cryptpad/config/config.js
+      # Sheets and slides are OnlyOffice-backed; without this they mount and then
+      # stall at "Loading…". Enabling it makes the container download OnlyOffice's
+      # web-apps bundle on first start, under ONLYOFFICE's own licence (AGPL-3.0):
+      # https://github.com/ONLYOFFICE/web-apps/blob/master/LICENSE.txt
+      # Upstream ships this commented out so the choice is explicit. Turned on
+      # deliberately for dev; a deployment should make the same call on purpose,
+      # and drop it if sheets/slides are out of scope.
+      - CPAD_INSTALL_ONLYOFFICE=yes
+    volumes:
+      # Mounted as a FILE, not a directory: a directory mount shadows the image's
+      # own config/ and hides the config.example.js its entrypoint copies from.
+      - ./deploy/cryptpad/config/config.js:/cryptpad/config/config.js:ro
+      - ./cryptpad-data/blob:/cryptpad/blob
+      - ./cryptpad-data/block:/cryptpad/block
+      - ./cryptpad-data/data:/cryptpad/data
+      - ./cryptpad-data/datastore:/cryptpad/datastore
+    restart: unless-stopped
+
+  cryptpad-tls:
+    image: nginx:alpine
+    container_name: chat-cryptpad-tls-dev
+    depends_on: [cryptpad]
+    volumes:
+      - ./deploy/cryptpad/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./dev-certs:/certs:ro
+    ports:
+      - "3220:3220"
+      - "3221:3221"
+    restart: unless-stopped
+
+  synapse:
+    image: matrixdotorg/synapse:latest
+    container_name: chat-synapse-dev
+    environment:
+      - SYNAPSE_SERVER_NAME=localhost
+      - SYNAPSE_REPORT_STATS=no
+    volumes:
+      - ./synapse-data:/data
+    ports:
+      - "127.0.0.1:8008:8008"
+    oom_score_adj: -800
+    restart: unless-stopped
+    # No Docker-level healthcheck: the matrixdotorg/synapse image is
+    # python:slim-based and ships no wget/curl/nc, so an in-container
+    # probe would always fail. scripts/matrix-dev.sh polls /health
+    # from the host instead, which doesn't depend on container tooling.
+
+  # The git forge (Forgejo) for the Activity → Git integration, dev-sized. The
+  # forge-gateway runs on the HOST in dev (`cd forge-gateway && npm run dev`) and
+  # fronts this instance (the browser never reaches Forgejo directly); production
+  # composition ships with the deploy pipeline.
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:11
+    container_name: chat-forgejo-dev
+    environment:
+      - FORGEJO__server__ROOT_URL=https://forge.localtest.me:8790/forge/
+      - FORGEJO__server__HTTP_PORT=3000
+      # Reverse-proxy SSO: the forge-gateway is the ONLY thing that can set
+      # X-WEBAUTH-USER (Forgejo is loopback-only), so Forgejo trusts it to assert
+      # the authenticated user, and auto-registers that user on first sight.
+      - FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION=true
+      - FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION_API=true
+      - FORGEJO__service__ENABLE_REVERSE_PROXY_AUTO_REGISTRATION=true
+      - FORGEJO__security__REVERSE_PROXY_AUTHENTICATION_USER=X-WEBAUTH-USER
+      - FORGEJO__security__REVERSE_PROXY_TRUSTED_PROXIES=127.0.0.0/8,::1/128
+      # Accept a human display name from the gateway (X-WEBAUTH-FULLNAME) at
+      # auto-registration, and show full names instead of the derived username
+      # handle throughout the UI.
+      - FORGEJO__service__ENABLE_REVERSE_PROXY_FULL_NAME=true
+      - FORGEJO__ui__DEFAULT_SHOW_FULL_NAME=true
+      # SQLite + install-lock so it boots ready (no install wizard) for dev.
+      - FORGEJO__database__DB_TYPE=sqlite3
+      - FORGEJO__security__INSTALL_LOCK=true
+    volumes:
+      - ./forgejo-data:/data
+      # Custom templates (tracked + reproducible), layered over the data volume.
+      # header.tmpl injects CSS that hides Forgejo's global chrome (#navbar +
+      # footer) so the /forge embed reads as a native "Git" surface — the app's
+      # Activity-hub nav replaces the global navigation, and repo-level tabs are
+      # left intact. Forgejo caches custom templates at boot: restart after edits.
+      - ./forgejo/custom/templates:/data/gitea/templates
+    # Loopback-only: the gateway (on the host) reaches Forgejo at 127.0.0.1:3000,
+    # but nothing off-box can hit Forgejo directly and bypass the gateway's auth.
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped

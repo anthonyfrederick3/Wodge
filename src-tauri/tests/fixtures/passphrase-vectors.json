@@ -1,0 +1,145 @@
+{
+  "_comment": "SHARED accept/reject vectors proving web (zxcvbn-ts) and native (the Rust zxcvbn crate) enforce the IDENTICAL recovery-passphrase policy (score >= 4 AND length >= 12), plus the exact 4S default-key descriptor bounds (Codex #4/#5). Both the Rust suite (src-tauri/src/crypto.rs) and the TS suite (wired by a later task) check this file. Passphrases are ASCII so byte/char/UTF-16 length all coincide. iv/mac are known-valid Matrix base64 (16 and 32 bytes).",
+  "passphrases": {
+    "accept": [
+      "correct horse battery staple vault 7",
+      "voyage-lantern-fossil-42-marigold",
+      "9!mQ2xr7pLzWvE4k}",
+      "Tr0ub4dour&3xplos1on-Kayak"
+    ],
+    "reject": [
+      "weak",
+      "password123",
+      "password1234",
+      "aaaaaaaaaaaa",
+      "qwertyuiop12",
+      "123456789012",
+      "letmein12345",
+      "Xk9!",
+      "Tr0ub4!9ZxQ"
+    ]
+  },
+  "descriptors": {
+    "accept": [
+      {
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8="
+      },
+      {
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=",
+        "passphrase": {
+          "algorithm": "m.pbkdf2",
+          "salt": "somereallylongsaltvalue1234",
+          "iterations": 500000,
+          "bits": 256
+        }
+      },
+      {
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=",
+        "passphrase": {
+          "algorithm": "m.pbkdf2",
+          "salt": "anothergoodsaltyvalue",
+          "iterations": 100000
+        }
+      }
+    ],
+    "reject": [
+      {
+        "_why": "no mac",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg=="
+      },
+      {
+        "_why": "no iv",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8="
+      },
+      {
+        "_why": "mac decodes to 16 bytes, not 32",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "xv5b6/p3ExEw++wTyfSHEg=="
+      },
+      {
+        "_why": "iv decodes to 32 bytes, not 16",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8="
+      },
+      {
+        "_why": "iv is not base64",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "!!!notbase64!!!",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8="
+      },
+      {
+        "_why": "wrong algorithm",
+        "algorithm": "m.secret_storage.v1.curve25519-aes-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8="
+      },
+      {
+        "_why": "iterations too low",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=",
+        "passphrase": {
+          "algorithm": "m.pbkdf2",
+          "salt": "somereallylongsaltvalue1234",
+          "iterations": 1,
+          "bits": 256
+        }
+      },
+      {
+        "_why": "iterations is not an integer",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=",
+        "passphrase": {
+          "algorithm": "m.pbkdf2",
+          "salt": "somereallylongsaltvalue1234",
+          "iterations": 500000.5
+        }
+      },
+      {
+        "_why": "salt under 16 UTF-8 bytes",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=",
+        "passphrase": {
+          "algorithm": "m.pbkdf2",
+          "salt": "shortsalt",
+          "iterations": 500000
+        }
+      },
+      {
+        "_why": "unknown passphrase kdf",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=",
+        "passphrase": {
+          "algorithm": "m.scrypt",
+          "salt": "somereallylongsaltvalue1234",
+          "iterations": 500000
+        }
+      },
+      {
+        "_why": "bits present but not 256",
+        "algorithm": "m.secret_storage.v1.aes-hmac-sha2",
+        "iv": "xv5b6/p3ExEw++wTyfSHEg==",
+        "mac": "ujBBbXahnTAMkmPUX2/0+VTfUh63pGyVRuBcDMgmJC8=",
+        "passphrase": {
+          "algorithm": "m.pbkdf2",
+          "salt": "somereallylongsaltvalue1234",
+          "iterations": 500000,
+          "bits": 128
+        }
+      }
+    ]
+  }
+}

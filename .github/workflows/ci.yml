@@ -1,0 +1,23 @@
+name: CI
+
+# Runs the reusable quality gate on every push to main + every PR. The gate
+# itself (checks + test + e2e) lives in gate.yml, shared with release.yml — so
+# there is ONE definition of "what must pass" and the two can't drift.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch/PR cancels the in-flight run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    uses: ./.github/workflows/gate.yml
+    secrets:
+      BOARD_KIT_TOKEN: ${{ secrets.BOARD_KIT_TOKEN }}

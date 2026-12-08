@@ -1,0 +1,16 @@
+# Trivy baselined exceptions. Each entry is a deliberate, reviewed acceptance —
+# NOT a blanket silence. Trivy blocks (exit-code 1) on everything else at
+# HIGH/CRITICAL for secrets + misconfig (see .github/workflows/security.yml).
+misconfigurations:
+  - id: AVD-DS-0002
+    # "Container should not run as root." Scoped to the Railway THROWAWAY/TEST
+    # deploy only:
+    #   - deploy/railway/Dockerfile.web       — a plain nginx test image (Railway)
+    #   - deploy/railway/synapse/Dockerfile   — a deliberately-root throwaway Synapse
+    #     for local/test; the audit marks it "must not ship further".
+    # The SHIPPED web image (deploy/Dockerfile) and the relay images
+    # (design-gateway, jam-sync) run non-root. Revisit if the Railway path ever
+    # becomes a production target.
+    paths:
+      - "deploy/railway/Dockerfile.web"
+      - "deploy/railway/synapse/Dockerfile"

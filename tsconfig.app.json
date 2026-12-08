@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedSideEffectImports": true,
+    "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": true,
+    // No `paths` aliases for workspace packages. With `moduleResolution: "bundler"`,
+    // TypeScript resolves `@chat/contracts/*` through the node_modules symlink and
+    // the package's own `exports` map — the same route Vite and Rollup take. Adding
+    // `paths` duplicates that in a second place which can silently disagree with the
+    // manifest. Verified: typecheck, the full suite and the production build all pass
+    // with no `paths`, and all three fail when an `exports` entry is missing.
+    "types": ["node", "vitest/globals", "@testing-library/jest-dom"]
+  },
+  "include": ["src", "packages"]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@chat/board-matrix",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@chat/contracts": "*",
+    "@board-kit/contracts": "*"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

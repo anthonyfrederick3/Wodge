@@ -1,0 +1,27 @@
+{
+  "homeserver": {
+    "pinned": true,
+    "defaultUrl": "https://{{.Req.Host}}"
+  },
+  "branding": {
+    "appName": "AstroNote"
+  },
+  "features": {
+    "allowPasswordLogin": true,
+    "allowSso": false,
+    "allowSignUp": true
+  },
+  "addons": {
+    "boards": {
+      "serviceUserId": "@jam-sync:localhost",
+      "editPowerLevel": 0,
+      "managerPowerLevel": 50
+    },
+    "design": {
+      "serviceUserId": "@design-sync:localhost"
+    },
+    "forge": {
+      "origin": "https://{{env `LAN_IP`}}:8444"
+    }
+  }
+}

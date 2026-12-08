@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chat — Project Audit #2 · 2026-07-02</title>
+<style>
+  :root {
+    --paper: #f6f8fb;
+    --card: #ffffff;
+    --ink: #17212f;
+    --muted: #5b6b80;
+    --line: #dce3ec;
+    --accent: #1f4e9e;
+    --accent-soft: #e8eef8;
+    --good: #1e7a46;
+    --good-bg: #e4f2ea;
+    --warn: #9a6a08;
+    --warn-bg: #faf1dc;
+    --crit: #b23a2e;
+    --crit-bg: #f9e8e6;
+    --info: #46627f;
+    --info-bg: #e9eff5;
+    --mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, monospace;
+    --sans: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px 96px; }
+
+  header { border-bottom: 3px solid var(--accent); background: var(--card); }
+  header .wrap { padding-top: 56px; padding-bottom: 40px; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 12px; letter-spacing: 0.18em;
+    text-transform: uppercase; color: var(--accent); margin: 0 0 14px;
+  }
+  h1 {
+    font-size: clamp(30px, 5vw, 44px); line-height: 1.12; letter-spacing: -0.015em;
+    margin: 0 0 10px; text-wrap: balance;
+  }
+  .subtitle { color: var(--muted); max-width: 62ch; margin: 0 0 32px; }
+  .meta {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px 28px; border-top: 1px solid var(--line); padding-top: 20px;
+  }
+  .meta div dt {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--muted); margin: 0 0 2px;
+  }
+  .meta div dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .meta code { font-family: var(--mono); font-size: 14px; }
+
+  main section { margin-top: 64px; }
+  h2 { font-size: 24px; letter-spacing: -0.01em; margin: 0 0 6px; text-wrap: balance; }
+  .kicker {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.16em;
+    text-transform: uppercase; color: var(--muted); margin: 0 0 4px;
+  }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { max-width: 68ch; margin: 0 0 16px; }
+  li { max-width: 64ch; margin-bottom: 8px; }
+  code {
+    font-family: var(--mono); font-size: 0.88em; background: var(--accent-soft);
+    border-radius: 4px; padding: 1px 5px;
+  }
+  a { color: var(--accent); }
+
+  .pill {
+    display: inline-block; font-family: var(--mono); font-size: 11.5px; font-weight: 600;
+    letter-spacing: 0.04em; padding: 2px 10px; border-radius: 999px; white-space: nowrap;
+  }
+  .pill.good { color: var(--good); background: var(--good-bg); }
+  .pill.warn { color: var(--warn); background: var(--warn-bg); }
+  .pill.crit { color: var(--crit); background: var(--crit-bg); }
+  .pill.info { color: var(--info); background: var(--info-bg); }
+
+  .verdict {
+    margin-top: 48px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 28px 32px;
+  }
+  .verdict p { max-width: none; }
+  .verdict p:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+  .gauge { margin: 20px 0 6px; }
+  .gauge-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .gauge-fill { height: 100%; width: 45%; border-radius: 999px; background: var(--accent); }
+  .gauge-label {
+    display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-top: 8px;
+  }
+  .delta { color: var(--good); font-weight: 600; }
+
+  .scorecard {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px; margin-top: 20px;
+  }
+  .score {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px 18px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .score .dim { font-weight: 600; font-size: 15px; }
+  .score .note { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .score .pill { align-self: flex-start; }
+
+  .tablewrap {
+    overflow-x: auto; background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; margin-top: 20px;
+  }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; }
+  th {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--muted); text-align: left; font-weight: 600; padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  td { padding: 12px 18px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 15px; }
+  tr:last-child td { border-bottom: none; }
+  td.sev { white-space: nowrap; width: 1%; }
+  td code { font-size: 12.5px; }
+
+  ul.tight { padding-left: 20px; margin: 0; }
+  .gaps { counter-reset: gap; display: grid; gap: 12px; margin-top: 20px; padding: 0; list-style: none; }
+  .gaps li {
+    counter-increment: gap; max-width: none; background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 18px 16px 58px; position: relative; margin: 0;
+  }
+  .gaps li::before {
+    content: counter(gap, decimal-leading-zero); position: absolute; left: 18px; top: 17px;
+    font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent);
+  }
+  .gaps strong { display: block; margin-bottom: 2px; }
+  .gaps .why { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+  .tag {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; margin-left: 6px;
+  }
+
+  footer {
+    margin-top: 72px; border-top: 1px solid var(--line); padding-top: 20px;
+    color: var(--muted); font-size: 13.5px; font-family: var(--mono);
+  }
+  @media print { body { background: #fff; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <p class="eyebrow">Internal Engineering Review · Follow-up to Audit #1 · Not an accreditation artifact</p>
+    <h1>Chat — Project Audit #2</h1>
+    <p class="subtitle">
+      A fresh current-state evaluation of the Matrix chat client, 31 commits after the first audit —
+      what changed, and where it stands against its mission: a secure, scalable replacement for
+      ad-hoc Signal group chats across the Air Force / DoD.
+    </p>
+    <dl class="meta">
+      <div><dt>Date</dt><dd>2026-07-02</dd></div>
+      <div><dt>Baseline</dt><dd><code>bb4219b</code> on <code>main</code></dd></div>
+      <div><dt>Since audit #1</dt><dd>+31 commits (<code>c8326dc</code>→)</dd></div>
+      <div><dt>Codebase</dt><dd>~350 source · 150 test files</dd></div>
+      <div><dt>Method</dt><dd>3 independent evaluators</dd></div>
+    </dl>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div class="verdict">
+    <p class="kicker">Verdict</p>
+    <p>
+      The picture from audit #1 holds: a <strong>genuinely strong, security-literate, web-only
+      Matrix client</strong> whose engineering discipline is well above average — and a mission
+      that is still mostly <em>the system around the client</em> (production server, mobile + push,
+      durable audit trail), none of which lives in this repo. Since audit #1, real infrastructure
+      landed — CI/CD, a hardened serving tier + SBOM, the audit-sink decision, and the SSO-UIA
+      data-layer core — plus a large internal cleanup. None of it touches the three biggest gaps,
+      so the needle moves only a little.
+    </p>
+    <div class="gauge" role="img" aria-label="Estimated progress toward a deployable system: roughly 45 percent, up from 40">
+      <div class="gauge-track"><div class="gauge-fill"></div></div>
+      <div class="gauge-label"><span>Strong foundation</span><span><span class="delta">≈45%</span> toward deployable (was ≈40%)</span></div>
+    </div>
+  </div>
+
+  <main>
+
+  <section>
+    <p class="kicker">Section 01</p>
+    <h2>At a glance</h2>
+    <div class="scorecard">
+      <div class="score">
+        <span class="pill good">Excellent</span>
+        <span class="dim">Code quality &amp; typing</span>
+        <span class="note">Strict TypeScript, type-aware lint at zero warnings. 0 <code>as any</code>, 0 <code>@ts-ignore</code>, 1 TODO in the whole codebase.</span>
+      </div>
+      <div class="score">
+        <span class="pill good">Strong</span>
+        <span class="dim">Security architecture</span>
+        <span class="note">No custom crypto, heap-only token, server-side admin authority, default-deny log scrubbing. One Medium: the persisted crypto store is app-layer-unencrypted.</span>
+      </div>
+      <div class="score">
+        <span class="pill good">Strong</span>
+        <span class="dim">Unit &amp; contract testing</span>
+        <span class="note">150 test files, 28 contract domains run against <em>both</em> impls, 80% coverage gate, real-Synapse integration suite.</span>
+      </div>
+      <div class="score">
+        <span class="pill good">Now shipped</span>
+        <span class="dim">CI/CD &amp; supply chain</span>
+        <span class="note">Was “Absent.” GitHub Actions gates lint/typecheck/format/coverage + a CycloneDX SBOM. Still no E2E (Playwright).</span>
+      </div>
+      <div class="score">
+        <span class="pill warn">Decided, not built</span>
+        <span class="dim">Compliance &amp; audit trail</span>
+        <span class="note">Was “Absent.” Destination decided (server-side WORM/SIEM, AU-9/AU-11); recorder relabeled non-authoritative; SBOM shipped. The durable sink itself is unbuilt infra.</span>
+      </div>
+      <div class="score">
+        <span class="pill warn">Latent risk</span>
+        <span class="dim">Client performance at scale</span>
+        <span class="note">Classic sync (not sliding). No list virtualization anywhere — <code>content-visibility</code> is on message rows only, not the room list; timeline scrollback is unbounded.</span>
+      </div>
+      <div class="score">
+        <span class="pill crit">Absent</span>
+        <span class="dim">Mobile &amp; push</span>
+        <span class="note">No <code>src-tauri/</code>, no <code>matrix-rust-sdk</code>; push fully stubbed. The largest remaining product build.</span>
+      </div>
+      <div class="score">
+        <span class="pill crit">Absent</span>
+        <span class="dim">Server side / hosting</span>
+        <span class="note">Only throwaway dev Synapse. Hardened production homeserver, HA, retention, federation, ATO — the single biggest gap.</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="kicker">Section 02</p>
+    <h2>What changed since audit #1</h2>
+    <p>The 31 commits past <code>c8326dc</code>, grouped:</p>
+    <ul class="tight">
+      <li><strong>CI/CD ✅</strong> (audit #1's #1 “Absent”) — <code>ci.yml</code> gates lint + typecheck + <code>format:check</code> + coverage at 80%, plus a CycloneDX <strong>SBOM</strong> artifact. First runs green.</li>
+      <li><strong>Serving-tier hardening ✅</strong> — <code>deploy/</code>: multi-stage Dockerfile → unprivileged nginx with a complete CSP (incl. <code>wasm-unsafe-eval</code>) + the full header set (HSTS, <code>frame-ancestors 'none'</code>, nosniff, Referrer/Permissions-Policy, COOP/CORP). Docker-build-verified.</li>
+      <li><strong>Audit-sink destination DECIDED</strong> — authoritative record is server-side (homeserver → SIEM/WORM, 7-yr, NIST AU-9/AU-11); the browser recorder is relabeled <em>non-authoritative</em>. See <code>docs/audit-trail-architecture.md</code>. (Sink still unbuilt.)</li>
+      <li><strong>SSO user-interactive-auth core (M6)</strong> — <code>signOutDevice</code> + <code>resetEncryption</code> detect an <code>m.login.sso</code> UIA challenge (<code>uia-sso.ts</code>, <code>satisfyUia</code>); password path real-Synapse-verified. UI wiring pending.</li>
+      <li><strong><code>WebDataLayer.ts</code> god-file split</strong> — 4,589 → 3,687 lines across ~10 helper modules, behaviour-preserving + integration-verified. (Improved, not resolved.)</li>
+      <li><strong>Review sweep + a real scale bug</strong> — ~15 review findings fixed; a user-reported room-list truncation (capped at 100 rooms) fixed via <code>fetchAllPages</code>; E2EE shield hardening (cleartext <code>sent_in_clear</code>, live refresh on late-decrypt + trust change).</li>
+      <li><strong>Decisions recorded</strong> — biometric = WebAuthn/passkeys at the IdP (no app build); <code>implementation-inventory.md</code> soft-retired as superseded.</li>
+    </ul>
+  </section>
+
+  <section>
+    <p class="kicker">Section 03</p>
+    <h2>Security posture — still the strongest part</h2>
+    <p>
+      Re-verified strengths: no custom cryptography (full delegation to the audited Rust WASM crypto;
+      the only direct WebCrypto is the audit SHA-256 chain + ID/nonce randomness); access token never
+      persisted (heap-only <code>MemoryStore</code>, reload re-authenticates); server-authoritative RBAC
+      (admin actions ride the user's own token; <code>isServerAdmin</code> is a hide-only probe); clean
+      XSS surface; a default-deny recursive log scrubber; a hardened SSO flow; the destructive-reset
+      data-loss guards added this session; and an honestly non-authoritative audit recorder.
+    </p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Sev</th><th>Location</th><th>Finding</th><th>Why it matters (IL-4/CUI)</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="sev"><span class="pill warn">Medium</span></td>
+            <td><code>WebDataLayer.ts</code> crypto init</td>
+            <td><strong>Persisted crypto store opened with no <code>storageKey</code></strong> → the IndexedDB crypto store is unencrypted at the application layer; <code>persistCrypto</code> defaults ON in the browser.</td>
+            <td>E2EE key material is at rest protected only by browser origin + OS full-disk encryption. Local-disk access → decrypt captured ciphertext. The “persist <em>encrypted</em> keys on-device” wording overstates it. Document as a residual-risk acceptance in the ATO memo; reconsider a platform-keystore <code>storageKey</code>.</td>
+          </tr>
+          <tr>
+            <td class="sev"><span class="pill info">Low</span></td>
+            <td><code>adapters/events.ts</code> + send path</td>
+            <td><strong>Dormant HTML surface</strong> — <code>formatted_body</code> is parsed to <code>content.html</code> and emitted, but no component renders it and no sanitizer (DOMPurify) is in the tree.</td>
+            <td>Not active XSS today, but a loaded sink: the first dev who renders <code>content.html</code> introduces stored XSS with nothing to catch it. Drop the field until needed, or gate future rendering behind a sanitizer.</td>
+          </tr>
+          <tr>
+            <td class="sev"><span class="pill info">Low</span></td>
+            <td><code>deploy/nginx.conf</code></td>
+            <td><code>style-src 'unsafe-inline'</code> (Radix inline positioning styles).</td>
+            <td>CSS-injection surface, no script exec. Acceptable + documented; migrate to nonce/hash if Radix allows.</td>
+          </tr>
+          <tr>
+            <td class="sev"><span class="pill info">Low</span></td>
+            <td><code>deploy/nginx.conf</code></td>
+            <td><code>connect-src</code> ships a literal <code>REPLACE-WITH-YOUR-HOMESERVER</code> placeholder.</td>
+            <td>Deploy-time footgun — fails closed (blank app), documented, but the shipped default CSP is non-functional until pinned per enclave.</td>
+          </tr>
+          <tr>
+            <td class="sev"><span class="pill info">Info</span></td>
+            <td><code>deploy/nginx.conf</code></td>
+            <td>No CSP <code>report-uri</code>/<code>report-to</code>; no <code>upgrade-insecure-requests</code>.</td>
+            <td>Loses violation telemetry useful for detecting injection attempts in a CUI environment.</td>
+          </tr>
+          <tr>
+            <td class="sev"><span class="pill info">Info</span></td>
+            <td><code>audit-recorder.ts</code></td>
+            <td>Hash-chain is tamper-<em>evident</em> only within a live heap buffer held by the audited party.</td>
+            <td>Correctly acknowledged as non-authoritative — sound design; flagged so no one mistakes the client chain for a trust anchor.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <p class="kicker">Section 04</p>
+    <h2>Engineering maturity — reference-quality correctness engineering</h2>
+    <p>
+      <strong>Measured:</strong> 150 test files; ~1,460–1,500 test cases across 284 <code>describe</code>
+      blocks; 28 contract domains run against <em>both</em> <code>InMemory</code> + <code>Web</code> impls;
+      <strong>0</strong> <code>@ts-ignore</code>, <strong>0</strong> <code>as any</code>, 11 justified
+      <code>eslint-disable</code>, <strong>1</strong> TODO; 80% coverage gate enforced in CI; a 1,123-line
+      real-Synapse integration suite (env-gated, incl. two-account flows).
+    </p>
+    <h3>Weak spots</h3>
+    <ul class="tight">
+      <li><strong>No E2E layer at all</strong> — no <code>e2e/</code>, no Playwright. The biggest hole in the test pyramid.</li>
+      <li><strong>Property-based testing is nominal</strong> — <code>fast-check</code> is a dependency used in exactly one file (<code>lib/log.test.ts</code>).</li>
+      <li><strong><code>WebDataLayer.ts</code> is still a god file — 3,687 lines</strong>, the largest source file by ~2×.</li>
+      <li><strong>CI has no dependency-vulnerability gate</strong> (no <code>npm audit</code>/OSV) — the SBOM provides provenance but nothing scans it; CI is single-job/single-OS and runs no integration/E2E.</li>
+      <li><strong>Stale sync-capability promise</strong> — <code>supportsSlidingSync: false</code> hardcoded with a “probed in M2” comment; the probe was never built.</li>
+    </ul>
+    <h3>Scale ceilings (latent, not active)</h3>
+    <ul class="tight">
+      <li><strong>Classic <code>/sync</code>, not sliding</strong> — initial-sync time + memory grow O(rooms). Upgrade: matrix-js-sdk Sliding Sync behind the existing capability flag + a real <code>/capabilities</code> probe.</li>
+      <li><strong>No list virtualization anywhere</strong> — timeline + room list mount one DOM node per item; <code>content-visibility</code> is on message rows only; scrollback is unbounded. Upgrade: <code>@tanstack/react-virtual</code> on both lists.</li>
+      <li><strong>Room list drains all pages</strong> (by design — local/complete list) — cheap + correct, but feeds the unvirtualized render; fixing virtualization neutralizes it.</li>
+    </ul>
+  </section>
+
+  <section>
+    <p class="kicker">Section 05</p>
+    <h2>Feature inventory &amp; mission gaps</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Area</th><th>Status</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr><td>Sign-in — password</td><td class="sev"><span class="pill good">Done</span></td><td></td></tr>
+          <tr><td>Sign-in — SSO/OIDC</td><td class="sev"><span class="pill warn">Partial</span></td><td>popup loginToken flow works; per-IdP buttons + <code>supportsSso</code> gating open; SSO-path e2e never run</td></tr>
+          <tr><td>Sign-in — biometric</td><td class="sev"><span class="pill info">Decided</span></td><td>delegate to IdP via WebAuthn/passkeys; dependency is IdP config, not this repo</td></tr>
+          <tr><td>Rooms + timeline (send/edit/redact/react/receipts)</td><td class="sev"><span class="pill good">Done</span></td><td>optimistic send + resend/cancel</td></tr>
+          <tr><td>Offline outbound queue</td><td class="sev"><span class="pill crit">Deferred</span></td><td>blocked by IL-4 at-rest decision</td></tr>
+          <tr><td>Spaces / DMs</td><td class="sev"><span class="pill good">Done</span></td><td>tree, subspaces, discovery/directory; DM auto-accept + presence</td></tr>
+          <tr><td>Search</td><td class="sev"><span class="pill good">Done*</span></td><td>server <code>/search</code> + loaded scan + memory-only encrypted-room index + operators + fuzzy; persistent/offline index missing (IL-4-gated)</td></tr>
+          <tr><td>Moderation / RBAC</td><td class="sev"><span class="pill good">Done</span></td><td>kick/ban/redact/power-levels</td></tr>
+          <tr><td>Server admin console (M8)</td><td class="sev"><span class="pill good">Done</span></td><td>user create/deactivate/reset + org-wide rooms, model A; org config, model-B broker, SCIM missing</td></tr>
+          <tr><td>E2EE — bootstrap/restore/reset, per-room, devices, shields</td><td class="sev"><span class="pill good">Done</span></td><td>session-guarded, real-Synapse verified; shields incl. <code>sent_in_clear</code> + live refresh</td></tr>
+          <tr><td>E2EE — enable encryption on an <em>existing</em> room</td><td class="sev"><span class="pill crit">Missing</span></td><td>create-time only</td></tr>
+          <tr><td>E2EE — interactive verification</td><td class="sev"><span class="pill warn">Guidance</span></td><td>no SAS/emoji device or cross-user verification UI</td></tr>
+          <tr><td>SSO user-interactive-auth</td><td class="sev"><span class="pill warn">Not wired</span></td><td>data-layer core exists but <code>selectDataLayer</code> never passes <code>ssoUiaHandler</code> → SSO accounts hit <code>ssoUiaUnavailable</code></td></tr>
+          <tr><td>Push notifications</td><td class="sev"><span class="pill crit">Stubbed</span></td><td>throws Unsupported; no Sygnal, no service worker</td></tr>
+          <tr><td>Audit logging</td><td class="sev"><span class="pill warn">Partial</span></td><td>heap-only, hash-chained, 1,000-cap; durable/SIEM sink missing (decided, not built)</td></tr>
+          <tr><td>PWA</td><td class="sev"><span class="pill good">Install-only</span></td><td>no service worker by design (IL-4) — not offline-capable</td></tr>
+          <tr><td>Serving tier / CI / SBOM</td><td class="sev"><span class="pill good">Done</span></td><td>Dockerfile + full CSP; CI gate + CycloneDX SBOM; no E2E</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>Top mission gaps</h3>
+    <ol class="gaps">
+      <li><strong>The server side doesn't exist in this repo <span class="tag">INFRA</span></strong><span class="why">Only throwaway dev Synapse. Hardened production homeserver, TLS/federation policy, HA, retention, identity, ATO — the single biggest gap; “scalable to the DoD” mostly lives here.</span></li>
+      <li><strong>Mobile + push <span class="tag">CODE / PRODUCT</span></strong><span class="why">No <code>src-tauri/</code>, no <code>matrix-rust-sdk</code>; push fully stubbed. Table stakes for a Signal-group replacement; the largest remaining product build.</span></li>
+      <li><strong>Durable audit sink / SIEM <span class="tag">INFRA + CODE</span></strong><span class="why">Destination decided (server-side WORM/SIEM, AU-9/AU-11) but unbuilt; the client→server emit is designed, not built. Today's only trail is ephemeral heap.</span></li>
+      <li><strong>IL-4 at-rest carve-out sign-off <span class="tag">DECISION</span></strong><span class="why">Persisted crypto store + <code>device_id</code> await formal org sign-off — and see the Medium finding: the store is currently app-layer-unencrypted. Code is ready; the blocker is a signature.</span></li>
+      <li><strong>Admin scaling <span class="tag">DECISION + INFRA + CODE</span></strong><span class="why">Model A (each admin holds Synapse server-admin from browser JS) → org-wide wants model B (server token broker) + SCIM/bulk — none built.</span></li>
+      <li><strong>SSO-UIA not usable end-to-end <span class="tag">CODE</span></strong><span class="why">Data-layer plumbing exists but the popup handler is never wired, so SSO accounts cannot sign out a device or reset encryption today; also blocks SSO/biometric step-up.</span></li>
+      <li><strong>Interactive E2EE verification <span class="tag">CODE</span></strong><span class="why">Guidance only; needed before strict MSC4153 isolation.</span></li>
+      <li><strong>No E2E tests <span class="tag">CODE</span></strong><span class="why">Planned Playwright <code>e2e/</code> does not exist.</span></li>
+    </ol>
+  </section>
+
+  <section>
+    <p class="kicker">Section 06</p>
+    <h2>Recommended priority order</h2>
+    <ol class="gaps">
+      <li><strong>Wire the SSO-UIA handler + build the popup UI</strong><span class="why">Finishes a feature that's shipped but dead for SSO accounts (cheap, in-repo; e2e still needs an OIDC Synapse).</span></li>
+      <li><strong>Stand up an E2E layer (Playwright)</strong><span class="why">The biggest test-pyramid hole; also the only way to verify the SSO popup flow.</span></li>
+      <li><strong>Harden CI + release</strong><span class="why">Add a dependency-vuln gate (<code>npm audit</code>/OSV) and a tagged, SBOM-attested image release pipeline.</span></li>
+      <li><strong>Record the crypto-store at-rest risk decision</strong><span class="why">In the ATO memo; evaluate a platform-keystore <code>storageKey</code>. Align code + framing with reality.</span></li>
+      <li><strong>The big infra (yours to direct)</strong><span class="why">Production homeserver architecture, the durable audit/SIEM sink (destination likely dictated by the ATO), and the mobile + push build.</span></li>
+      <li><strong>Housekeeping</strong><span class="why">Drop or sanitizer-gate <code>formatted_body</code>; add list virtualization when sizes warrant; wire the sliding-sync capability probe.</span></li>
+    </ol>
+    <p style="margin-top:28px">
+      <strong>Bottom line:</strong> the hard-to-fix things remain right — architecture, crypto discipline,
+      IL-4 posture, test culture — and this round added the delivery scaffolding (CI, serving tier, SBOM)
+      and a decisive audit-trail direction. The remaining work is large but well-understood and honestly
+      tracked; the two items to act on soon are wiring the SSO-UIA feature you already built and recording
+      the crypto-store-at-rest decision.
+    </p>
+  </section>
+
+  </main>
+
+  <footer>
+    Project Audit #2 · 2026-07-02 · baseline bb4219b · synthesized from three independent evaluators ·
+    internal engineering review, not an accreditation artifact.
+  </footer>
+
+</div>
+</body>
+</html>

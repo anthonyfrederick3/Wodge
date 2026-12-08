@@ -1,0 +1,31 @@
+{
+  "homeserver": {
+    "pinned": true,
+    "defaultUrl": "https://REPLACE-WITH-YOUR-HOMESERVER"
+  },
+  "branding": {
+    "appName": "AstroNote"
+  },
+  "features": {
+    "allowPasswordLogin": true,
+    "allowSso": false,
+    "allowSignUp": false
+  },
+  "addons": {
+    "boards": {
+      "serviceUserId": "@jam-sync:REPLACE-WITH-YOUR-SERVER-NAME",
+      "editPowerLevel": 0,
+      "managerPowerLevel": 50
+    },
+    "design": {
+      "serviceUserId": "@design-sync:REPLACE-WITH-YOUR-SERVER-NAME"
+    },
+    "forge": {
+      "origin": "https://forge.REPLACE-WITH-YOUR-SERVER-NAME"
+    },
+    "workspace": {
+      "origin": "https://workspace.REPLACE-WITH-YOUR-SERVER-NAME",
+      "serviceUserId": "@workspace-sync:REPLACE-WITH-YOUR-SERVER-NAME"
+    }
+  }
+}

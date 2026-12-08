@@ -1,0 +1,40 @@
+# nginx config for the Chat web SPA on Railway (env-driven).
+# nginx:alpine renders /etc/nginx/templates/*.template with envsubst at boot, so
+# ${HOMESERVER_URL} below is filled from the service's HOMESERVER_URL variable.
+# A wrong/empty CSP connect-src fails closed (blank app), so this MUST be set.
+
+map $uri $cache_control {
+    default      "no-store";
+    ~^/assets/   "public, max-age=31536000, immutable";
+}
+
+server {
+    listen      8080;
+    listen      [::]:8080;
+    server_name _;
+
+    root  /usr/share/nginx/html;
+    index index.html;
+    server_tokens off;
+
+    add_header X-Content-Type-Options      "nosniff"                                             always;
+    add_header X-Frame-Options             "DENY"                                                always;
+    add_header Referrer-Policy             "no-referrer"                                         always;
+    add_header Permissions-Policy          "geolocation=(), microphone=(), camera=(), payment=(), usb=()" always;
+    add_header Strict-Transport-Security    "max-age=63072000; includeSubDomains; preload"       always;
+    add_header Cross-Origin-Opener-Policy   "same-origin-allow-popups"                           always;
+    add_header Cross-Origin-Resource-Policy "same-origin"                                        always;
+    add_header Cache-Control                $cache_control                                        always;
+
+    # connect-src must name the homeserver the client talks to (cross-origin XHR
+    # + the sync/`/_matrix` calls + the WASM crypto). script-src needs
+    # 'wasm-unsafe-eval' for the Matrix Rust crypto; style-src 'unsafe-inline'
+    # for Radix positioning; media/img blob: for authenticated media.
+    add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'; connect-src 'self' ${HOMESERVER_URL}" always;
+
+    location ~ \.map$ { return 404; }
+
+    location = /config.json { try_files $uri =404; }
+
+    location / { try_files $uri $uri/ /index.html; }
+}

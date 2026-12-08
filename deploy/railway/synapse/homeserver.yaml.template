@@ -1,0 +1,40 @@
+# Throwaway Synapse for a Railway TEST instance. SQLite on the mounted volume,
+# open registration, no federation. NOT a production config. server_name +
+# secrets are substituted by entrypoint.sh at boot.
+server_name: "__SYNAPSE_SERVER_NAME__"
+public_baseurl: "https://__SYNAPSE_SERVER_NAME__/"
+pid_file: /data/homeserver.pid
+signing_key_path: /data/signing.key
+log_config: /data/log.config
+media_store_path: /data/media_store
+report_stats: false
+suppress_key_server_warning: true
+
+# Behind Railway's TLS proxy: terminate TLS at the edge, forward plain HTTP to 8008.
+listeners:
+  - port: 8008
+    tls: false
+    type: http
+    x_forwarded: true
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [client]
+        compress: false
+
+database:
+  name: sqlite3
+  args:
+    database: /data/homeserver.db
+
+# TEST ONLY: open registration so accounts can be created straight from the client.
+# Tighten (registration_shared_secret only, or SSO) before anything real.
+enable_registration: true
+enable_registration_without_verification: true
+registration_shared_secret: "__REGISTRATION_SHARED_SECRET__"
+
+macaroon_secret_key: "__MACAROON_SECRET_KEY__"
+form_secret: "__FORM_SECRET__"
+
+# No federation for a throwaway instance.
+federation_domain_whitelist: []
+trusted_key_servers: []

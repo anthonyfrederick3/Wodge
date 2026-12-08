@@ -1,0 +1,35 @@
+{
+  "name": "chat-jam-sync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Board sync relay. Reconciles Excalidraw documents between clients and persists them, authorising every connection through short-lived single-board tickets so no user access token is held for the life of a socket.",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "start": "node --enable-source-maps dist/main.js",
+    "dev": "tsx src/main.ts",
+    "migrate": "node --enable-source-maps dist/migrate.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.20.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.23.1",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "types": "dist/index.d.ts",
+  "dependencies": {
+    "board-identity": "file:../board-identity",
+    "pg": "8.16.3",
+    "ws": "8.18.3",
+    "chat-acl-bridge": "file:../acl-bridge",
+    "chat-gateway-kit": "file:../chat-gateway-kit"
+  }
+}

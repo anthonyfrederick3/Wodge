@@ -1,0 +1,16 @@
+{
+  "name": "@chat/engine-design",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./penpot": "./src/load-bundle.ts"
+  },
+  "dependencies": {
+    "@board-kit/contracts": "*"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

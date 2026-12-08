@@ -1,0 +1,11 @@
+# Pinned board-kit revision.
+#
+# board-kit is consumed as `file:../board-kit/packages/*` (see package.json) and
+# copied into the image via `--build-context board-kit=../board-kit`
+# (deploy/Dockerfile) — nothing in npm pins its version, so a drifted sibling
+# checkout would silently produce a different, non-reproducible image.
+#
+# scripts/check-board-kit-pin.sh verifies the sibling checkout is at THIS commit
+# and fails loudly otherwise. Run it before `docker build`; dev-up.sh warns on
+# drift. Update this SHA deliberately when board-kit changes, then rebuild + retest.
+3eb2b05aeefb534e5d0bf21c62deb7444aa7b822

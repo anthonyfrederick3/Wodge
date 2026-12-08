@@ -1,0 +1,172 @@
+{{/*
+  Chat embed customisation — injected into every Forgejo page's <head>, AFTER
+  Forgejo's own stylesheets, so these rules win by source order.
+
+  Two things:
+  1. Hide Forgejo's global chrome (navbar + footer) so the /forge iframe reads
+     as a native "Git" surface. Repo-level tabs live in .page-content and are
+     LEFT ALONE, so in-repo navigation still works.
+  2. Re-theme Forgejo to Chat's palette (neutral greys + a single blue accent),
+     replacing Forgejo's orange. Values are Chat's own oklch tokens verbatim
+     (src/styles/global.css) — the browser renders oklch natively.
+
+  Light/dark: Forgejo's forgejo-auto theme follows prefers-color-scheme, and so
+  does this override by default (no flash in the app's "system" mode). When the
+  app PINS a theme against the OS, the parent (ActivityHub) adds .chat-force-dark
+  / .chat-force-light to this document's <html>; those win by specificity.
+
+  Mechanism: the Chat palette is declared once as --chat-* intermediates, and
+  Forgejo's variables map to them once. Light/dark/forced only swap the
+  intermediates — CSS resolves the mapped --color-* lazily, so the whole accent
+  ladder and neutrals re-theme together.
+
+  Forgejo caches custom templates at boot — restart the container after editing.
+*/}}
+<style>
+  /* --- global chrome, hidden (replaced by the app's Git nav) --- */
+  #navbar { display: none !important; }
+  footer.page-footer { display: none !important; }
+
+  /* --- Chat palette intermediates: light (the default) --- */
+  :root {
+    --chat-bg: oklch(98% 0 0);
+    --chat-surface: oklch(100% 0 0);
+    --chat-surface-muted: oklch(96% 0 0);
+    --chat-fg: oklch(18% 0 0);
+    --chat-fg-muted: oklch(45% 0 0);
+    --chat-fg-subtle: oklch(58% 0 0);
+    --chat-border: oklch(90% 0 0);
+    --chat-border-strong: oklch(80% 0 0);
+    --chat-primary: oklch(55% 0.18 250);
+    --chat-primary-fg: oklch(100% 0 0);
+    --chat-primary-hover: oklch(50% 0.18 250);
+    --chat-primary-active: oklch(45% 0.18 250);
+    color-scheme: light;
+  }
+
+  /* --- dark: follow the OS by default (matches the app's "system" mode) --- */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --chat-bg: oklch(17% 0 0);
+      --chat-surface: oklch(21% 0 0);
+      --chat-surface-muted: oklch(25% 0 0);
+      --chat-fg: oklch(95% 0 0);
+      --chat-fg-muted: oklch(70% 0 0);
+      --chat-fg-subtle: oklch(60% 0 0);
+      --chat-border: oklch(32% 0 0);
+      --chat-border-strong: oklch(42% 0 0);
+      --chat-primary: oklch(70% 0.16 250);
+      --chat-primary-fg: oklch(17% 0 0);
+      --chat-primary-hover: oklch(75% 0.16 250);
+      --chat-primary-active: oklch(66% 0.16 250);
+      color-scheme: dark;
+    }
+  }
+
+  /* --- parent-pinned overrides (win by specificity over the media block) --- */
+  html.chat-force-light {
+    --chat-bg: oklch(98% 0 0);
+    --chat-surface: oklch(100% 0 0);
+    --chat-surface-muted: oklch(96% 0 0);
+    --chat-fg: oklch(18% 0 0);
+    --chat-fg-muted: oklch(45% 0 0);
+    --chat-fg-subtle: oklch(58% 0 0);
+    --chat-border: oklch(90% 0 0);
+    --chat-border-strong: oklch(80% 0 0);
+    --chat-primary: oklch(55% 0.18 250);
+    --chat-primary-fg: oklch(100% 0 0);
+    --chat-primary-hover: oklch(50% 0.18 250);
+    --chat-primary-active: oklch(45% 0.18 250);
+    color-scheme: light;
+  }
+  html.chat-force-dark {
+    --chat-bg: oklch(17% 0 0);
+    --chat-surface: oklch(21% 0 0);
+    --chat-surface-muted: oklch(25% 0 0);
+    --chat-fg: oklch(95% 0 0);
+    --chat-fg-muted: oklch(70% 0 0);
+    --chat-fg-subtle: oklch(60% 0 0);
+    --chat-border: oklch(32% 0 0);
+    --chat-border-strong: oklch(42% 0 0);
+    --chat-primary: oklch(70% 0.16 250);
+    --chat-primary-fg: oklch(17% 0 0);
+    --chat-primary-hover: oklch(75% 0.16 250);
+    --chat-primary-active: oklch(66% 0.16 250);
+    color-scheme: dark;
+  }
+
+  /* --- map Forgejo's variables onto the Chat palette (written once) --- */
+  :root {
+    /* accent — replace Forgejo's orange ladder with the Chat blue */
+    --color-primary: var(--chat-primary);
+    --color-primary-contrast: var(--chat-primary-fg);
+    --color-primary-hover: var(--chat-primary-hover);
+    --color-primary-active: var(--chat-primary-active);
+    --color-primary-dark-1: var(--chat-primary);
+    --color-primary-dark-2: var(--chat-primary-hover);
+    --color-primary-dark-3: var(--chat-primary-active);
+    --color-primary-dark-4: var(--chat-primary-active);
+    --color-primary-dark-5: oklch(40% 0.17 250);
+    --color-primary-dark-6: oklch(36% 0.15 250);
+    --color-primary-dark-7: oklch(32% 0.13 250);
+    --color-primary-light-1: oklch(62% 0.17 250);
+    --color-primary-light-2: oklch(68% 0.15 250);
+    --color-primary-light-3: oklch(74% 0.12 250);
+    --color-primary-light-4: oklch(82% 0.09 250);
+    --color-primary-light-5: oklch(88% 0.06 250);
+    --color-primary-light-6: oklch(93% 0.04 250);
+    --color-primary-light-7: oklch(96% 0.02 250);
+    --color-primary-alpha-10: oklch(55% 0.18 250 / 0.1);
+    --color-primary-alpha-20: oklch(55% 0.18 250 / 0.2);
+    --color-primary-alpha-30: oklch(55% 0.18 250 / 0.3);
+    --color-primary-alpha-40: oklch(55% 0.18 250 / 0.4);
+    --color-primary-alpha-50: oklch(55% 0.18 250 / 0.5);
+    --color-primary-alpha-60: oklch(55% 0.18 250 / 0.6);
+    --color-primary-alpha-70: oklch(55% 0.18 250 / 0.7);
+    --color-primary-alpha-80: oklch(55% 0.18 250 / 0.8);
+    --color-primary-alpha-90: oklch(55% 0.18 250 / 0.9);
+
+    /* surfaces — the main view is the app's "gray" (matches a room's
+       bg-surface), not the darker base bg; boxes sit flat on it, delineated by
+       borders, with a slightly muted header band. */
+    --color-body: var(--chat-surface);
+    --color-box-body: var(--chat-surface);
+    --color-box-body-highlight: var(--chat-surface-muted);
+    --color-box-header: var(--chat-surface-muted);
+    --color-menu: var(--chat-surface);
+    --color-nav-bg: var(--chat-surface-muted);
+    --color-secondary-nav-bg: var(--chat-surface-muted);
+    --color-secondary-bg: var(--chat-surface-muted);
+    --color-footer: var(--chat-bg);
+    --color-input-background: var(--chat-surface);
+    --color-input-toggle-background: var(--chat-surface-muted);
+
+    /* text */
+    --color-text: var(--chat-fg);
+    --color-text-dark: var(--chat-fg);
+    --color-nav-text: var(--chat-fg);
+    --color-text-focus: var(--chat-fg);
+    --color-text-light: var(--chat-fg-muted);
+    --color-text-light-1: var(--chat-fg-muted);
+    --color-text-light-2: var(--chat-fg-subtle);
+    --color-text-light-3: var(--chat-fg-subtle);
+    --color-input-text: var(--chat-fg);
+
+    /* borders / dividers */
+    --color-secondary: var(--chat-border);
+    --color-light-border: var(--chat-border);
+    --color-input-border: var(--chat-border);
+    --color-input-border-hover: var(--chat-border-strong);
+
+    /* interactive states */
+    --color-hover: var(--chat-surface-muted);
+    --color-active: var(--chat-surface-muted);
+    --color-nav-hover-bg: var(--chat-surface-muted);
+  }
+</style>
+{{/*
+  Child half of the app<->forge postMessage bridge (Back + theme). Served by the
+  gateway with the pinned app origin baked in, so it is origin-pinned config, not a
+  static guess. External + same-origin, so it survives a future script-src 'self'.
+*/}}
+<script src="/forge/_gateway/bridge.js"></script>

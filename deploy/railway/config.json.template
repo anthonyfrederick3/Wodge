@@ -1,0 +1,14 @@
+{
+  "homeserver": {
+    "pinned": true,
+    "defaultUrl": "${HOMESERVER_URL}"
+  },
+  "branding": {
+    "appName": "AstroNote (test)"
+  },
+  "features": {
+    "allowPasswordLogin": true,
+    "allowSso": false,
+    "allowSignUp": true
+  }
+}
