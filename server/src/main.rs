@@ -20,7 +20,7 @@ mod util;
 mod vault;
 
 use axum::{
-    Router,
+    Json, Router,
     extract::Request,
     http::{HeaderValue, header},
     middleware::{self, Next},
@@ -87,7 +87,9 @@ pub fn app(st: AppState) -> Router {
         .precompressed_gzip()
         .not_found_service(ServeFile::new(web.join("404.html")));
 
+    let runtime = st.cfg.runtime.clone();
     Router::new()
+        .route("/config.json", get(move || async move { Json(runtime) }))
         .nest("/v1", api)
         .fallback_service(files)
         .layer(middleware::from_fn(security_headers))
@@ -130,7 +132,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
         "permissions-policy",
         HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
     );
-    if path.starts_with("/v1/") {
+    if path == "/config.json" || path.starts_with("/v1/") {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     } else if path.starts_with("/_astro/") {
         // File names contain a content hash, so they never change.

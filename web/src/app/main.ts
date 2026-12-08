@@ -3,6 +3,7 @@
 
 import { client, setClient } from '../client';
 import { createWebClient } from '../client/web';
+import { loadRuntimeConfig } from '../lib/config';
 import { gateHolds, initGate, renderGate } from './gate';
 import { defineCore } from './rux';
 import { applyRoot, go, initShell, noteTitle, resetIdle, syncShell } from './shell';
@@ -26,6 +27,7 @@ const OPEN = new Set(['get', 'none']);
 
 let mounted: { root: HTMLElement; cleanup: () => void } | null = null;
 let loading: HTMLElement | null = null;
+let configLoaded = false;
 
 const showApp = (): boolean => client.identity.phase === 'ready' && !gateHolds() && client.account !== null;
 
@@ -37,6 +39,9 @@ function unmount(): void {
 async function route(): Promise<void> {
   const root = document.querySelector<HTMLElement>('main[data-page]');
   const name = root?.dataset.page ?? 'none';
+  // Pages without an account (a shared-link download) do not use the runtime
+  // config, so they neither wait for it nor fail when it cannot load.
+  if (!configLoaded && !OPEN.has(name)) return;
   const allowed = (): boolean => OPEN.has(name) || showApp();
   if (mounted && (mounted.root !== root || !allowed())) unmount();
   if (!root || mounted || loading === root || !pages[name] || !allowed()) return;
@@ -115,7 +120,25 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', () => client.catchUp());
 
-void client.identity.boot().then(() => {
+async function start(): Promise<void> {
+  try {
+    await loadRuntimeConfig();
+    configLoaded = true;
+  } catch {
+    // A public page keeps working; only the account side needs the config.
+    if (document.body.classList.contains('is-public')) return;
+    applyRoot('gate');
+    const root = document.getElementById('gate')!;
+    const message = document.createElement('p');
+    message.setAttribute('role', 'alert');
+    message.textContent = 'Could not load the server configuration. Check your connection and reload.';
+    const card = document.createElement('div');
+    card.className = 'gate-card';
+    card.append(message);
+    root.replaceChildren(card);
+    return;
+  }
+  await client.identity.boot();
   sync();
   // Fetch the other sections' code while nothing else is going on, so the
   // first visit to each is as fast as the second.
@@ -123,5 +146,6 @@ void client.identity.boot().then(() => {
   idle(() => {
     for (const load of Object.values(pages)) void load().catch(() => {});
   });
-});
+}
+void start();
 sync();

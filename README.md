@@ -63,52 +63,13 @@ only work on HTTPS or localhost.
 ## Use from another PC
 
 By default the server only accepts connections from the machine it runs on.
-Opening it up to other PCs on the same network takes two steps: check that the
-other PC can reach the server at all, then put HTTPS in front of it. Over
-plain `http://` from another PC the page loads, but sign-in and encryption do
-not work, because browsers only allow the crypto the app uses on HTTPS or
-localhost.
+To use AstroNote from another PC, leave the backend on the default loopback
+address and expose HTTPS through Caddy on the same PC. Start AstroNote without
+development mode. `ASTRONOTE_TLS_PROXY` is not needed here: it is only
+required when the backend itself listens on a non-loopback address.
 
 The commands are for a server PC running Windows. Run them in PowerShell from
 the project folder. `192.168.1.50` stands for the server PC's real address.
-
-### 1. Check that the other PC can reach the server
-
-On the server PC, stop AstroNote if it is running, then start it listening on
-every network interface:
-
-```powershell
-$env:ASTRONOTE_ADDR = "0.0.0.0:8787"
-```
-
-```powershell
-.\target\release\astronote-server.exe
-```
-
-The variable lasts for that PowerShell window. If you run in development
-mode, set `$env:ASTRONOTE_DEV = "1"` as well, and remember what that mode is:
-anyone on the network who can reach the port can reach a server that unseals
-itself.
-
-Allow inbound TCP 8787 from the local network. This one needs PowerShell
-opened as Administrator:
-
-```powershell
-New-NetFirewallRule -DisplayName "AstroNote 8787" -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Action Allow
-```
-
-Find the server PC's address. It is the "IPv4 Address" of the adapter that is
-connected to the network:
-
-```powershell
-ipconfig
-```
-
-On the other PC, open `http://192.168.1.50:8787`. If the AstroNote page loads,
-the network path works. Stop there: signing in needs the HTTPS address from
-the next step.
-
-### 2. Add HTTPS with Caddy
 
 [Caddy](https://caddyserver.com/docs/install) is a web server that issues its
 own certificates. `deploy/Caddyfile` runs it on the server PC, in front of
@@ -175,14 +136,6 @@ AstroNote.
 
 6. On the other PC, open `https://192.168.1.50` and sign in.
 
-Once HTTPS works, close the plain port again. Caddy reaches AstroNote on
-`127.0.0.1`, so restart AstroNote without `ASTRONOTE_ADDR` and remove the first
-firewall rule:
-
-```powershell
-Remove-NetFirewallRule -DisplayName "AstroNote 8787"
-```
-
 Things to know:
 
 - The browser treats `https://192.168.1.50` and `http://localhost:8787` as
@@ -210,18 +163,38 @@ Set with environment variables.
 | `ASTRONOTE_FSYNC`           | on               | Flush each chunk to disk before acknowledging it    |
 | `ASTRONOTE_TRANSFER_DAYS`   | `30`             | How long a sent file or share link stays available  |
 
-Flags accept `1`, `true`, `yes` or `on`.
+Flags accept `1`, `true`, `yes` or `on` to enable and `0`, `false`,
+`no` or `off` to disable. Invalid settings stop startup.
+
+- `ASTRONOTE_TLS_PROXY=1` confirms that a TLS-terminating proxy is configured.
+  This is required for a non-loopback bind. Restrict access to the HTTP
+  backend to the proxy. Development mode requires a direct loopback listener.
+- Set `ASTRONOTE_BOARDS_URL`, `ASTRONOTE_DESIGN_URL` or `ASTRONOTE_GIT_URL`
+  to advertise an optional service to clients. Use browser-facing HTTPS URLs
+  without credentials, query strings or fragments. Unset or empty values
+  disable the corresponding service.
+
+The server serves these public capabilities and its supported sign-in methods
+from `/config.json`. Currently the supported method is passphrase sign-in.
+The browser loads this file on startup without contacting optional services.
 
 ## Docker
 
 ```bash
-docker compose -f deploy/docker-compose.yml up --build
+ASTRONOTE_TLS_PROXY=1 docker compose -f deploy/docker-compose.yml up --build
 ```
 
-The image runs without development mode, so the first visit shows the setup
-screen. Data lives in the `astronote-data` volume. Put a TLS-terminating proxy
-in front of port 8787; `deploy/Caddyfile` is one for a local network (see
-[Use from another PC](#use-from-another-pc)).
+Configure a TLS-terminating proxy before running Compose. Compose publishes
+the HTTP backend on the host's loopback address so a host proxy such as
+`deploy/Caddyfile` can reach it. The first visit shows the setup screen.
+Data lives in the `astronote-data` volume.
+
+The image listens on `0.0.0.0:8787` inside the container, so running it
+without Compose also needs `ASTRONOTE_TLS_PROXY=1`, or it stops at startup:
+
+```bash
+docker run -e ASTRONOTE_TLS_PROXY=1 -p 127.0.0.1:8787:8787 -v astronote-data:/data astronote
+```
 
 ## Tests
 
