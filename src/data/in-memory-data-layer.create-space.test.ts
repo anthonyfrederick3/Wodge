@@ -49,7 +49,7 @@ describe("InMemoryDataLayer — createSpace", () => {
     if (child === undefined) throw new Error("Expected createSpace to seed one default channel");
     const detail = await layer.getRoom(child.id);
     expect(child).toMatchObject({
-      name: "Field Office",
+      name: "general",
       suggested: true,
     });
     expect(detail.joinRule).toBe("restricted");

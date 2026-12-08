@@ -94,6 +94,7 @@ import type {
   SpaceRoomDTO,
   SpaceTreeDTO,
 } from "@chat/contracts/dtos/spaces";
+import { LANDING_CHANNEL_NAME } from "@chat/contracts/dtos/spaces";
 import type { EventDTO, SendContentDTO, TimelineDTO } from "@chat/contracts/dtos/timeline";
 import type { TypingDTO } from "@chat/contracts/dtos/typing";
 import { DataLayerError } from "../errors";
@@ -1583,7 +1584,7 @@ export class WebDataLayer implements MatrixDataLayer {
         }),
       (created) => ({ spaceId: created.roomId }),
     );
-    // Give the space a default channel named after it, attached as a suggested
+    // Give the space a default channel ("general"), attached as a suggested
     // child — so there's a place to chat from the start. Do not pass the space
     // invitees to the child room: that creates two visible invites. For private
     // spaces, make the child restricted to parent-space members so accepting the
@@ -1594,7 +1595,7 @@ export class WebDataLayer implements MatrixDataLayer {
     // channel is still usable.
     try {
       const channel = await this.createMatrixRoom(
-        { name, visibility: input.visibility, invite: [] },
+        { name: LANDING_CHANNEL_NAME, visibility: input.visibility, invite: [] },
         { entity: "room" },
       );
       // The landing channel is a real room creation — audit it like any other,

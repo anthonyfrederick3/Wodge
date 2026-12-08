@@ -28,6 +28,11 @@ export function SpaceAddPanel({
   const [tab, setTab] = useState<Tab>("create");
   return (
     <div className="flex min-w-0 flex-col gap-2">
+      {/* Nothing else in the app says what a space is, so say it where one is made. */}
+      <p className="text-sm text-fg-muted">
+        A space groups the channels and people for one team or group. Pick it in the left rail to
+        see just its channels. A new space starts with a #general channel.
+      </p>
       <TabBar tabs={TABS} active={tab} onSelect={setTab} />
       {tab === "create" ? (
         <NewSpaceForm onCreated={onSpaceCreated} />

@@ -32,6 +32,7 @@ import { ActivityHub } from "./activity/ActivityHub";
 import { SpaceBreadcrumb } from "./rooms/SpaceBreadcrumb";
 import { SpaceDiscoverSubspaces } from "./rooms/SpaceDiscoverSubspaces";
 import { SpaceRail, type SpaceSelection } from "./rooms/SpaceRail";
+import { SpaceQuickActions } from "./rooms/SpaceQuickActions";
 import { SpaceRoomsList } from "./rooms/SpaceRoomsList";
 import { SpaceSubspacesList } from "./rooms/SpaceSubspacesList";
 import { SpaceSuggestedRooms } from "./rooms/SpaceSuggestedRooms";
@@ -324,6 +325,12 @@ export function Shell() {
                 <SpaceRoomsList spaceId={space.id} onSelect={openRoom} filter={filter} />
                 {/* Suggested / not-yet-joined rooms — the inprocessing steer. */}
                 <SpaceSuggestedRooms spaceId={space.id} onJoined={openRoom} filter={filter} />
+                {/* Add channel / invite people, for whoever runs the space. */}
+                <SpaceQuickActions
+                  spaceId={space.id}
+                  spaceName={space.name}
+                  onChannelCreated={openRoom}
+                />
               </>
             ) : (
               <>

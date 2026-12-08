@@ -160,6 +160,7 @@ export function SpaceRail({
       <button
         type="button"
         aria-label="Add space"
+        title="Add a space: a group of channels and people for a team"
         aria-haspopup="dialog"
         onClick={onAddSpace}
         className="flex size-10 items-center justify-center rounded-full border border-dashed border-border text-lg text-fg-muted transition-colors hover:border-primary hover:text-fg focus:outline-none focus:ring-2 focus:ring-primary"
@@ -197,6 +198,7 @@ function SpaceButton({
       ref={ref}
       type="button"
       aria-label={label}
+      title={label}
       aria-pressed={active}
       onClick={onClick}
       onMouseEnter={onMouseEnter}

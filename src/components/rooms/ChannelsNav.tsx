@@ -18,6 +18,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS, type Transform } from "@dnd-kit/utilities";
 import type { RoomDTO } from "@chat/contracts/dtos/rooms";
 import { useRooms } from "../../hooks/rooms/useRooms";
+import { useChannelSpaces } from "../../hooks/spaces/useChannelSpaces";
 import { useChannelSections } from "../../hooks/channels/useChannelSections";
 import { groupChannels } from "../../lib/channelSections";
 import { filterByName } from "../../lib/format";
@@ -133,8 +134,10 @@ function DraggableChannelRow({
   onAssign,
   onUnassign,
   readOnly,
+  spaceNames,
 }: {
   room: RoomDTO;
+  spaceNames: string[] | undefined;
   onSelect: (roomId: string) => void;
   selected: boolean;
   categories: MoveTarget[];
@@ -163,7 +166,7 @@ function DraggableChannelRow({
         }}
         className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left focus:outline-none"
       >
-        <RoomRowBody room={room} selected={selected} />
+        <RoomRowBody room={room} selected={selected} spaceNames={spaceNames} />
       </button>
       <ChannelRowMenu
         roomId={room.id}
@@ -204,6 +207,7 @@ interface ChannelsNavProps {
 export function ChannelsNav({ onSelect, filter, selectedRoomId }: ChannelsNavProps) {
   const rooms = useRooms({ isDm: false });
   const channels = useChannelSections();
+  const channelSpaces = useChannelSpaces();
 
   const filtering = filter.trim().length > 0;
   const filtered = filterByName(rooms.data?.items ?? [], filter);
@@ -304,6 +308,7 @@ export function ChannelsNav({ onSelect, filter, selectedRoomId }: ChannelsNavPro
       <DraggableChannelRow
         key={room.id}
         room={room}
+        spaceNames={channelSpaces.get(room.id)}
         onSelect={onSelect}
         selected={room.id === selectedRoomId}
         categories={moveTargets}
@@ -433,7 +438,11 @@ export function ChannelsNav({ onSelect, filter, selectedRoomId }: ChannelsNavPro
         <DragOverlay>
           {activeRoom ? (
             <div className="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 shadow-elevated">
-              <RoomRowBody room={activeRoom} selected={false} />
+              <RoomRowBody
+                room={activeRoom}
+                selected={false}
+                spaceNames={channelSpaces.get(activeRoom.id)}
+              />
             </div>
           ) : activeCategory ? (
             <div className="rounded bg-surface px-2 py-1 text-xs font-semibold uppercase tracking-wide text-fg shadow-elevated">

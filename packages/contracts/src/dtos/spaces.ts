@@ -31,6 +31,13 @@ export interface SpaceDTO {
  * (bare localparts are qualified) — the inprocessing path brings sub-org members
  * in here.
  */
+/**
+ * The name of the channel every new space starts with (its landing channel).
+ * A fixed "general", not the space's own name: a channel named like its space
+ * reads as a duplicate of the space. Home shows which space a channel is in.
+ */
+export const LANDING_CHANNEL_NAME = "general";
+
 export interface CreateSpaceInput {
   name: string;
   visibility: "private" | "public";
