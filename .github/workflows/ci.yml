@@ -14,6 +14,8 @@ on:
     branches: [main, add-airlock-app]
   pull_request:
   workflow_dispatch:
+  # release.yml runs these checks before it publishes an image.
+  workflow_call:
 
 permissions:
   contents: read
@@ -25,6 +27,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   NODE_VERSION: "22"
+  # Pinned so a new Rust release cannot fail unrelated PRs (new clippy lints).
+  # Raise it in its own PR.
+  RUST_VERSION: "1.100.1"
 
 jobs:
   rust:
@@ -32,8 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Format
@@ -98,8 +104,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov

@@ -1,6 +1,9 @@
 # Code owners by domain (see the requirements doc and issue #53).
 # Owners are the epic owners in the issue tracker; change them here as teams settle.
 # The last matching rule wins, so the fallback comes first.
+#
+# Where a line lists two owners, both are asked to review and an approval from
+# either one is enough. Requiring both would take a repository ruleset.
 
 # Fallback: anything not listed below
 *                                   @anthonyfrederick3
@@ -12,6 +15,7 @@
 /web/src/app/rux.ts                 @christopher-hodge
 /web/src/app/services.ts            @christopher-hodge
 /web/src/layouts/                   @christopher-hodge
+/web/src/pages/                     @christopher-hodge
 /web/src/components/                @christopher-hodge
 /web/src/styles/                    @christopher-hodge
 /web/src/lib/api.ts                 @christopher-hodge
@@ -41,12 +45,13 @@
 /server/src/vault.rs                @christopher-hodge
 /server/src/files.rs                @christopher-hodge
 
-# D2 Identity and encryption (#54). Crypto changes also need the original author.
+# D2 Identity and encryption (#54). Crypto changes also ask the original author.
 /web/src/lib/crypto/                @pcampbell1814-hash @christopher-hodge
 /web/src/lib/store/                 @pcampbell1814-hash
 /web/src/lib/session.ts             @pcampbell1814-hash
 /web/src/app/gate.ts                @pcampbell1814-hash
 /web/src/app/pages/settings.ts      @pcampbell1814-hash
+/web/src/pages/settings.astro       @pcampbell1814-hash
 /server/src/identity.rs             @pcampbell1814-hash
 /server/src/auth.rs                 @pcampbell1814-hash
 /server/src/barrier.rs              @pcampbell1814-hash @christopher-hodge
