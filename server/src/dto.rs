@@ -90,10 +90,31 @@ pub struct OwnDevice {
 
 #[derive(Serialize, Deserialize)]
 pub struct Me {
+    pub is_admin: bool,
     pub user: OwnUser,
     pub device_id: Option<String>,
     pub devices: Vec<OwnDevice>,
     pub prekeys: u64,
+    pub expires: u64,
+}
+
+/// The grant is this browser's handle on the sign-in happening in the pop-up.
+#[derive(Serialize, Deserialize)]
+pub struct OidcStarted {
+    pub url: String,
+    pub grant: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct OidcStatus {
+    pub ready: bool,
+    /// The linked account, once verified; null for someone new.
+    pub username: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Reprovisioned {
+    pub enrollment_code: String,
     pub expires: u64,
 }
 
@@ -502,6 +523,11 @@ mod parity {
             "OwnUser": OwnUser,
             "OwnDevice": OwnDevice,
             "Me": Me,
+            "OidcPollReq": crate::oidc::Poll,
+            "OidcStarted": OidcStarted,
+            "OidcStatus": OidcStatus,
+            "ReprovisionReq": identity::ResetReq,
+            "Reprovisioned": Reprovisioned,
             "DeviceAdded": DeviceAdded,
             "PrekeyCount": PrekeyCount,
             "Bundle": Bundle,

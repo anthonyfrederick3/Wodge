@@ -37,6 +37,7 @@ function unmount(): void {
 }
 
 async function route(): Promise<void> {
+  if (!configLoaded) return;
   const root = document.querySelector<HTMLElement>('main[data-page]');
   const name = root?.dataset.page ?? 'none';
   // Pages without an account (a shared-link download) do not use the runtime
@@ -61,12 +62,6 @@ function sync(): void {
   if (client.identity.phase !== 'starting') {
     const app = showApp();
     applyRoot(app ? 'app' : 'gate');
-    try {
-      if (app) localStorage.setItem('astronote-unlocked', '1');
-      else localStorage.removeItem('astronote-unlocked');
-    } catch {
-      // Only a hint for the next load.
-    }
   }
   renderGate();
   syncShell();

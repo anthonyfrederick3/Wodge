@@ -36,8 +36,6 @@ export interface Me {
 export type Phase = 'starting' | 'offline' | 'setup' | 'sealed' | 'signed-out' | 'ready';
 
 export interface Prefs {
-  /** Keep this browser unlocked across reloads. */
-  stayUnlocked: boolean;
   /** Lock after this many idle minutes; 0 never locks. */
   autoLockMinutes: number;
 }
@@ -45,7 +43,24 @@ export interface Prefs {
 export interface SignUpInput {
   username: string;
   displayName: string;
-  passphrase: string;
+  /** Left out where only organization sign-in is enabled. */
+  passphrase?: string;
+  /** From verifyWithProvider(). */
+  oidcGrant?: string;
+  /** From an admin, to replace an account whose secrets were lost. */
+  enrollmentCode?: string;
+}
+
+/** Keys exist only in this browser until enroll() creates the account. */
+export interface PreparedSignUp {
+  recoveryKey: string;
+  enroll(): Promise<void>;
+}
+
+/** Proof of an organization sign-in. `username` is null for someone new. */
+export interface ProviderGrant {
+  grant: string;
+  username: string | null;
 }
 
 export interface DeviceInfo {
@@ -84,7 +99,10 @@ export interface IdentityClient {
   /** Why the last session ended, shown once on the sign-in screen. */
   readonly notice: string | null;
 
-  /** Start up, resuming an unlocked account if there is one. */
+  /** A named server admin, as the server last said. */
+  readonly isAdmin: boolean;
+
+  /** Start up signed out. Keys are unlocked only by signing in. */
   boot(): Promise<void>;
   /** Ask the server how it is and move to the matching phase. */
   refreshHealth(): Promise<Health | null>;
@@ -92,13 +110,22 @@ export interface IdentityClient {
   warm(): void;
   /** Returns the recovery key, which is shown exactly once. */
   signUp(input: SignUpInput): Promise<{ recoveryKey: string }>;
+  /** The same in two steps, so the recovery key can be saved before the account exists. */
+  prepareSignUp(input: SignUpInput): Promise<PreparedSignUp>;
+  /** Organization sign-in in a pop-up. Call it from a click. */
+  verifyWithProvider(): Promise<ProviderGrant>;
+  signInWithProvider(username: string, recoveryKey: string, grant: string): Promise<void>;
+  /** Link the organization identity to this account. Call it from a click. */
+  linkProvider(passphrase?: string): Promise<void>;
+  /** Admins only: end a person's old identity and return the code they enroll with. */
+  reprovision(username: string, passphrase?: string): Promise<{ code: string; expires: number }>;
   /** Throws TooManyDevices if this would be one browser too many. */
   signIn(username: string, passphrase: string): Promise<void>;
   recover(username: string, recoveryKey: string, newPassphrase: string): Promise<void>;
   /** Signs out the account's other browsers. */
   changePassphrase(current: string, next: string): Promise<void>;
   /** Returns the new recovery key; the old one stops working. */
-  replaceRecoveryKey(passphrase: string): Promise<string>;
+  replaceRecoveryKey(passphrase?: string): Promise<string>;
   setPrefs(change: Partial<Prefs>): Promise<void>;
   /** Drop the keys. The passphrase is needed to get back in. */
   lock(notice?: string | null): Promise<void>;

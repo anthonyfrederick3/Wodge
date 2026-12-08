@@ -10,7 +10,7 @@
 
 import { hex, random, randomId, b64 } from '../lib/bytes';
 import { countItems, haystack, listItems } from '../lib/items';
-import { normalizeUsername, usernameProblem } from '../lib/rules';
+import { normalizeUsername, passphraseProblem, usernameProblem } from '../lib/rules';
 import type {
   AccountClient,
   ActivityEntry,
@@ -43,7 +43,7 @@ import type {
   UploadSource,
   VaultClient,
 } from './contract';
-import { ApiError, TooManyDevices, VersionConflict, explain } from './errors';
+import { ApiError, CryptoError, TooManyDevices, VersionConflict, explain } from './errors';
 import { EventBus } from './events';
 
 const MAX_DEVICES = 8;
@@ -87,8 +87,10 @@ interface User {
   username: string;
   displayName: string;
   accountPub: string;
-  passphrase: string;
+  passphrase: string | null;
   recoveryKey: string;
+  /** Set while an admin has ended this identity and a new one may replace it. */
+  enrollment?: string;
   devices: Device[];
   items: Map<string, StoredItem>;
   activity: ActivityEntry[];
@@ -101,16 +103,15 @@ interface Conversations {
 
 /** What a browser profile remembers between page loads. */
 export class MemoryBrowser {
-  prefs: Prefs = { stayUnlocked: true, autoLockMinutes: 30 };
-  remembered: { username: string; displayName: string } | null = null;
-  /** The account left unlocked, if any. */
-  unlocked: string | null = null;
+  prefs: Prefs = { autoLockMinutes: 30 };
   devices = new Map<string, string>();
   conversations = new Map<string, Conversations>();
 }
 
 export class MemoryServer {
   readonly users = new Map<string, User>();
+  /** User ids of named server admins. */
+  readonly admins = new Set<string>();
   readonly files = new Map<string, StoredFile>();
   readonly clients = new Set<MemoryClient>();
   /** False simulates a lost network. Use `setOnline`. */
@@ -195,6 +196,7 @@ export class MemoryClient implements Client {
   private phase: Phase = 'starting';
   private health: Health | null = null;
   private notice: string | null = null;
+  private remembered: { username: string; displayName: string } | null = null;
   private transferSeq = 0;
 
   constructor(
@@ -281,8 +283,7 @@ export class MemoryClient implements Client {
     const conversations = this.browser.conversations.get(user.uid) ?? { contacts: new Map(), messages: new Map() };
     this.browser.conversations.set(user.uid, conversations);
     this.browser.devices.set(user.username, device.id);
-    this.browser.remembered = { username: user.username, displayName: user.displayName };
-    this.browser.unlocked = this.browser.prefs.stayUnlocked ? user.username : null;
+    this.remembered = { username: user.username, displayName: user.displayName };
     this.notice = null;
     const vault = new MemoryVault(this);
     const files = new MemoryFiles(this);
@@ -300,7 +301,7 @@ export class MemoryClient implements Client {
     this.emit('locked', { me: this.account.me });
     this.account.messaging.stop();
     this.account = null;
-    this.browser.unlocked = null;
+    this.remembered = null;
     this.notice = notice;
     this.setPhase();
   }
@@ -355,6 +356,37 @@ export class MemoryClient implements Client {
     const self = this;
     const { world, browser } = this;
     const newRecoveryKey = () => hex(random(16)).toUpperCase().replace(/.{4}(?=.)/g, '$&-');
+    const requireStrong = (value: string) => {
+      const problem = passphraseProblem(value);
+      if (problem) throw new CryptoError(problem);
+    };
+    const enrollAccount = async (input: SignUpInput, recoveryKey: string): Promise<void> => {
+      await world.request();
+      const username = normalizeUsername(input.username);
+      const problem = usernameProblem(username);
+      if (problem) throw new ApiError(400, 'bad_request', problem);
+      const old = world.users.get(username);
+      if (input.enrollmentCode ? !old?.enrollment || old.enrollment !== input.enrollmentCode : old) {
+        if (input.enrollmentCode) throw unauthorized();
+        throw new ApiError(409, 'username_taken', 'The request conflicts with the current state.');
+      }
+      const now = Date.now();
+      const device: Device = { id: randomId(), label: 'In-memory browser', created: now, lastSeen: now, queue: [] };
+      const user: User = {
+        uid: old?.uid ?? hex(random(16)),
+        username,
+        displayName: old?.displayName ?? (input.displayName.trim() || username),
+        accountPub: b64(random(32)),
+        passphrase: input.passphrase ?? null,
+        recoveryKey,
+        devices: [device],
+        items: new Map(),
+        activity: old?.activity ?? [],
+      };
+      world.users.set(username, user);
+      world.log(user, 'account_created', { label: device.label });
+      self.enter(user, device);
+    };
     return {
       get phase() {
         return self.phase;
@@ -366,7 +398,7 @@ export class MemoryClient implements Client {
         return self.me;
       },
       get remembered() {
-        return browser.remembered;
+        return self.remembered;
       },
       get prefs() {
         return browser.prefs;
@@ -375,36 +407,40 @@ export class MemoryClient implements Client {
         return self.notice;
       },
       async boot() {
-        const user = browser.unlocked ? world.users.get(browser.unlocked) : undefined;
-        const device = user?.devices.find((d) => d.id === browser.devices.get(user.username));
-        if (user && device) self.enter(user, device);
         await self.refreshHealth();
       },
       refreshHealth: () => self.refreshHealth(),
       warm() {},
-      async signUp(input: SignUpInput) {
+      get isAdmin() {
+        return self.me !== null && world.admins.has(self.me.uid);
+      },
+      async signUp(input) {
+        const { recoveryKey, enroll } = await this.prepareSignUp(input);
+        await enroll();
+        return { recoveryKey };
+      },
+      async prepareSignUp(input: SignUpInput) {
+        if (input.passphrase !== undefined) requireStrong(input.passphrase);
+        const recoveryKey = newRecoveryKey();
+        return { recoveryKey, enroll: () => enrollAccount(input, recoveryKey) };
+      },
+      async verifyWithProvider() {
+        throw new ApiError(404, 'not_found', 'Organization sign-in is not configured.');
+      },
+      async signInWithProvider() {
+        throw unauthorized();
+      },
+      async linkProvider() {
+        throw new ApiError(404, 'not_found', 'Organization sign-in is not configured.');
+      },
+      async reprovision(username) {
         await world.request();
-        const username = normalizeUsername(input.username);
-        const problem = usernameProblem(username);
-        if (problem) throw new ApiError(400, 'bad_request', problem);
-        if (world.users.has(username)) throw new ApiError(409, 'username_taken', 'The request conflicts with the current state.');
-        const now = Date.now();
-        const device: Device = { id: randomId(), label: 'In-memory browser', created: now, lastSeen: now, queue: [] };
-        const user: User = {
-          uid: hex(random(16)),
-          username,
-          displayName: input.displayName.trim() || username,
-          accountPub: b64(random(32)),
-          passphrase: input.passphrase,
-          recoveryKey: newRecoveryKey(),
-          devices: [device],
-          items: new Map(),
-          activity: [],
-        };
-        world.users.set(username, user);
-        world.log(user, 'account_created', { label: device.label });
-        self.enter(user, device);
-        return { recoveryKey: user.recoveryKey };
+        if (!world.admins.has(self.user().uid)) throw new ApiError(403, 'forbidden', 'This operation requires a named server admin.');
+        const user = world.users.get(normalizeUsername(username));
+        if (!user) throw notFound();
+        for (const d of [...user.devices]) world.removeDevice(user, d.id);
+        user.enrollment = hex(random(32));
+        return { code: user.enrollment, expires: Date.now() + 15 * 60_000 };
       },
       async signIn(username, passphrase) {
         await world.request();
@@ -412,24 +448,25 @@ export class MemoryClient implements Client {
       },
       async recover(username, recoveryKey, newPassphrase) {
         await world.request();
+        requireStrong(newPassphrase);
         const user = self.authenticate(username, recoveryKey, 'recovery');
         self.setPassphrase(user, newPassphrase, 'recovery');
         self.attach(user);
       },
       async changePassphrase(current, next) {
+        requireStrong(next);
         await world.request();
         self.setPassphrase(self.authenticate(self.user().username, current, 'passphrase'), next, 'passphrase');
       },
       async replaceRecoveryKey(passphrase) {
         await world.request();
-        const user = self.authenticate(self.user().username, passphrase, 'passphrase');
+        const user = passphrase ? self.authenticate(self.user().username, passphrase, 'passphrase') : self.user();
         user.recoveryKey = newRecoveryKey();
         world.log(user, 'recovery_key_replaced');
         return user.recoveryKey;
       },
       async setPrefs(change) {
         browser.prefs = { ...browser.prefs, ...change };
-        browser.unlocked = browser.prefs.stayUnlocked ? (self.me?.username ?? null) : null;
         self.emit('session', { phase: self.phase });
       },
       async lock(notice = null) {
@@ -443,7 +480,6 @@ export class MemoryClient implements Client {
         if (world.online && !world.sealed) world.removeDevice(user, me.deviceId);
         browser.conversations.delete(me.uid);
         browser.devices.delete(me.username);
-        browser.remembered = null;
         self.emit('session', { phase: self.phase });
       },
       async devices() {

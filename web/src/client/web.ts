@@ -8,6 +8,7 @@ import { warmKdf } from '../lib/crypto/keys';
 import { digest } from '../lib/crypto/primitives';
 import { Files, clearFinishedTransfers, downloadBlob, fetchManifest, saveFile, transfers, warmFiles, watchTransfers } from '../lib/files';
 import { Messenger } from '../lib/messaging';
+import { verifyWithProvider } from '../lib/oidc';
 import * as account from '../lib/session';
 import type { Storage } from '../lib/store/kv';
 import { Vault } from '../lib/vault';
@@ -132,7 +133,24 @@ export function createWebClient(opts: WebClientOptions = {}): Client {
     boot: () => account.boot(opts.storage),
     refreshHealth: account.refreshHealth,
     warm: warmKdf,
+    get isAdmin() {
+      return session.unlocked?.isAdmin ?? false;
+    },
     signUp: account.signUp,
+    prepareSignUp: account.prepareSignUp,
+    verifyWithProvider: () => verifyWithProvider(),
+    signInWithProvider: account.signInWithOidc,
+    async linkProvider(passphrase) {
+      const { grant } = await verifyWithProvider(true, async () => {
+        if (passphrase) await account.refreshPassphraseSession(passphrase);
+      });
+      await api('POST', '/auth/oidc/link', { grant } satisfies Wire<'OidcPollReq'>);
+    },
+    async reprovision(username, passphrase) {
+      if (passphrase) await account.refreshPassphraseSession(passphrase);
+      const res = await api<Wire<'Reprovisioned'>>('POST', '/admin/reprovision', { username } satisfies Wire<'ReprovisionReq'>);
+      return { code: res.enrollment_code, expires: res.expires };
+    },
     signIn: account.signIn,
     recover: account.recover,
     changePassphrase: account.changePassphrase,

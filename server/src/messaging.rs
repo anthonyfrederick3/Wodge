@@ -72,6 +72,7 @@ pub fn send(st: &AppState, session: &Session, req: SendReq) -> ApiResult<Sent> {
 
     let (id, ts) = st.next_id();
     let deliveries = st.tx(|tx| {
+        crate::auth::require_current(tx, session)?;
         if load_user(tx, &req.peer)?.is_none() {
             return Err(ApiError::NotFound);
         }

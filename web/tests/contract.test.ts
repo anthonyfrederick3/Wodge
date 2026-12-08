@@ -90,7 +90,7 @@ describe.each(implementations)('$name client', ({ start, startEmpty }) => {
   }
 
   describe('identity', () => {
-    it('signs up, resumes after a reload, locks and signs in as the same device', async () => {
+    it('signs up, needs the passphrase after a reload, locks and signs in as the same device', async () => {
       const profile = await backend.profile();
       const c = await page(profile);
       expect(c.identity.phase).toBe('signed-out');
@@ -106,12 +106,11 @@ describe.each(implementations)('$name client', ({ start, startEmpty }) => {
       expect(me).toMatchObject({ username, displayName: 'Ada' });
 
       const reloaded = await page(profile);
-      expect(reloaded.identity.phase).toBe('ready');
-      expect(reloaded.identity.me).toEqual(me);
+      expect(reloaded.identity).toMatchObject({ phase: 'signed-out', me: null, remembered: null });
 
       await c.identity.lock('Bye.');
       expect(seen).toEqual(['unlocked Ada true', 'locked Ada true']);
-      expect(c.identity).toMatchObject({ phase: 'signed-out', me: null, notice: 'Bye.', remembered: { username, displayName: 'Ada' } });
+      expect(c.identity).toMatchObject({ phase: 'signed-out', me: null, notice: 'Bye.' });
       expect(c.account).toBeNull();
 
       await expect(c.identity.signIn(username, 'wrong passphrase entirely')).rejects.toMatchObject({ name: 'ApiError', status: 401 });
@@ -120,13 +119,23 @@ describe.each(implementations)('$name client', ({ start, startEmpty }) => {
       expect(await c.identity.devices()).toHaveLength(1);
     });
 
-    it('does not resume when the browser should not stay unlocked', async () => {
+    it('keeps preferences across a reload and refuses a weak passphrase', async () => {
       const profile = await backend.profile();
       const a = await person('careful', profile);
-      await a.c.identity.setPrefs({ stayUnlocked: false, autoLockMinutes: 5 });
+      await a.c.identity.setPrefs({ autoLockMinutes: 5 });
       const reloaded = await page(profile);
-      expect(reloaded.identity.phase).toBe('signed-out');
-      expect(reloaded.identity.prefs).toEqual({ stayUnlocked: false, autoLockMinutes: 5 });
+      expect(reloaded.identity.prefs).toEqual({ autoLockMinutes: 5 });
+      await expect(reloaded.identity.signUp({ username: unique('weak'), displayName: '', passphrase: 'aaaaaaaaaaaa' })).rejects.toThrow(/strong passphrase/);
+    });
+
+    it('creates the account only once the recovery key step is confirmed', async () => {
+      const c = await page();
+      const username = unique('prepared');
+      const { recoveryKey, enroll } = await c.identity.prepareSignUp({ username, displayName: 'P', passphrase: PASS });
+      expect(c.identity.phase).toBe('signed-out');
+      await enroll();
+      expect(c.identity).toMatchObject({ phase: 'ready', isAdmin: false });
+      await (await page()).identity.recover(username, recoveryKey, 'another long passphrase');
     });
 
     it('refuses a taken username', async () => {
@@ -138,18 +147,18 @@ describe.each(implementations)('$name client', ({ start, startEmpty }) => {
     it('recovers, and changing a secret retires the old one and other sessions', async () => {
       const a = await person('grace');
       const b = await page();
-      await expect(b.identity.recover(a.username, 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA', 'new passphrase 1')).rejects.toMatchObject({ status: 401 });
-      await b.identity.recover(a.username, a.recoveryKey, 'new passphrase 1');
+      await expect(b.identity.recover(a.username, 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA', 'new passphrase number 1')).rejects.toMatchObject({ status: 401 });
+      await b.identity.recover(a.username, a.recoveryKey, 'new passphrase number 1');
       expect(b.identity.phase).toBe('ready');
       // The first browser learns that it was signed out at its next request.
       await a.vault.sync().catch(() => {});
       await until(() => a.c.identity.phase === 'signed-out', 'the first browser to be signed out');
       expect(a.c.identity.notice).toMatch(/signed out/);
 
-      await expect(b.identity.changePassphrase('not it', 'new passphrase 2')).rejects.toMatchObject({ status: 401 });
-      await b.identity.changePassphrase('new passphrase 1', 'new passphrase 2');
-      await a.c.identity.signIn(a.username, 'new passphrase 2');
-      const next = await b.identity.replaceRecoveryKey('new passphrase 2');
+      await expect(b.identity.changePassphrase('not it', 'new passphrase number 2')).rejects.toMatchObject({ status: 401 });
+      await b.identity.changePassphrase('new passphrase number 1', 'new passphrase number 2');
+      await a.c.identity.signIn(a.username, 'new passphrase number 2');
+      const next = await b.identity.replaceRecoveryKey('new passphrase number 2');
       expect(next).not.toBe(a.recoveryKey);
       await expect((await page()).identity.recover(a.username, a.recoveryKey, 'whatever it takes')).rejects.toMatchObject({ status: 401 });
     });

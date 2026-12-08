@@ -178,6 +178,39 @@ The server serves these public capabilities and its supported sign-in methods
 from `/config.json`. Currently the supported method is passphrase sign-in.
 The browser loads this file on startup without contacting optional services.
 
+### Sign-in and account recovery
+
+Passphrase sign-in is enabled by default. Set `ASTRONOTE_PASSPHRASE=0`
+to disable it after existing accounts have linked their organization identity.
+New passphrases must be at least 12 characters and reach the top strength score.
+
+To enable OIDC, set `ASTRONOTE_OIDC=1` and provide
+`ASTRONOTE_OIDC_ISSUER`, `ASTRONOTE_OIDC_CLIENT_ID`,
+`ASTRONOTE_OIDC_CLIENT_SECRET`, and `ASTRONOTE_PUBLIC_ORIGIN`.
+Register the exact HTTPS redirect URI
+`<public origin>/v1/auth/oidc/callback` in the provider and allow the
+authorization code flow with PKCE. The provider must publish OIDC discovery
+and support a confidential client authenticated with its client secret.
+Link an existing account from Settings before turning off passphrase sign-in.
+After the provider verifies identity, the recovery key unlocks encryption
+keys locally. Keep the recovery key somewhere safe outside the browser.
+
+Browser reload requires a new sign-in. Upgrading invalidates existing user
+sessions so a token from the old unlock cache cannot be reused. New
+application data stays in browser
+memory. Existing local-only conversations from older versions are retained
+until explicitly removed from Settings. Vault and file listings are fetched
+again after sign-in. Server-backed encrypted chat history is tracked in #56.
+
+To give a named account permission to re-provision users, copy its public
+identity from Settings and add it to the server's
+`ASTRONOTE_ADMIN_ACCOUNT_KEYS` environment variable. This is a
+space-separated list of `user-id:public-account-key` pairs. Restart the
+server to apply changes. A freshly signed-in admin can revoke a user's
+sessions and devices from Settings and obtain a single-use enrollment code
+valid for 15 minutes. The user enters that code at sign-in to create a new
+identity. Prior encrypted data remains encrypted to the old identity.
+
 ## Docker
 
 ```bash
@@ -263,7 +296,7 @@ web/src/
   lib/          client library, no UI
     crypto/     primitives, key hierarchy, Double Ratchet, file encryption, KDF worker
     store/      IndexedDB storage and the sealed (encrypted) local store
-    session.ts  sign-up, sign-in, recovery, lock, unlock cache
+    session.ts  sign-up, sign-in, recovery, lock
     vault.ts    vault items, sync, history, password generator
     files.ts    upload and download pipeline, worker pool, share links
     messaging.ts  contacts, sessions, fan-out, receipts, live connection

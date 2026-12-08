@@ -35,9 +35,11 @@
   "RegisterReq": {
     "username": "string",
     "display_name": "string",
-    "kdf": "Kdf",
-    "auth_pub": "string",
-    "wrapped_ak": "string",
+    "kdf?": "Kdf",
+    "auth_pub?": "string",
+    "wrapped_ak?": "string",
+    "oidc_grant?": "string",
+    "enrollment_code?": "string",
     "recovery_auth_pub": "string",
     "recovery_wrapped_ak": "string",
     "account_pub": "string",
@@ -45,14 +47,16 @@
   },
   "StartReq": {
     "username": "string",
-    "method?": "'passphrase'|'recovery'"
+    "method?": "'passphrase'|'recovery'|'oidc'",
+    "oidc_grant?": "string"
   },
   "FinishReq": {
     "username": "string",
-    "method?": "'passphrase'|'recovery'",
+    "method?": "'passphrase'|'recovery'|'oidc'",
     "challenge": "string",
     "signature": "string",
-    "device_id?": "string"
+    "device_id?": "string",
+    "oidc_grant?": "string"
   },
   "PassphraseReq": {
     "kdf": "Kdf",
@@ -127,10 +131,29 @@
     "current": "boolean"
   },
   "Me": {
+    "is_admin": "boolean",
     "user": "OwnUser",
     "device_id": "string|null",
     "devices": "OwnDevice[]",
     "prekeys": "number",
+    "expires": "number"
+  },
+  "OidcPollReq": {
+    "grant": "string"
+  },
+  "OidcStarted": {
+    "url": "string",
+    "grant": "string"
+  },
+  "OidcStatus": {
+    "ready": "boolean",
+    "username": "string|null"
+  },
+  "ReprovisionReq": {
+    "username": "string"
+  },
+  "Reprovisioned": {
+    "enrollment_code": "string",
     "expires": "number"
   },
   "DeviceAdded": {

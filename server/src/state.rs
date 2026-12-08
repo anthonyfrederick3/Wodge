@@ -16,7 +16,7 @@ use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
 use zeroize::Zeroizing;
 
-use crate::auth::{RateLimiter, Session};
+use crate::auth::RateLimiter;
 use crate::barrier::{Barrier, Keyring};
 use crate::config::Config;
 use crate::dto::ServerMsg;
@@ -112,7 +112,7 @@ pub struct Inner {
     pub barrier: Barrier,
     pub blobs: BlobStore,
     /// Token hash -> session. A cache in front of the store, cleared on seal.
-    pub sessions: DashMap<String, Session>,
+    pub oidc: crate::oidc::Flows,
     /// Device id -> live connection.
     pub conns: DashMap<String, Conn>,
     pub limiter: RateLimiter,
@@ -141,21 +141,13 @@ impl AppState {
         Ok(Self::assemble(cfg, store, blobs))
     }
 
-    #[cfg(test)]
-    pub fn for_tests(dir: &std::path::Path) -> Self {
-        let cfg = Config::for_tests(dir);
-        let store = Store::open_in_memory().unwrap();
-        let blobs = BlobStore::new(dir.join("blobs")).unwrap();
-        Self::assemble(cfg, store, blobs)
-    }
-
     fn assemble(cfg: Config, store: Store, blobs: BlobStore) -> Self {
         AppState(Arc::new(Inner {
             cfg,
             store,
             barrier: Barrier::new(),
             blobs,
-            sessions: DashMap::new(),
+            oidc: crate::oidc::Flows::default(),
             conns: DashMap::new(),
             limiter: RateLimiter::default(),
             used_nonces: DashMap::new(),
@@ -211,7 +203,7 @@ impl AppState {
     pub fn seal(&self) {
         self.barrier.seal();
         *self.hmac_key.write() = None;
-        self.sessions.clear();
+        self.oidc.clear();
         self.used_nonces.clear();
         for conn in self.conns.iter() {
             let _ = conn.tx.send(Message::Close(None));

@@ -10,6 +10,7 @@ mod error;
 mod files;
 mod identity;
 mod messaging;
+mod oidc;
 mod physical;
 mod shamir;
 mod state;
@@ -47,6 +48,11 @@ pub fn app(st: AppState) -> Router {
         .route("/sys/rotate", post(sys::rotate))
         .route("/sys/status", get(sys::status))
         .route("/sys/audit", get(audit::list_system))
+        .route("/auth/oidc/start", post(oidc::start))
+        .route("/auth/oidc/callback", get(oidc::callback))
+        .route("/auth/oidc/status", post(oidc::status))
+        .route("/auth/oidc/link", post(identity::link_oidc))
+        .route("/admin/reprovision", post(identity::reprovision))
         .route("/auth/register", post(identity::register))
         .route("/auth/start", post(identity::auth_start))
         .route("/auth/finish", post(identity::auth_finish))

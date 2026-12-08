@@ -21,6 +21,7 @@ pub const OPERATOR_UID: &str = "_operator";
 const CHALLENGE_TTL_MS: u64 = 120_000;
 /// Sensitive account changes need a token issued this recently.
 pub const FRESH_MS: u64 = 5 * 60_000;
+const WEB_SESSION_POLICY: u8 = 1;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Session {
@@ -31,11 +32,17 @@ pub struct Session {
     pub issued: u64,
     pub expires: u64,
     pub method: String,
+    #[serde(default)]
+    pub web_policy: u8,
     #[serde(skip)]
     pub hash: String,
 }
 
 impl Session {
+    fn is_current(&self, now: u64) -> bool {
+        self.expires > now && (self.operator || self.web_policy == WEB_SESSION_POLICY)
+    }
+
     pub fn device(&self) -> ApiResult<&str> {
         self.did
             .as_deref()
@@ -46,14 +53,12 @@ impl Session {
         if now_ms().saturating_sub(self.issued) <= FRESH_MS {
             Ok(())
         } else {
-            Err(ApiError::Forbidden(
-                "Confirm your passphrase again to make this change.",
-            ))
+            Err(ApiError::Forbidden("Sign in again to make this change."))
         }
     }
 }
 
-/// Tokens are stored and cached by hash, so a copy of the store does not
+/// Tokens are stored by hash, so a copy of the store does not
 /// contain anything that can be presented as a token.
 pub fn token_hash(token: &str) -> String {
     hex::encode(sha256(token.as_bytes()))
@@ -81,6 +86,7 @@ pub fn issue(
         issued: now,
         expires: now.saturating_add(ttl_ms),
         method: method.into(),
+        web_policy: WEB_SESSION_POLICY,
         hash: hash.clone(),
     };
     tx.put_json(&format!("auth/token/{hash}"), &session)?;
@@ -98,8 +104,16 @@ pub fn revoke(tx: &Tx<'_>, session: &Session) -> ApiResult<()> {
     Ok(())
 }
 
+/// Recheck a credential inside transactions that can give it new authority.
+pub fn require_current(tx: &Tx<'_>, session: &Session) -> ApiResult<()> {
+    match tx.get_json::<Session>(&format!("auth/token/{}", session.hash))? {
+        Some(current) if current.is_current(now_ms()) => Ok(()),
+        _ => Err(ApiError::Unauthorized),
+    }
+}
+
 /// Revoke every token of a user, or of one of their devices, except `keep`.
-/// Returns the hashes so the caller can drop them from the cache after commit.
+/// Returns the hashes of revoked sessions.
 pub fn revoke_matching(
     tx: &Tx<'_>,
     uid: &str,
@@ -130,27 +144,13 @@ impl AppState {
         }
         let hash = token_hash(token);
         let now = now_ms();
-        if let Some(cached) = self.sessions.get(&hash) {
-            return if cached.expires > now {
-                Ok(cached.clone())
-            } else {
-                Err(ApiError::Unauthorized)
-            };
-        }
         let stored: Option<Session> = self.tx(|tx| tx.get_json(&format!("auth/token/{hash}")))?;
         match stored {
-            Some(mut session) if session.expires > now => {
-                session.hash = hash.clone();
-                self.sessions.insert(hash, session.clone());
+            Some(mut session) if session.is_current(now) => {
+                session.hash = hash;
                 Ok(session)
             }
             _ => Err(ApiError::Unauthorized),
-        }
-    }
-
-    pub fn forget_sessions(&self, hashes: &[String]) {
-        for h in hashes {
-            self.sessions.remove(h);
         }
     }
 }
@@ -339,12 +339,13 @@ impl AppState {
     /// connections to notice that they were signed out or revoked.
     pub fn session_for_hash(&self, hash: &str) -> Option<Session> {
         let now = now_ms();
-        if let Some(cached) = self.sessions.get(hash) {
-            return (cached.expires > now).then(|| cached.clone());
-        }
         self.tx(|tx| tx.get_json::<Session>(&format!("auth/token/{hash}")))
             .ok()
             .flatten()
-            .filter(|s| s.expires > now)
+            .filter(|s| s.is_current(now))
+            .map(|mut session| {
+                session.hash = hash.to_owned();
+                session
+            })
     }
 }

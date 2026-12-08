@@ -249,17 +249,6 @@ export function mount(root: HTMLElement): () => void {
     return html`<section class="pane" aria-label="This browser">
       <div class="section-title"><h2>This browser</h2></div>
       <div class="setting">
-        <div class="about">
-          <span>Stay unlocked after a reload</span>
-          <p>Keeps a key the page can use but cannot read out. Turn it off on a shared computer.</p>
-        </div>
-        <rux-switch
-          aria-label="Stay unlocked after a reload"
-          ?checked=${prefs.stayUnlocked}
-          @ruxchange=${(e: Event) => void identity.setPrefs({ stayUnlocked: (e.target as HTMLInputElement).checked })}
-        ></rux-switch>
-      </div>
-      <div class="setting">
         <div class="about"><span>Lock when idle</span><p>Drops the keys after this long without a click or key press.</p></div>
         <rux-select
           aria-label="Lock when idle"
