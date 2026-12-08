@@ -176,17 +176,29 @@ export interface AccountKeys {
   vaultKey: Bytes;
   filesKey: Bytes;
   localKey: Bytes;
+  box: KeyPair;
+  boxSig: Bytes;
+  historyKey: Bytes;
+  privateKey: Bytes;
 }
+
+export const boxMessage = (accountPub: Bytes, boxPub: Bytes): Bytes => concat(utf8('airlock-box-v1'), accountPub, boxPub);
 
 export const newAccountKey = (): Bytes => random(32);
 
 export function accountKeys(ak: Bytes): AccountKeys {
+  const accountSign = signingKeyPair(derive(ak, 'airlock/v1/account-sign'));
+  const box = dhKeyPair(derive(ak, 'airlock/v1/account-box'));
   return {
     ak,
-    accountSign: signingKeyPair(derive(ak, 'airlock/v1/account-sign')),
+    accountSign,
     vaultKey: derive(ak, 'airlock/v1/vault'),
     filesKey: derive(ak, 'airlock/v1/files'),
     localKey: derive(ak, 'airlock/v1/local'),
+    box,
+    boxSig: sign(accountSign.priv, boxMessage(accountSign.pub, box.pub)),
+    historyKey: derive(ak, 'airlock/v1/history'),
+    privateKey: derive(ak, 'airlock/v1/private'),
   };
 }
 

@@ -7,12 +7,16 @@ import { hex, utf8 } from '../lib/bytes';
 import { warmKdf } from '../lib/crypto/keys';
 import { digest } from '../lib/crypto/primitives';
 import { Files, clearFinishedTransfers, downloadBlob, fetchManifest, saveFile, transfers, warmFiles, watchTransfers } from '../lib/files';
-import { Messenger } from '../lib/messaging';
+import { Docs } from '../lib/docs';
+import { Live } from '../lib/live';
 import { verifyWithProvider } from '../lib/oidc';
+import { Ratchets } from '../lib/ratchets';
+import { Records } from '../lib/records';
+import { Rooms } from '../lib/rooms';
 import * as account from '../lib/session';
 import type { Storage } from '../lib/store/kv';
 import { Vault } from '../lib/vault';
-import type { AccountClient, Activity, ActivityEntry, Client, IdentityClient, ServerClient, TransfersClient } from './contract';
+import type { AccountClient, Activity, AdminClient, ActivityEntry, Client, IdentityClient, ServerClient, TransfersClient } from './contract';
 import { EventBus } from './events';
 import type { Wire } from './wire';
 
@@ -56,6 +60,32 @@ const server: ServerClient = {
   status: (token) => api('GET', '/sys/status', undefined, { token }),
 };
 
+const admin: AdminClient = {
+  async overview() {
+    const o = await api<Wire<'AdminOverview'>>('GET', '/admin');
+    return {
+      users: o.users.map(({ display_name, last_seen, ...u }) => ({ ...u, displayName: display_name, lastSeen: last_seen })),
+      rooms: o.rooms,
+      invites: o.invites.map(({ display_name, ...i }) => ({ ...i, displayName: display_name })),
+      policy: o.policy,
+    };
+  },
+  async invite({ displayName, ...rest }) {
+    const res = await api<Wire<'Reprovisioned'>>('POST', '/admin/users', { ...rest, display_name: displayName } satisfies Wire<'CreateUserReq'>);
+    return { code: res.enrollment_code, expires: res.expires };
+  },
+  async user(uid, action) {
+    await api('POST', `/admin/users/${uid}`, { action } satisfies Wire<'ActionReq'>);
+  },
+  async room(id, action) {
+    await api('POST', `/admin/rooms/${id}`, { action } satisfies Wire<'ActionReq'>);
+  },
+  async setPolicy(policy) {
+    await api('POST', '/admin/policy', policy);
+  },
+  log: async () => checkActivity(await api<Wire<'AuditLog'>>('GET', '/admin/audit')),
+};
+
 const transfersClient: TransfersClient = {
   list: transfers,
   clearFinished: clearFinishedTransfers,
@@ -70,39 +100,61 @@ export function createWebClient(opts: WebClientOptions = {}): Client {
   const bus = new EventBus();
   const { session } = account;
   const quiet = () => {};
-  let current: (AccountClient & { messaging: Messenger }) | null = null;
+  let current: AccountClient | null = null;
+  let stop = quiet;
 
   function open(u: account.Unlocked): void {
     const vault = new Vault(u);
     const files = new Files(u);
-    const messaging = new Messenger(u);
-    current = { me: u.me, vault, files, messaging };
+    const live = new Live(u.me.uid);
+    const records = new Records(u, live);
+    const ratchets = new Ratchets(u, live, records);
+    const rooms = new Rooms(u, live, ratchets, records);
+    const docs = new Docs(u, live, rooms);
+    current = { me: u.me, vault, files, rooms, docs, records };
     vault.watch(() => bus.emit('vault', { synced: vault.synced }));
     files.watch(() => bus.emit('files', { synced: files.synced }));
-    messaging.watch((what) => {
-      if (what === 'contacts') bus.emit('contacts', { unread: messaging.unreadTotal() });
-      else if (what === 'thread') bus.emit('thread', { peer: messaging.threadPeer });
-      else bus.emit('link', { state: messaging.link, synced: messaging.synced });
+    records.onChange = (name) => bus.emit('private', { name });
+    rooms.onRooms = () => {
+      docs.roomChanged();
+      bus.emit('rooms', { unread: rooms.unreadTotal() });
+    };
+    rooms.onTimeline = (room) => bus.emit('timeline', { room });
+    rooms.onTyping = (room) => bus.emit('typing', { room });
+    docs.onChange = (room) => bus.emit('docs', { room });
+    live.onLink = (state) => {
+      docs.linkChanged();
+      bus.emit('link', { state, synced: rooms.synced });
+    };
+    live.onYield = () => ratchets.idle();
+    live.onTakeOver = () => ratchets.reload();
+    live.on((f) => {
+      if (f.t === 'vault') void vault.sync().catch(quiet);
+      else if (f.t === 'files') void files.refresh().catch(quiet);
+      else if (f.t === 'devices') bus.emit('devices', {});
     });
-    // Another browser of this account changed something: fetch it now.
-    messaging.onPush((kind) => {
-      if (kind === 'vault') void vault.sync().catch(quiet);
-      else if (kind === 'files') void files.refresh().catch(quiet);
-      else bus.emit('devices', {});
-    });
-    // What this browser already holds is shown first; the network catches up.
     void vault.load().then(() => vault.sync()).catch(quiet);
     void files.load().then(() => files.refresh()).catch(quiet);
-    void messaging.start().catch(quiet);
+    void (async () => {
+      await ratchets.load();
+      await records.load();
+    })()
+      .catch(quiet)
+      .then(() => live.start());
     const idle = (globalThis as { requestIdleCallback?: (fn: () => void) => void }).requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 300));
     idle(() => warmFiles());
+    stop = () => {
+      docs.stop();
+      rooms.stop();
+      live.stop();
+    };
     bus.emit('unlocked', { me: u.me });
   }
 
   function close(): void {
     if (!current) return;
     bus.emit('locked', { me: current.me });
-    current.messaging.stop();
+    stop();
     current = null;
   }
 
@@ -151,6 +203,7 @@ export function createWebClient(opts: WebClientOptions = {}): Client {
       const res = await api<Wire<'Reprovisioned'>>('POST', '/admin/reprovision', { username } satisfies Wire<'ReprovisionReq'>);
       return { code: res.enrollment_code, expires: res.expires };
     },
+    confirm: account.refreshPassphraseSession,
     signIn: account.signIn,
     recover: account.recover,
     changePassphrase: account.changePassphrase,
@@ -169,6 +222,7 @@ export function createWebClient(opts: WebClientOptions = {}): Client {
     identity,
     transfers: transfersClient,
     server,
+    admin,
     get account() {
       return current;
     },

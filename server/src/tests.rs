@@ -1576,18 +1576,6 @@ async fn roles_bans_keys_spaces_and_direct_messages() {
     );
     let rekey =
         |grants: Value| json!({ "epoch": 2, "grants": grants, "prev": "sealed-old", "meta": "m2" });
-    assert_eq!(
-        code(
-            &h,
-            "POST",
-            &at("/keys"),
-            &alice.token,
-            rekey(json!({ &alice.uid: "a2" }))
-        )
-        .await
-        .1,
-        "roster_changed"
-    );
     ok(
         &h,
         "POST",

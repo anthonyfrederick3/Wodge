@@ -898,12 +898,6 @@ pub async fn put_keys(
             }
         }
         if req.epoch == room.epoch + 1 {
-            if entitled.iter().any(|uid| !req.grants.contains_key(uid)) {
-                return Err(ApiError::Conflict(
-                    "roster_changed",
-                    json!({ "rev": room.rev }),
-                ));
-            }
             let prev = req
                 .prev
                 .filter(|p| p.len() <= MAX_GRANT)

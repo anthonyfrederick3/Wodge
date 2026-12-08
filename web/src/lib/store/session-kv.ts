@@ -14,7 +14,7 @@ export class SessionKV implements KV {
 
   private keyRecord(name: string): boolean {
     const key = name.slice(this.namespace.length);
-    return key === 'device' || key.startsWith('opk/') || key.startsWith('sess/') || key.startsWith('pin/');
+    return key === 'device' || key.startsWith('opk/') || key.startsWith('sess/') || key.startsWith('mk/') || key.startsWith('pin/');
   }
 
   private legacyHistory(name: string): boolean {

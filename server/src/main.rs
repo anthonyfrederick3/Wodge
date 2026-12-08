@@ -128,15 +128,22 @@ pub fn app(st: AppState) -> Router {
 
     // The front end is static files, precompressed at build time.
     let web = &st.cfg.web_dir;
+    let index = ServeFile::new(web.join("index.html"))
+        .precompressed_br()
+        .precompressed_gzip();
     let files = ServeDir::new(web)
         .precompressed_br()
         .precompressed_gzip()
-        .not_found_service(ServeFile::new(web.join("404.html")));
+        .fallback(index);
+    let assets = ServeDir::new(web.join("assets"))
+        .precompressed_br()
+        .precompressed_gzip();
 
     let runtime = st.cfg.runtime.clone();
     Router::new()
         .route("/config.json", get(move || async move { Json(runtime) }))
         .nest("/v1", api)
+        .nest_service("/assets", assets)
         .fallback_service(files)
         .layer(middleware::from_fn(security_headers))
 }
@@ -183,7 +190,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
     );
     if path == "/config.json" || path.starts_with("/v1/") {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    } else if path.starts_with("/_astro/") {
+    } else if path.starts_with("/assets/") {
         // File names contain a content hash, so they never change.
         h.insert(
             header::CACHE_CONTROL,

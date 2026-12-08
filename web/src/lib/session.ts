@@ -206,6 +206,7 @@ async function enter(
   session.remembered = { username: me.username, displayName: me.displayName };
   session.notice = null;
   await rememberDevice(me.username, device.id);
+  await listDevices().catch(() => {});
   for (const fn of enterHooks) await fn(session.unlocked);
   session.phase = 'ready';
   emit();
@@ -273,13 +274,15 @@ export async function prepareSignUp(input: SignUpInput): Promise<PreparedSignUp>
         recovery_auth_pub: b64(recovery.auth.pub),
         recovery_wrapped_ak: wrapAccountKey(recovery.kek, ak),
         account_pub: b64(keys.accountSign.pub),
+        box_pub: b64(keys.box.pub),
+        box_sig: b64(keys.boxSig),
         device: devicePublic(device, opks.publicKeys),
       } satisfies Wire<'RegisterReq'>,
       { token: null },
     );
     const { store, local } = await accountStore(keys, res.user.id);
     if (input.enrollmentCode) {
-      await Promise.all(['sess/', 'opk/', 'pin/'].map((prefix) => store.clear(prefix)));
+      await Promise.all(['sess/', 'opk/', 'pin/', 'mk/'].map((prefix) => store.clear(prefix)));
     } else {
       await store.clear();
     }

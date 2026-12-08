@@ -78,8 +78,8 @@ export function verify(pub: Bytes, message: Bytes, signature: Bytes): boolean {
   }
 }
 
-export function dhKeyPair(): KeyPair {
-  const priv = x25519.utils.randomSecretKey();
+export function dhKeyPair(seed?: Bytes): KeyPair {
+  const priv = seed ?? x25519.utils.randomSecretKey();
   return { priv, pub: x25519.getPublicKey(priv) };
 }
 

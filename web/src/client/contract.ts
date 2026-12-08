@@ -7,11 +7,18 @@
 // tests/contract.test.ts runs one suite against each implementation. To add a
 // feature: add it here, implement it in both, and cover it there.
 //
-// State such as `vault.items` or `messaging.thread` is read synchronously and
+// State such as `vault.items` or `rooms.timeline` is read synchronously and
 // is always current; the matching event says when to look again.
 
 import type { Bytes } from '../lib/bytes';
+import type { AdminClient } from './admin';
+import type { DocsClient } from './docs';
+import type { LinkState, PrivateClient, RoomsClient } from './rooms';
 import type { Wire } from './wire';
+
+export type * from './admin';
+export type * from './docs';
+export type * from './rooms';
 
 // ---------------------------------------------------------------- identity
 
@@ -108,6 +115,7 @@ export interface IdentityClient {
   verifyWithProvider(): Promise<ProviderGrant>;
   signInWithProvider(username: string, recoveryKey: string, grant: string): Promise<void>;
   linkProvider(passphrase?: string): Promise<void>;
+  confirm(passphrase: string): Promise<void>;
   reprovision(username: string, passphrase?: string): Promise<{ code: string; expires: number }>;
   /** Throws TooManyDevices if this would be one browser too many. */
   signIn(username: string, passphrase: string): Promise<void>;
@@ -216,7 +224,7 @@ export interface FileEntry {
   stored: number;
   chunks: number;
   chunkSize: number;
-  scope: 'drive' | 'transfer';
+  scope: 'drive' | 'transfer' | 'room';
   /** Anyone with the link can download. */
   link: boolean;
   /** 0, or when the server deletes it. */
@@ -234,7 +242,7 @@ export interface FileRef {
 
 export interface UploadOptions {
   /** `transfer` files expire; `drive` files stay until deleted. */
-  scope?: 'drive' | 'transfer';
+  scope?: 'drive' | 'transfer' | 'room';
   /** Allow download with the link alone, without an account. */
   link?: boolean;
 }
@@ -285,87 +293,6 @@ export interface TransfersClient {
   save(ref: FileRef, manifest: Manifest): Promise<void>;
 }
 
-// --------------------------------------------------------------- messaging
-
-export interface Contact {
-  uid: string;
-  username: string;
-  displayName: string;
-  /** The account key seen when this contact was added. It never changes. */
-  accountPub: string;
-  /** The safety number was compared with this person. */
-  verified: boolean;
-  added: number;
-  /** Device ids the last successful send covered. */
-  devices: string[];
-  unread: number;
-  last: { ts: number; text: string; out: boolean } | null;
-}
-
-export interface ChatFile {
-  id: string;
-  key: string;
-  name: string;
-  size: number;
-  type: string;
-}
-
-export interface ChatMessage {
-  id: string;
-  ts: number;
-  out: boolean;
-  kind: 'text' | 'file' | 'notice';
-  body: string;
-  file?: ChatFile;
-  state?: 'sending' | 'sent' | 'delivered' | 'failed';
-  error?: string;
-}
-
-/**
- * offline     no connection; sends fall back to plain requests
- * connecting  opening the connection
- * online      live
- * passive     another tab of this browser holds the connection
- */
-export type LinkState = 'offline' | 'connecting' | 'online' | 'passive';
-
-export interface MessagingClient {
-  readonly contacts: ReadonlyMap<string, Contact>;
-  readonly link: LinkState;
-  readonly loaded: boolean;
-  /** Messages that arrived while away have been received. */
-  readonly synced: boolean;
-  /** The open conversation, oldest first. */
-  readonly thread: readonly ChatMessage[];
-  readonly threadPeer: string | null;
-  /** There are older messages than the ones loaded. */
-  readonly threadMore: boolean;
-  /** Is the open conversation actually being looked at? Set by the UI. */
-  attentive: () => boolean;
-
-  /** Most recent conversation first. */
-  list(): Contact[];
-  unreadTotal(): number;
-  /** Find someone by exact username. */
-  addContact(username: string): Promise<Contact>;
-  setVerified(uid: string, verified: boolean): Promise<void>;
-  /** Remove a contact and the conversation with them from this browser. */
-  removeContact(uid: string): Promise<void>;
-  safetyNumber(uid: string): Promise<string>;
-  openThread(uid: string): Promise<void>;
-  loadEarlier(): Promise<void>;
-  closeThread(): void;
-  markRead(uid: string): Promise<void>;
-  /** Failure to deliver shows on the message, as `state: 'failed'`. */
-  sendText(peer: string, body: string): Promise<void>;
-  /** Send a file that is already uploaded. */
-  sendFile(peer: string, file: ChatFile, caption?: string): Promise<void>;
-  /** Try a failed message again; it cannot arrive twice. */
-  retry(peer: string, id: string): Promise<void>;
-  /** Make this tab the live one. */
-  takeOver(): Promise<void>;
-}
-
 // ------------------------------------------------------------------ server
 
 /** Server set-up and operation. These need key shares or the operator token, not an account. */
@@ -393,10 +320,11 @@ export interface ClientEvents {
   vault: { synced: boolean };
   files: { synced: boolean };
   transfers: { active: number };
-  /** The contact list, a preview or an unread count changed. */
-  contacts: { unread: number };
-  /** The open conversation changed. */
-  thread: { peer: string | null };
+  rooms: { unread: number };
+  timeline: { room: string };
+  typing: { room: string };
+  private: { name: string | null };
+  docs: { room: string };
   /** The live connection changed state or caught up. */
   link: { state: LinkState; synced: boolean };
 }
@@ -410,13 +338,16 @@ export interface AccountClient {
   readonly me: Me;
   readonly vault: VaultClient;
   readonly files: FilesClient;
-  readonly messaging: MessagingClient;
+  readonly rooms: RoomsClient;
+  readonly docs: DocsClient;
+  readonly records: PrivateClient;
 }
 
 export interface Client {
   readonly identity: IdentityClient;
   readonly transfers: TransfersClient;
   readonly server: ServerClient;
+  readonly admin: AdminClient;
   /** Null while locked. */
   readonly account: AccountClient | null;
   /** Returns a function that stops listening. */
