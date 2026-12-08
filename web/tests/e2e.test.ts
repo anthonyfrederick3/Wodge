@@ -89,7 +89,12 @@ describe('accounts', () => {
     const b = await browser();
     expect(b.session.phase).toBe('signed-out');
     const name = unique('ada');
-    const { recoveryKey } = await b.signUp({ username: name, displayName: 'Ada', passphrase: PASS });
+    const signUp = { username: name, displayName: 'Ada' };
+    const passphrase = 'pQ7!mR4@x2#Z';
+    await expect(b.signUp({ ...signUp, passphrase: passphrase.slice(1) })).rejects.toThrow('Use at least 12 characters.');
+    await expect(b.signUp({ ...signUp, passphrase: 'twelveletter' })).rejects.toThrow('Reach the Strong rating');
+    expect(b.session.phase).toBe('signed-out');
+    const { recoveryKey } = await b.signUp({ ...signUp, passphrase });
     expect(b.session.phase).toBe('ready');
     expect(recoveryKey).toMatch(/^(\w{4}-){7}\w{4}$/);
     const uid = b.session.unlocked!.me.uid;
@@ -111,7 +116,7 @@ describe('accounts', () => {
     expect(s2.session.phase).toBe('signed-out');
     expect(await b.storage.meta.get('unlock')).toBeUndefined();
     await expect(s2.signIn(name, 'wrong passphrase entirely')).rejects.toMatchObject({ status: 401 });
-    await s2.signIn(name, PASS);
+    await s2.signIn(name, passphrase);
     // Same browser, same device: no second device was registered.
     expect(s2.session.unlocked!.me.deviceId).toBe(deviceId);
     const me = await api2.api('GET', '/me');
@@ -128,6 +133,7 @@ describe('accounts', () => {
     // A different browser that has forgotten the passphrase.
     const other = await browser();
     await expect(other.recover(name, 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA', 'new passphrase 12345')).rejects.toMatchObject({ status: 401 });
+    await expect(other.recover(name, recoveryKey, 'aaaaaaaaaaaa')).rejects.toThrow('Reach the Strong rating');
     await other.recover(name, recoveryKey, 'a brand new passphrase');
     expect(other.session.phase).toBe('ready');
     const recovered = new other.Vault(other.session.unlocked!);
@@ -137,6 +143,7 @@ describe('accounts', () => {
     // The old passphrase is dead, the new one works, and it can be changed again.
     const third = await browser();
     await expect(third.signIn(name, PASS)).rejects.toMatchObject({ status: 401 });
+    await expect(other.changePassphrase('a brand new passphrase', 'pQ7!mR4@x2#')).rejects.toThrow('Use at least 12 characters.');
     await other.changePassphrase('a brand new passphrase', 'yet another passphrase');
     await third.signIn(name, 'yet another passphrase');
     expect(third.session.phase).toBe('ready');

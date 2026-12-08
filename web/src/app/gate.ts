@@ -7,8 +7,9 @@ import { ApiError, api, explain } from '../lib/api';
 import { warmKdf } from '../lib/crypto/keys';
 import { CryptoError } from '../lib/crypto/primitives';
 import {
+  NEW_PASSPHRASE_HELP,
   TooManyDevices,
-  passphraseStrength,
+  newPassphraseProblem,
   recover,
   refreshHealth,
   session,
@@ -16,6 +17,7 @@ import {
   signUp,
   usernameProblem,
 } from '../lib/session';
+import { passphraseMeter } from './passphrase';
 import { copy, fmtAgo, focusField, onEnter, saveText, segments, valueOf } from './ui';
 
 type Mode = 'signin' | 'signup' | 'recover';
@@ -119,10 +121,9 @@ function submitSignIn(): void {
 }
 
 function submitSignUp(): void {
-  const strength = passphraseStrength(state.passphrase);
   state.errors = {
     username: usernameProblem(state.username) ?? undefined,
-    passphrase: strength.score < 2 ? 'Use at least 10 characters. A sentence works well.' : undefined,
+    passphrase: newPassphraseProblem(state.passphrase),
   };
   if (state.errors.username || state.errors.passphrase) return update();
   void run('Creating your keys…', 'signup', async () => {
@@ -141,11 +142,10 @@ function submitSignUp(): void {
 }
 
 function submitRecover(): void {
-  const strength = passphraseStrength(state.passphrase);
   state.errors = {
     username: state.username.trim() ? undefined : 'Enter your username.',
     recoveryKey: state.recoveryKey.replace(/[^a-z0-9]/gi, '').length >= 32 ? undefined : 'A recovery key has 8 groups of 4 characters.',
-    passphrase: strength.score < 2 ? 'Use at least 10 characters. A sentence works well.' : undefined,
+    passphrase: newPassphraseProblem(state.passphrase),
   };
   if (Object.values(state.errors).some(Boolean)) return update();
   void run('Recovering…', 'recover', () => recover(state.username, state.recoveryKey, state.passphrase));
@@ -157,15 +157,6 @@ const errorBox = (text: string | null): TemplateResult | typeof nothing =>
   text
     ? html`<div class="callout critical" role="alert"><rux-status status="critical"></rux-status><span>${text}</span></div>`
     : nothing;
-
-function meter(): TemplateResult | typeof nothing {
-  if (!state.passphrase) return nothing;
-  const s = passphraseStrength(state.passphrase);
-  return html`<div>
-    <div class="meter" data-score=${s.score}><i></i><i></i><i></i><i></i></div>
-    <p class="small muted" style="margin-top:.375rem">${s.hint}</p>
-  </div>`;
-}
 
 function usernameField(autocomplete: string, help?: string): TemplateResult {
   return html`<rux-input
@@ -192,13 +183,17 @@ function passphraseField(label: string, autocomplete: string, strength: boolean)
       .value=${state.passphrase}
       ?invalid=${!!state.errors.passphrase}
       error-text=${ifDefined(state.errors.passphrase)}
+      help-text=${strength ? NEW_PASSPHRASE_HELP : nothing}
       data-focus=${state.username && !state.passphrase ? 'yes' : 'no'}
       @ruxinput=${(e: Event) => {
         state.passphrase = valueOf(e);
-        if (strength) renderGate();
+        if (strength) {
+          state.errors.passphrase = undefined;
+          renderGate();
+        }
       }}
     ></rux-input>
-    ${strength ? meter() : nothing}
+    ${strength ? passphraseMeter(state.passphrase) : nothing}
   </div>`;
 }
 

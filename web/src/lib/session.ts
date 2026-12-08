@@ -283,21 +283,38 @@ export function usernameProblem(raw: string): string | null {
   return null;
 }
 
+const MIN_PASSPHRASE_LENGTH = 12;
+const TOP_PASSPHRASE_SCORE = 4;
+const PASSPHRASE_LENGTH_HINT = `Use at least ${MIN_PASSPHRASE_LENGTH} characters.`;
+export const NEW_PASSPHRASE_HELP = `${PASSPHRASE_LENGTH_HINT} A Strong rating is required.`;
+
 /** A rough strength estimate: bits of entropy if the characters were random. */
 export function passphraseStrength(p: string): { score: 0 | 1 | 2 | 3 | 4; hint: string } {
   if (!p) return { score: 0, hint: '' };
+  const characters = [...p];
+  if (characters.length < MIN_PASSPHRASE_LENGTH) return { score: 1, hint: `Too short. ${PASSPHRASE_LENGTH_HINT}` };
   let pool = 0;
   if (/[a-z]/.test(p)) pool += 26;
   if (/[A-Z]/.test(p)) pool += 26;
   if (/[0-9]/.test(p)) pool += 10;
   if (/[^a-zA-Z0-9]/.test(p)) pool += 32;
-  const unique = new Set(p).size;
-  const bits = Math.log2(Math.max(pool, 2)) * Math.min(p.length, unique * 2.5);
+  const unique = new Set(characters).size;
+  const bits = Math.log2(Math.max(pool, 2)) * Math.min(characters.length, unique * 2.5);
   const words = p.trim().split(/\s+/).length;
-  if (p.length < 10) return { score: 1, hint: 'Too short. Use at least 10 characters.' };
   if (bits < 50) return { score: 2, hint: 'Weak. Add a few more words.' };
   if (bits < 70) return { score: 3, hint: words >= 3 ? 'Good.' : 'Good. A sentence you can remember is even better.' };
-  return { score: 4, hint: 'Strong.' };
+  return { score: TOP_PASSPHRASE_SCORE, hint: 'Strong.' };
+}
+
+export function newPassphraseProblem(passphrase: string): string | undefined {
+  const { score } = passphraseStrength(passphrase);
+  if (score === TOP_PASSPHRASE_SCORE) return;
+  return score < 2 ? PASSPHRASE_LENGTH_HINT : 'Reach the Strong rating by adding several unrelated words.';
+}
+
+function requireNewPassphrase(passphrase: string): void {
+  const problem = newPassphraseProblem(passphrase);
+  if (problem) throw new CryptoError(problem);
 }
 
 async function enter(
@@ -343,6 +360,7 @@ export interface SignUpInput {
 
 /** Create an account. Returns the recovery key, which is shown exactly once. */
 export async function signUp(input: SignUpInput): Promise<{ recoveryKey: string }> {
+  requireNewPassphrase(input.passphrase);
   const username = normalizeUsername(input.username);
   const kdf = newKdfParams();
   const unlock = unlockKeys(await stretch(input.passphrase, kdf));
@@ -469,6 +487,7 @@ export async function signIn(usernameRaw: string, passphrase: string): Promise<v
  * does not change, so everything stored stays readable.
  */
 export async function recover(usernameRaw: string, recoveryKey: string, newPassphrase: string): Promise<void> {
+  requireNewPassphrase(newPassphrase);
   const username = normalizeUsername(usernameRaw);
   const recovery = recoveryUnlockKeys(recoveryKey);
   const { res, keys } = await authenticate(username, 'recovery', async () => recovery);
@@ -497,6 +516,7 @@ async function reauthenticate(passphrase: string): Promise<Unlocked> {
 }
 
 export async function changePassphrase(current: string, next: string): Promise<void> {
+  requireNewPassphrase(next);
   const u = await reauthenticate(current);
   const kdf = newKdfParams();
   const unlock = unlockKeys(await stretch(next, kdf));

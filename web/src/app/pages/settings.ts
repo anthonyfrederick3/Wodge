@@ -7,7 +7,8 @@ import { type TemplateResult, html, nothing, render } from 'lit-html';
 import { ApiError, api, explain } from '../../lib/api';
 import { hex, utf8 } from '../../lib/bytes';
 import { digest } from '../../lib/crypto/primitives';
-import { changePassphrase, forgetThisBrowser, passphraseStrength, refreshHealth, replaceRecoveryKey, session, setPrefs } from '../../lib/session';
+import { NEW_PASSPHRASE_HELP, changePassphrase, forgetThisBrowser, newPassphraseProblem, refreshHealth, replaceRecoveryKey, session, setPrefs } from '../../lib/session';
+import { passphraseMeter } from '../passphrase';
 import { onDevicesChanged, services } from '../services';
 import { type ThemeChoice, setTheme, themeChoice } from '../shell';
 import { batched, confirm, copy, fail, fmtAgo, fmtFull, openDialog, saveText, toast, valueOf } from '../ui';
@@ -112,8 +113,9 @@ export function mount(root: HTMLElement): () => void {
   }
 
   async function submitPassphrase(): Promise<void> {
-    if (passphraseStrength(st.next).score < 2) {
-      st.error = 'The new passphrase needs at least 10 characters.';
+    const problem = newPassphraseProblem(st.next);
+    if (problem) {
+      st.error = problem;
       return draw();
     }
     st.busy = true;
@@ -224,7 +226,14 @@ export function mount(root: HTMLElement): () => void {
       type="password"
       autocomplete=${autocomplete}
       .value=${st[key]}
-      @ruxinput=${(e: Event) => (st[key] = valueOf(e))}
+      help-text=${key === 'next' ? NEW_PASSPHRASE_HELP : nothing}
+      @ruxinput=${(e: Event) => {
+        st[key] = valueOf(e);
+        if (key === 'next') {
+          st.error = null;
+          draw();
+        }
+      }}
     ></rux-input>`;
 
   function accountPane(): TemplateResult {
@@ -242,6 +251,7 @@ export function mount(root: HTMLElement): () => void {
         ${st.form === 'passphrase'
           ? html`<div class="inline-form">
               ${field('Current passphrase', 'current', 'current-password')} ${field('New passphrase', 'next', 'new-password')}
+              ${passphraseMeter(st.next)}
               ${st.error ? html`<p class="small error-text" role="alert">${st.error}</p>` : nothing}
               <div class="row-actions">
                 <rux-button ?disabled=${st.busy} @click=${submitPassphrase}>${st.busy ? 'Changing…' : 'Change passphrase'}</rux-button>
