@@ -54,7 +54,10 @@ export default defineConfig({
     worker: { format: 'es' },
     server: {
       // `npm run dev` talks to a locally running astronote-server.
-      proxy: { '/v1': { target: 'http://127.0.0.1:8787', ws: true } },
+      proxy: {
+        '/v1': { target: 'http://127.0.0.1:8787', ws: true },
+        '^/config[.]json$': { target: 'http://127.0.0.1:8787' },
+      },
     },
   },
   devToolbar: { enabled: false },

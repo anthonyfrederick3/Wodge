@@ -1,5 +1,5 @@
 # Run from the repository root:
-#   docker compose -f deploy/docker-compose.yml up --build
+#   ASTRONOTE_TLS_PROXY=1 docker compose -f deploy/docker-compose.yml up --build
 #
 # The server speaks plain HTTP. Terminate TLS in front of it (a reverse proxy
 # or a load balancer): browsers only allow the crypto the app uses on HTTPS or
@@ -11,10 +11,14 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     ports:
-      - "8787:8787"
+      - "127.0.0.1:8787:8787"
     volumes:
       - astronote-data:/data
     environment:
+      ASTRONOTE_TLS_PROXY: "${ASTRONOTE_TLS_PROXY:?Set ASTRONOTE_TLS_PROXY=1 after configuring a TLS proxy}"
+      ASTRONOTE_BOARDS_URL: "${ASTRONOTE_BOARDS_URL:-}"
+      ASTRONOTE_DESIGN_URL: "${ASTRONOTE_DESIGN_URL:-}"
+      ASTRONOTE_GIT_URL: "${ASTRONOTE_GIT_URL:-}"
       # Days a sent file or share link stays available.
       ASTRONOTE_TRANSFER_DAYS: "30"
     restart: unless-stopped
