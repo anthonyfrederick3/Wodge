@@ -3,6 +3,8 @@
 
 # ---- front end -------------------------------------------------------------
 FROM node:22-alpine AS web
+# Include this stage's npm packages in the image SBOM (release.yml sets sbom: true).
+ARG BUILDKIT_SBOM_SCAN_STAGE=true
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -12,6 +14,8 @@ RUN npm run build
 # ---- server ----------------------------------------------------------------
 # Same Debian release as the final image, so the C library matches.
 FROM rust:1-bookworm AS server
+# Include this stage's Rust crates in the image SBOM.
+ARG BUILDKIT_SBOM_SCAN_STAGE=true
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY server/ server/

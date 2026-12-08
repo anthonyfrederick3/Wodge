@@ -93,9 +93,9 @@ pub struct DeviceReq {
 fn normalize_username(raw: &str) -> ApiResult<String> {
     let name = raw.trim().to_ascii_lowercase();
     let ok = (3..=32).contains(&name.len())
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_' | b'-'));
+        && name.bytes().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_' | b'-')
+        });
     if ok {
         Ok(name)
     } else {
@@ -269,7 +269,10 @@ pub async fn register(
     ip: ClientIp,
     ApiJson(req): ApiJson<RegisterReq>,
 ) -> ApiResult<Json<Value>> {
-    if !st.limiter.hit(&format!("register:{}", ip.key()), 20, 3_600_000) {
+    if !st
+        .limiter
+        .hit(&format!("register:{}", ip.key()), 20, 3_600_000)
+    {
         return Err(ApiError::RateLimited);
     }
     let username = normalize_username(&req.username)?;
@@ -715,7 +718,10 @@ pub async fn lookup(
     session: Session,
     ApiJson(req): ApiJson<LookupReq>,
 ) -> ApiResult<Json<Value>> {
-    if !st.limiter.hit(&format!("lookup:{}", session.uid), 60, 60_000) {
+    if !st
+        .limiter
+        .hit(&format!("lookup:{}", session.uid), 60, 60_000)
+    {
         return Err(ApiError::RateLimited);
     }
     let username = normalize_username(&req.username).map_err(|_| ApiError::NotFound)?;
@@ -755,7 +761,10 @@ pub async fn bundles(
     ApiJson(req): ApiJson<BundleReq>,
 ) -> ApiResult<Json<Value>> {
     check_id(&uid)?;
-    if !st.limiter.hit(&format!("bundles:{}", session.uid), 120, 60_000) {
+    if !st
+        .limiter
+        .hit(&format!("bundles:{}", session.uid), 120, 60_000)
+    {
         return Err(ApiError::RateLimited);
     }
     st.tx(|tx| {

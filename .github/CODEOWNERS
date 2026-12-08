@@ -1,0 +1,75 @@
+# Code owners by domain (see the requirements doc and issue #53).
+# Owners are the epic owners in the issue tracker; change them here as teams settle.
+# The last matching rule wins, so the fallback comes first.
+#
+# Where a line lists two owners, both are asked to review and an approval from
+# either one is enough. Requiring both would take a repository ruleset.
+
+# Fallback: anything not listed below
+*                                   @anthonyfrederick3
+
+# D1 Platform and contract (#52): shell, shared UI, client plumbing, server core
+/web/src/app/main.ts                @christopher-hodge
+/web/src/app/shell.ts               @christopher-hodge
+/web/src/app/ui.ts                  @christopher-hodge
+/web/src/app/rux.ts                 @christopher-hodge
+/web/src/app/services.ts            @christopher-hodge
+/web/src/layouts/                   @christopher-hodge
+/web/src/pages/                     @christopher-hodge
+/web/src/components/                @christopher-hodge
+/web/src/styles/                    @christopher-hodge
+/web/src/lib/api.ts                 @christopher-hodge
+/web/src/lib/bytes.ts               @christopher-hodge
+/web/src/lib/utils.ts               @christopher-hodge
+
+# shadcn/ui components and the move to React (#66)
+/web/src/components/ui/             @jacobmchaney @christopher-hodge
+/web/components.json                @jacobmchaney
+/web/astro.config.mjs               @christopher-hodge
+/server/src/main.rs                 @christopher-hodge
+/server/src/config.rs               @christopher-hodge
+/server/src/state.rs                @christopher-hodge
+/server/src/physical.rs             @christopher-hodge
+/server/src/error.rs                @christopher-hodge
+/server/src/util.rs                 @christopher-hodge
+
+# Vault and file storage (AstroNote features outside the eight domains)
+/web/src/lib/vault.ts               @christopher-hodge
+/web/src/lib/files.ts               @christopher-hodge
+/web/src/lib/files.worker.ts        @christopher-hodge
+/web/src/lib/filepipe.ts            @christopher-hodge
+/web/src/lib/compress.ts            @christopher-hodge
+/web/src/app/pages/vault.ts         @christopher-hodge
+/web/src/app/pages/files.ts         @christopher-hodge
+/web/src/app/pages/get.ts           @christopher-hodge
+/server/src/vault.rs                @christopher-hodge
+/server/src/files.rs                @christopher-hodge
+
+# D2 Identity and encryption (#54). Crypto changes also ask the original author.
+/web/src/lib/crypto/                @pcampbell1814-hash @christopher-hodge
+/web/src/lib/store/                 @pcampbell1814-hash
+/web/src/lib/session.ts             @pcampbell1814-hash
+/web/src/app/gate.ts                @pcampbell1814-hash
+/web/src/app/pages/settings.ts      @pcampbell1814-hash
+/web/src/pages/settings.astro       @pcampbell1814-hash
+/server/src/identity.rs             @pcampbell1814-hash
+/server/src/auth.rs                 @pcampbell1814-hash
+/server/src/barrier.rs              @pcampbell1814-hash @christopher-hodge
+/server/src/shamir.rs               @pcampbell1814-hash @christopher-hodge
+/server/src/sys.rs                  @pcampbell1814-hash
+
+# D3 Messaging and search (#55, #56)
+/web/src/lib/messaging.ts           @jacobmchaney
+/web/src/app/pages/messages.*       @jacobmchaney
+/web/src/pages/messages.astro       @jacobmchaney
+/server/src/messaging.rs            @jacobmchaney
+
+# D8 Compliance and operations (#53)
+/.github/                           @misc9115-boop
+/deploy/                            @misc9115-boop
+/scripts/                           @misc9115-boop
+/.dockerignore                      @misc9115-boop
+/web/eslint.config.mjs              @misc9115-boop
+/web/knip.json                      @misc9115-boop
+/web/scripts/check-bundle.mjs       @misc9115-boop
+/server/src/audit.rs                @misc9115-boop @pcampbell1814-hash

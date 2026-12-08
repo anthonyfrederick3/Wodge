@@ -232,9 +232,7 @@ async fn run(socket: WebSocket, st: AppState) {
         let _ = sink.close().await;
     });
 
-    let prekeys = st
-        .tx(|tx| tx.count(&format!("id/opk/{did}/")))
-        .unwrap_or(0);
+    let prekeys = st.tx(|tx| tx.count(&format!("id/opk/{did}/"))).unwrap_or(0);
     let _ = out.send(text(
         json!({ "t": "ready", "device": did, "time": now_ms(), "prekeys": prekeys }),
     ));

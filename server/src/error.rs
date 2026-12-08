@@ -56,7 +56,12 @@ impl ApiError {
                 None,
             ),
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", (*m).into(), None),
-            ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into(), None),
+            ApiError::NotFound => (
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "Not found.".into(),
+                None,
+            ),
             ApiError::Conflict(code, d) => (
                 StatusCode::CONFLICT,
                 code,

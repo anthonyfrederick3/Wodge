@@ -1,0 +1,7 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["src/lib/**/*.worker.ts", "scripts/*.mjs"],
+  "project": ["src/**/*.{ts,tsx,astro}", "scripts/*.mjs", "tests/**/*.ts"],
+  "ignore": ["src/components/ui/**"],
+  "ignoreFiles": ["public/**"]
+}
