@@ -1,0 +1,40 @@
+{
+  "$comment": "Shared expectations for the power-level -> board capability mapping. Consumed independently by the app-side implementation (packages/contracts/src/boards/capability.ts) and by chat-acl-bridge (acl-bridge/src/capability.ts), which are separate deployables with separate toolchains. Neither test imports the other's code, so drift in either fails here. Edit deliberately.",
+  "cases": [
+    {
+      "name": "ordinary member under default config",
+      "powerLevel": 0,
+      "config": { "managerPowerLevel": 50, "editPowerLevel": 0 },
+      "capabilities": ["comment", "edit", "export", "inspect", "view"],
+      "canManage": false
+    },
+    {
+      "name": "moderator gains management, not extra document rights",
+      "powerLevel": 50,
+      "config": { "managerPowerLevel": 50, "editPowerLevel": 0 },
+      "capabilities": ["comment", "edit", "export", "inspect", "view"],
+      "canManage": true
+    },
+    {
+      "name": "member below a raised edit threshold",
+      "powerLevel": 0,
+      "config": { "managerPowerLevel": 50, "editPowerLevel": 25 },
+      "capabilities": ["comment", "export", "inspect", "view"],
+      "canManage": false
+    },
+    {
+      "name": "member at a raised edit threshold",
+      "powerLevel": 25,
+      "config": { "managerPowerLevel": 50, "editPowerLevel": 25 },
+      "capabilities": ["comment", "edit", "export", "inspect", "view"],
+      "canManage": false
+    },
+    {
+      "name": "admin",
+      "powerLevel": 100,
+      "config": { "managerPowerLevel": 50, "editPowerLevel": 0 },
+      "capabilities": ["comment", "edit", "export", "inspect", "view"],
+      "canManage": true
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "name": "chat-archival-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Transparent E2EE compliance archival member for the Chat homeserver (Element 'Audit Bot' pattern). A declared, visible room member that receives Megolm keys legitimately and writes decrypted content to a tamper-evident, append-only archive for Federal Records Act / FOIA / litigation-hold obligations.",
+  "type": "module",
+  "bin": {
+    "chat-archival-bot": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --enable-source-maps dist/index.js",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "verify-archive": "tsx src/verify-cli.ts"
+  },
+  "dependencies": {
+    "@matrix-org/matrix-sdk-crypto-nodejs": "^0.4.0",
+    "matrix-bot-sdk": "^0.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

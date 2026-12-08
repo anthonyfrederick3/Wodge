@@ -1,0 +1,73 @@
+# The jam board tier: sync relay + its Postgres. Compose this alongside the
+# web tier (deploy/Dockerfile) on a shared network — the web tier's nginx
+# proxies /jam-sync to the service name `jam-sync` below, which is therefore
+# load-bearing: rename it and the route dies.
+#
+#   docker compose -f deploy/docker-compose.jam.yml up -d
+#
+# BEFORE FIRST START (ops order — see deploy/README.md "Jam boards"):
+#   1. Create the service account on the homeserver (a plain account; no AS
+#      registration) and put the SAME user id in Chat's config.json as
+#      `boardServiceUserId` — enabling boards in a room invites it.
+#   2. Provide the three environment values below (an .env file next to this
+#      compose file, or your secret store). The token is a credential: it never
+#      belongs in this file or in the image.
+#
+# ONE replica, RECREATE rollout — deliberately (D7). The relay serializes each
+# board's writes in one process; two overlapping instances during a rolling
+# deploy are a split-brain, with both sides accepting writes for the same
+# board. The stop-then-start gap is covered by the clients: they reconnect
+# with fresh tickets and replay pending edits. Migrations run inside the
+# relay's entrypoint BEFORE it listens, and a failed migration refuses to
+# start — no separate migrate job, no window of an empty schema behind an
+# open port.
+
+services:
+  jam-sync:
+    build:
+      # The repo root, not jam-sync/: the relay's file: dependencies
+      # (board-identity, chat-acl-bridge) live beside it.
+      context: ..
+      dockerfile: jam-sync/Dockerfile
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+      update_config:
+        # Stop the old instance before the new one starts. Never rolling.
+        order: stop-first
+    environment:
+      # The password rides PGPASSWORD (a libpq variable node-postgres honours
+      # for fields the URL omits), NOT the URL: interpolated raw it would break
+      # on any URI-reserved character, and a URL is what ends up in error
+      # messages and logs. Verified against a live Postgres.
+      DATABASE_URL: postgres://jam@jam-postgres:5432/jam
+      PGPASSWORD: ${JAM_POSTGRES_PASSWORD:?set JAM_POSTGRES_PASSWORD}
+      JAM_SYNC_HOMESERVER_URL: ${JAM_SYNC_HOMESERVER_URL:?set JAM_SYNC_HOMESERVER_URL}
+      JAM_SYNC_SERVICE_TOKEN: ${JAM_SYNC_SERVICE_TOKEN:?set JAM_SYNC_SERVICE_TOKEN}
+      # Must match `boards` in Chat's config.json. Set both or neither; unset
+      # means edit from PL 0, manage from PL 50.
+      JAM_SYNC_EDIT_POWER_LEVEL: ${JAM_SYNC_EDIT_POWER_LEVEL:-}
+      JAM_SYNC_MANAGER_POWER_LEVEL: ${JAM_SYNC_MANAGER_POWER_LEVEL:-}
+    depends_on:
+      jam-postgres:
+        condition: service_healthy
+    # No published port on purpose: the only client is the web tier's nginx on
+    # the compose network. Publish 8787 only for debugging.
+
+  jam-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jam
+      POSTGRES_PASSWORD: ${JAM_POSTGRES_PASSWORD:?set JAM_POSTGRES_PASSWORD}
+      POSTGRES_DB: jam
+    volumes:
+      - jam-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jam -d jam"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  jam-postgres-data:

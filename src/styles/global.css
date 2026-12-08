@@ -1,0 +1,390 @@
+@import "tailwindcss";
+/* Radix enter/exit + shared keyframe utilities (design-dossier layer 0). */
+@import "tw-animate-css";
+/* board-kit ships no CSS; this is Chat's look for its markup. */
+@import "./boards.css";
+
+/* Dark mode is class-driven: `.dark` on <html> (set pre-paint by
+   public/theme-init.js) switches every `dark:` utility. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Defined as Tailwind v4 theme variables so they're available
+ * as utility classes (bg-surface, text-fg, etc.) AND directly as CSS
+ * variables for component-internal use.
+ *
+ * Palette is a neutral light theme with a single accent. Dark mode is a
+ * later chunk — the variables make adding it cheap when we get there.
+ */
+@theme {
+  --color-bg: oklch(98% 0 0);
+  --color-surface: oklch(100% 0 0);
+  --color-surface-muted: oklch(96% 0 0);
+  --color-fg: oklch(18% 0 0);
+  --color-fg-muted: oklch(45% 0 0);
+  --color-border: oklch(90% 0 0);
+  --color-border-strong: oklch(80% 0 0);
+
+  --color-primary: oklch(55% 0.18 250);
+  --color-primary-hover: oklch(50% 0.18 250);
+  --color-primary-fg: oklch(100% 0 0);
+
+  --color-danger: oklch(58% 0.22 25);
+  --color-danger-bg: oklch(96% 0.03 25);
+  --color-danger-border: oklch(82% 0.1 25);
+
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /*
+   * Motion tokens (design dossier, adoption-roadmap phase 0).
+   * `--transition-duration-fast` generates the `duration-fast` utility (120ms).
+   * The two `--default-transition-*` keys make EVERY bare `transition-*`
+   * utility in the app ride the dossier's 200ms + Startpage curve without
+   * needing duration/ease classes at the call site (DesignQA P1-1).
+   * Doctrine: transform/opacity only, ease-out < 300ms, enter-only inside
+   * the virtualized timeline.
+   */
+  --transition-duration-fast: 120ms;
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* Presence dots: semantic tokens, not raw emerald/amber/slate (dossier 13). */
+  --color-presence-online: oklch(64% 0.15 155);
+  --color-presence-unavailable: oklch(75% 0.13 85);
+  --color-presence-offline: oklch(70% 0 0);
+
+  /*
+   * Elevated-surface shadows (shadow-plugin@1.2.6 values verbatim, MIT):
+   * smooth stacked shadow + a 1px hairline ring as the final layer so the
+   * edge morphs into the shadow. `shadow-elevated` for popovers/toolbars/
+   * toasts, `shadow-overlay` for dialogs. Dark mode raises the ring alpha.
+   */
+  --shadow-smooth-md:
+    0 17.54px 23.39px 0 rgba(0, 0, 0, 0.04), 0 9.4px 12.5px 0 rgba(0, 0, 0, 0.03),
+    0 5.25px 7px 0 rgba(0, 0, 0, 0.02), 0 2.79px 3.72px -2px rgba(0, 0, 0, 0.01),
+    0 1.16px 1.5px 0 rgba(0, 0, 0, 0.01);
+  --shadow-smooth-lg:
+    0 25px 50px 0 rgba(0, 0, 0, 0.05), 0 12px 24px 0 rgba(0, 0, 0, 0.04),
+    0 6px 12px 0 rgba(0, 0, 0, 0.03), 0 3px 6px 0 rgba(0, 0, 0, 0.02),
+    0 1.5px 3px 0 rgba(0, 0, 0, 0.02);
+  --smooth-ring-color: rgba(0, 0, 0, 0.05);
+  --shadow-elevated: var(--shadow-smooth-md), 0 0 0 1px var(--smooth-ring-color);
+  --shadow-overlay: var(--shadow-smooth-lg), 0 0 0 1px var(--smooth-ring-color);
+
+  /*
+   * Shared keyframes as `animate-*` utilities (dossier demos 01/02/04/07-10/16).
+   * All transform/opacity/background-position only; the global reduced-motion
+   * guard below neutralizes every one of them.
+   */
+  --animate-msg-in: msg-in 0.22s var(--ease-out);
+  --animate-toast-in: toast-in 0.22s var(--ease-out);
+  --animate-badge-pop: badge-pop 0.24s var(--ease-out);
+  --animate-pill-pop: pill-pop 0.22s var(--ease-out);
+  --animate-count-bump: count-bump 0.2s var(--ease-out);
+  --animate-shake: shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  --animate-shimmer: shim 2s linear infinite;
+  --animate-shimmer-rest: shim-rest 8s var(--ease-out) infinite;
+  --animate-typing-dot: tbounce 1.2s infinite var(--ease-out);
+  --animate-caret: caret 1.06s linear infinite;
+  --animate-skeleton: skel-pulse 1.6s ease-in-out infinite;
+  --animate-spin-arc: spin 0.8s linear infinite;
+  /* Dialog entrance (dossier demo 11: panel from scale 0.93 over 180ms; the
+     exit stays zoom-out-95 @150ms via tw-animate-css, matching dlg-out). */
+  --animate-dialog-in: dlg-in 0.18s var(--ease-out);
+  /* Error toasts: slide-in, then a one-shot shake once the entry settles. */
+  --animate-toast-error:
+    toast-in 0.22s var(--ease-out), shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.24s;
+
+  @keyframes msg-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateX(16px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes badge-pop {
+    0% {
+      transform: scale(0.6);
+    }
+    60% {
+      transform: scale(1.15);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+  @keyframes pill-pop {
+    0% {
+      transform: scale(0.5);
+    }
+    60% {
+      transform: scale(1.1);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+  @keyframes count-bump {
+    from {
+      transform: translateY(-5px);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes shake {
+    10%,
+    90% {
+      transform: translateX(-1px);
+    }
+    20%,
+    80% {
+      transform: translateX(2px);
+    }
+    30%,
+    50%,
+    70% {
+      transform: translateX(-4px);
+    }
+    40%,
+    60% {
+      transform: translateX(4px);
+    }
+  }
+  @keyframes shim {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+  @keyframes shim-rest {
+    /* pause-rhythm: hold, sweep 30–60%, hold (MagicUI) */
+    0%,
+    30% {
+      background-position: 100% 0;
+    }
+    60%,
+    100% {
+      background-position: -100% 0;
+    }
+  }
+  @keyframes tbounce {
+    0%,
+    60%,
+    100% {
+      transform: none;
+      opacity: 0.6;
+    }
+    30% {
+      transform: translateY(-3px);
+      opacity: 1;
+    }
+  }
+  @keyframes caret {
+    /* square wave — no sine fade (interior.dev) */
+    0%,
+    49.9% {
+      opacity: 1;
+    }
+    50%,
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes skel-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.55;
+    }
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes dlg-in {
+    from {
+      opacity: 0;
+      transform: scale(0.93);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/*
+ * Dark token layer (dossier findings/06 §4, values verbatim). `.dark` on
+ * <html> — set pre-paint by public/theme-init.js — flips every semantic
+ * token, so utilities like bg-bg/text-fg re-theme with zero component
+ * changes. Unlayered on purpose: it must beat the @theme-emitted :root
+ * declarations in the cascade.
+ */
+.dark {
+  --color-bg: oklch(17% 0 0);
+  --color-surface: oklch(21% 0 0);
+  --color-surface-muted: oklch(25% 0 0);
+  --color-fg: oklch(95% 0 0);
+  --color-fg-muted: oklch(70% 0 0);
+  --color-border: oklch(32% 0 0);
+  --color-border-strong: oklch(42% 0 0);
+  --color-primary: oklch(70% 0.16 250);
+  --color-primary-hover: oklch(75% 0.16 250);
+  --color-primary-fg: oklch(17% 0 0);
+  --color-danger: oklch(70% 0.18 25);
+  --color-danger-bg: oklch(28% 0.06 25);
+  --color-danger-border: oklch(45% 0.1 25);
+  --color-presence-online: oklch(72% 0.15 155);
+  --color-presence-unavailable: oklch(80% 0.13 85);
+  --color-presence-offline: oklch(55% 0 0);
+  /* shadow-plugin's dark hairline: the ring paints on the page behind the
+     surface, so dark mode needs a much higher alpha or the edge vanishes.
+     var() substitution happens where a custom property is declared, so the
+     shadow aliases must be re-declared here for the new ring color to take. */
+  --smooth-ring-color: rgba(255, 255, 255, 0.18);
+  --shadow-elevated: var(--shadow-smooth-md), 0 0 0 1px var(--smooth-ring-color);
+  --shadow-overlay: var(--shadow-smooth-lg), 0 0 0 1px var(--smooth-ring-color);
+  color-scheme: dark;
+}
+
+/*
+ * Base layer: thin globals applied to every page. Component styling lives in
+ * the primitives — global rules here are only for things every page needs.
+ */
+@layer base {
+  :root {
+    color-scheme: light;
+    font-family: var(--font-sans);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-fg);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    /* App-shell feel: no rubber-band past the timeline's ends (dossier). */
+    overscroll-behavior-y: none;
+  }
+
+  /* Selection tint follows the accent (dossier base layer). */
+  ::selection {
+    background: color-mix(in oklch, var(--color-primary), transparent 78%);
+  }
+
+  /* Selection discipline (dossier phase 4): chrome never needs text
+     selection; text-entry surfaces keep it explicitly. */
+  button,
+  [role="button"],
+  [role="tab"] {
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"] {
+    user-select: text;
+  }
+
+  /* Visible, consistent focus ring for keyboard navigation. */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  /* Drop the native WebKit search "clear" control (the accent-colored "×") on
+     our filter/search inputs — it clashes with the design and users clear with
+     the keyboard. Covers the message-search and rail filter boxes. */
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  /*
+   * The one global reduced-motion guard (design-direction §2): the trip is
+   * skipped, never the information — components keep RM parity by rendering
+   * the same state statically. Everything animated in this app flows through
+   * transitions/keyframes, so this neutralizes all of it.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /*
+   * Shimmer text (dossier demo 02): the AI/loading status idiom — a 300%
+   * gradient sweep clipped to the glyphs in primary tints. `.shimmer-text-rest`
+   * is the pause-rhythm variant for long waits. Reduced motion keeps the
+   * information: a static muted label (background:none — otherwise the
+   * transparent glyph color would leave nothing visible).
+   */
+  .shimmer-text {
+    display: inline-block;
+    font-weight: 550;
+    color: transparent;
+    background: linear-gradient(
+        90deg,
+        var(--color-fg-muted) 40%,
+        var(--color-primary) 50%,
+        var(--color-fg-muted) 60%
+      )
+      0 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation: shim 2s linear infinite;
+  }
+
+  .shimmer-text-rest {
+    animation: shim-rest 8s var(--ease-out) infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .shimmer-text {
+      background: none;
+      color: var(--color-fg-muted);
+      animation: none;
+    }
+  }
+}

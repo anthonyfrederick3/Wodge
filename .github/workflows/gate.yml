@@ -1,0 +1,200 @@
+name: Gate
+
+# Reusable quality gate — the SINGLE source of truth for "what must pass". Called
+# by ci.yml (every push to main + PR) and release.yml (before publishing a tag),
+# so adding/removing a step here covers BOTH; the two callers can't drift.
+#
+# Four jobs run in parallel, so wall-clock ≈ the slowest (the coverage or native run):
+#   - checks: audit + lint + typecheck + format + SBOM (fast static analysis)
+#   - test:   the full vitest suite with the 80% coverage gate
+#   - e2e:    Playwright browser smoke of the real app (backend-free)
+#   - native: the Tauri/Rust data layer — fmt + clippy (warnings=errors) + cargo test
+# The real-Synapse integration suite is env-gated (VITE_MATRIX_TEST_HS_URL) and
+# self-skips here — there is no homeserver in CI.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint · typecheck · format · SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Supply-chain gate (DoD): fail on a HIGH or critical advisory in a SHIPPED
+      # (production) dependency. Dev-only deps don't reach the browser, so they're
+      # excluded to keep the gate actionable. npm audit queries the live advisory
+      # DB, so this can newly fail on an unchanged tree when an advisory is
+      # published upstream — that is intended (fail fast on new CVEs in what ships).
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # board-identity, acl-bridge and jam-sync gate THEMSELVES — own tsconfig,
+      # own vitest run — and the root tooling deliberately ignores them. Without
+      # this step their checks exist and never execute: root vitest covers src
+      # and packages only, and ESLint skips all three directories. Each needs
+      # its OWN install first (the root npm ci does not reach outside the
+      # workspace), and the first two need their BUILDS: dist/ is gitignored,
+      # and jam-sync's file: dependencies point their types and main into it —
+      # installed-but-unbuilt, its typecheck dies on "cannot find module".
+      # Dependency order, same as the clean-machine gate in the plan.
+      - name: Install and build standalone packages
+        run: |
+          npm --prefix board-identity ci
+          npm --prefix board-identity run build
+          npm --prefix acl-bridge ci
+          npm --prefix acl-bridge run build
+          npm --prefix jam-sync ci
+          npm --prefix forge-gateway ci
+
+      - name: Standalone packages
+        run: npm run test:standalone
+
+      - name: Format check
+        run: npm run format:check
+
+      # Dead code / over-exported helpers (knip.jsonc). Blocking: the report is
+      # clean as of wiring, so any new finding is a real regression to triage.
+      - name: Dead code (knip)
+        run: npm run deadcode
+
+      # Excalidraw is the largest thing this app could ship, and it belongs in a
+      # chunk nobody fetches until they open a board. One static import anywhere in
+      # the graph would put it in every visit's payload, silently — the build would
+      # still succeed and every test would still pass.
+      - name: Startup bundle
+        run: npm run build && npm run verify:bundle
+
+      # Supply-chain artifact (DoD requirement): a CycloneDX SBOM of the shipped
+      # (production) dependency tree, retained per commit.
+      - name: Generate SBOM (CycloneDX)
+        run: npm run sbom
+
+      # NB: the only action still on Node 20 — upload-artifact has no Node 24 release yet
+      # (both v4 and v5 declare node20 upstream). Bump when Actions ships one. Everything
+      # else here is on Node 24 (checkout@v5, setup-node@v5).
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          if-no-files-found: error
+
+  test:
+    name: Test (80% coverage gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test (with coverage gate)
+        run: npm run test:coverage
+
+  e2e:
+    name: E2E (Playwright smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Browser + its OS deps. Chromium only (the one project we run).
+      - name: Install Playwright chromium
+        run: npx playwright install --with-deps chromium
+
+      # playwright.config.ts auto-starts the Vite dev server (webServer). The
+      # specs are backend-free, so no homeserver is needed.
+      - name: E2E smoke
+        run: npm run e2e
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  relay-image:
+    name: Relay image (docker build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # The relay's production image, built exactly as deploy/docker-compose.jam.yml
+      # builds it. This is the only gate that exercises jam-sync/Dockerfile — layer
+      # order, the file: dependency layout, the pruned runtime tree — and Docker
+      # layer bugs have already slipped through once where no build ran.
+      - name: Build jam-sync image
+        run: docker build -f jam-sync/Dockerfile -t chat-jam-sync .
+
+  native:
+    name: Native (Tauri / Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Tauri v2 Linux build dependencies (WebKitGTK / GTK / appindicator / rsvg);
+      # the `tauri` crate won't compile without them.
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Set up Rust (stable + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Format check
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: Clippy (warnings = errors)
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chat — Project Audit #3 · 2026-07-04</title>
+<style>
+  :root {
+    --paper: #f6f8fb;
+    --card: #ffffff;
+    --ink: #17212f;
+    --muted: #5b6b80;
+    --line: #dce3ec;
+    --accent: #1f4e9e;
+    --accent-soft: #e8eef8;
+    --good: #1e7a46;
+    --good-bg: #e4f2ea;
+    --warn: #9a6a08;
+    --warn-bg: #faf1dc;
+    --crit: #b23a2e;
+    --crit-bg: #f9e8e6;
+    --info: #46627f;
+    --info-bg: #e9eff5;
+    --mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, monospace;
+    --sans: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.65; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px 96px; }
+
+  header { border-bottom: 3px solid var(--accent); background: var(--card); }
+  header .wrap { padding-top: 56px; padding-bottom: 40px; }
+  .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
+  h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.12; letter-spacing: -0.015em; margin: 0 0 10px; text-wrap: balance; }
+  .subtitle { color: var(--muted); max-width: 64ch; margin: 0 0 32px; }
+  .meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 28px; border-top: 1px solid var(--line); padding-top: 20px; }
+  .meta div dt { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin: 0 0 2px; }
+  .meta div dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .meta code { font-family: var(--mono); font-size: 14px; }
+
+  main section { margin-top: 64px; }
+  h2 { font-size: 24px; letter-spacing: -0.01em; margin: 0 0 6px; text-wrap: balance; }
+  .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { max-width: 72ch; margin: 0 0 16px; }
+  li { max-width: 70ch; margin-bottom: 8px; }
+  code { font-family: var(--mono); font-size: 0.86em; background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; }
+  a { color: var(--accent); }
+  strong.hl { color: var(--accent); }
+
+  .pill { display: inline-block; font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+  .pill.good { color: var(--good); background: var(--good-bg); }
+  .pill.warn { color: var(--warn); background: var(--warn-bg); }
+  .pill.crit { color: var(--crit); background: var(--crit-bg); }
+  .pill.info { color: var(--info); background: var(--info-bg); }
+
+  .verdict { margin-top: 48px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 28px 32px; }
+  .verdict p { max-width: none; }
+  .verdict p:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+  .gauge { margin: 20px 0 6px; }
+  .gauge-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .gauge-fill { height: 100%; width: 50%; border-radius: 999px; background: var(--accent); }
+  .gauge-label { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+
+  .scorecard { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 20px; }
+  .score { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+  .score .dim { font-weight: 600; font-size: 15px; }
+  .score .note { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .score .pill { align-self: flex-start; }
+
+  .tablewrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-top: 20px; }
+  table { border-collapse: collapse; width: 100%; min-width: 620px; }
+  th { font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); text-align: left; padding: 13px 16px; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+  td { padding: 13px 16px; border-top: 1px solid var(--line); vertical-align: top; font-size: 14.5px; line-height: 1.55; }
+  tbody tr:first-child td { border-top: none; }
+  td .pill { font-size: 10.5px; }
+  td code { font-size: 12.5px; }
+  .col-sev { width: 78px; }
+  .col-dim { width: 96px; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+
+  ul.tight { padding-left: 20px; margin: 0; }
+  ul.tight li { max-width: 70ch; }
+  .gaps { counter-reset: gap; display: grid; gap: 12px; margin-top: 20px; padding: 0; list-style: none; }
+  .gaps li { counter-increment: gap; max-width: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px 16px 58px; position: relative; margin: 0; }
+  .gaps li::before { content: counter(gap, decimal-leading-zero); position: absolute; left: 18px; top: 17px; font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); }
+  .gaps strong { display: block; margin-bottom: 2px; }
+  .gaps .why { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+
+  footer { margin-top: 72px; border-top: 1px solid var(--line); padding-top: 20px; color: var(--muted); font-size: 13.5px; font-family: var(--mono); }
+  @media print { body { background: #fff; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <p class="eyebrow">Internal Engineering Review · Audit #3 · Not an accreditation artifact</p>
+    <h1>Chat — Project Audit #3</h1>
+    <p class="subtitle">
+      Full-repo re-evaluation of the Matrix chat client against its mission — a secure, scalable
+      replacement for ad-hoc Signal group chats across the Air Force / DoD — audited across six
+      dimensions by independent reviewers, focused on what changed since audit&nbsp;#2.
+    </p>
+    <dl class="meta">
+      <div><dt>Date</dt><dd>2026-07-04</dd></div>
+      <div><dt>HEAD</dt><dd><code>d9a87a9</code> · <code>main</code></dd></div>
+      <div><dt>Delta</dt><dd>53 commits past audit #2</dd></div>
+      <div><dt>Tests</dt><dd>156 files · 1,612 passing</dd></div>
+      <div><dt>Method</dt><dd>6 fresh-eyes reviewers</dd></div>
+    </dl>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div class="verdict">
+    <p class="kicker">Verdict</p>
+    <p>
+      A <strong>security-literate, web-only Matrix client</strong> that is ~90% feature-complete atop
+      reference-quality engineering — and a mission still gated on the <em>system around the client</em>.
+      This round closed nearly every actionable in-repo item audit #2 raised and de-risked the largest
+      milestone by building and running a real <code>matrix-rust-sdk</code>/Tauri slice against a live
+      Synapse. Security remains the strongest dimension — the six-way review found <strong>no Critical,
+      High, or Medium security issue</strong>. But much of the progress is decisions, handoff docs, and
+      spikes rather than shippable capability, and the three accreditation pillars — production homeserver,
+      a <em>built</em> audit + E2EE-archival trail, and mobile + push — remain <strong>0% built</strong>.
+    </p>
+    <div class="gauge" role="img" aria-label="Estimated progress toward a deployable system: roughly 50 percent">
+      <div class="gauge-track"><div class="gauge-fill"></div></div>
+      <div class="gauge-label"><span>Strong foundation · same three walls</span><span>≈50% toward deployable (+5)</span></div>
+    </div>
+  </div>
+
+  <main>
+
+  <section>
+    <p class="kicker">Section 01</p>
+    <h2>At a glance</h2>
+    <div class="scorecard">
+      <div class="score"><span class="pill good">Strong</span><span class="dim">Security &amp; E2EE</span><span class="note">No custom crypto; heap-only secrets; six-way review found no Critical/High/Medium issue. Audit #1's "no CSP" is fixed.</span></div>
+      <div class="score"><span class="pill good">Excellent</span><span class="dim">Code quality &amp; typing</span><span class="note">0 <code>any</code>/<code>@ts-ignore</code>/TODO; 95.5% coverage; 27 contract domains × 2 impls; product code near cast-free.</span></div>
+      <div class="score"><span class="pill warn">Watch</span><span class="dim">Native (Tauri) layer</span><span class="note">Honest, conservative, no High issues — but untested, absent from CI, and hand-mirrored DTOs can drift. Least-verified surface in the repo.</span></div>
+      <div class="score"><span class="pill warn">Latent</span><span class="dim">Performance / scale</span><span class="note">Fixes confirmed + caches bounded, but classic <code>/sync</code> (no member scoping) is the load-bearing DoD-scale risk; timeline/list unvirtualized.</span></div>
+      <div class="score"><span class="pill crit">Unbuilt</span><span class="dim">Mission pillars</span><span class="note">Production homeserver, built audit/archival trail, mobile + push — all 0% built. This is the other half of the system.</span></div>
+      <div class="score"><span class="pill good">Solid</span><span class="dim">CI / release</span><span class="note">One reusable gate fronts CI + a semver-/on-main-gated release + SBOM. Gap: no Rust/native step, no per-file coverage floor.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="kicker">Section 02</p>
+    <h2>What changed since audit #2</h2>
+    <ul class="tight">
+      <li><strong>Runtime config loader</strong> — real <code>/config.json</code> (homeserver / branding / flags), <strong>fails closed in production</strong>, https-or-loopback URL validation, 5&nbsp;s timeout. Build-once, deploy-anywhere. (Was a stub returning <code>localhost</code>.)</li>
+      <li><strong>Enable-encryption-on-an-existing-room</strong> — audit #2's "🔴 Missing"; one-way, contract-tested, data-layer readiness-guarded.</li>
+      <li><strong>Native (Tauri / matrix-rust-sdk) foundation — built + verified.</strong> A compiling Rust crate; a spike that ran <code>login → create → sync → list</code> against a live Synapse; a full-contract <code>TauriDataLayer</code> gated behind <code>VITE_TAURI_DL</code>. (Audits #1–#2: "no <code>src-tauri/</code>".)</li>
+      <li><strong>Two adversarial review rounds</strong> (F1–F7, then G1–G7 + P1/P2): COOP fix for SSO popups, O(n²)→O(n) list drain, no public source maps, forged-own-sender shield fix, popup timeouts, limiter guards, config fail-closed hardening.</li>
+      <li><strong>Two decisions ratified</strong> — admin-mediated recovery + a <em>transparent compliance-archival member</em> (grounded in the Federal Records Act + NARA GRS 6.1, not the "CUI mandates 7yr" misconception); and the crypto-store-at-rest FDE residual.</li>
+      <li><strong>Go-live handoff guide</strong> + the deployment-handoff model (the live homeserver is a receiving team's job).</li>
+    </ul>
+  </section>
+
+  <section>
+    <p class="kicker">Section 03</p>
+    <h2>Top findings — cross-dimension</h2>
+    <p>The highest-severity items across all six reviews, most severe first. Remaining items are Low / defense-in-depth and appear in the dimension sections below.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>ID</th><th class="col-sev">Sev</th><th class="col-dim">Dim</th><th>Finding</th></tr></thead>
+        <tbody>
+          <tr><td><code>A1</code></td><td><span class="pill crit">High</span></td><td class="col-dim">Perf</td><td>Classic <code>/sync</code> (<code>initialSyncLimit:20</code>, <strong>no room filter, no <code>lazyLoadMembers</code></strong>) into a heap-only store — full-account initial sync on every (re-)auth; scales with the account, not the viewport.</td></tr>
+          <tr><td><code>A2</code></td><td><span class="pill crit">High</span></td><td class="col-dim">Testing</td><td>The <strong>entire native path is unverified</strong> — ~380 LOC of Rust with <strong>0 tests</strong>, not built/linted/tested in any CI job; <code>TauriDataLayer.ts</code> at <strong>0% coverage</strong> and outside the contract suite.</td></tr>
+          <tr><td><code>A3</code></td><td><span class="pill warn">Med</span></td><td class="col-dim">Testing</td><td>The real-Synapse integration suite is reported <strong>failing at HEAD</strong> (a device-shield assertion) and is <strong>env-gated out of CI</strong>, so nothing catches the regression; the "run green" claim is stale.</td></tr>
+          <tr><td><code>A4</code></td><td><span class="pill warn">Med</span></td><td class="col-dim">Arch</td><td><strong>DTO drift is unguarded</strong> — Rust <code>dto.rs</code> hand-mirrors 4 of ~20 DTOs (hard-zeros <code>unread</code>/<code>powerLevel</code>; <code>String</code>s where TS has literal unions); no codegen, no round-trip test.</td></tr>
+          <tr><td><code>A5</code></td><td><span class="pill warn">Med</span></td><td class="col-dim">Arch</td><td><code>WebDataLayer.ts</code> is still a <strong>3,579-line god-class</strong> — only stateless helpers were extracted; the stateful crypto/session engine (~L489–1596) remains inline.</td></tr>
+          <tr><td><code>A6</code></td><td><span class="pill warn">Med</span></td><td class="col-dim">Tauri</td><td><code>current_session</code> holds the client <code>Mutex</code> <strong>across a network <code>await</code></strong>, so a slow homeserver stalls <code>logout</code>/<code>list_rooms</code> — violating the module's own "clone out, release" rule.</td></tr>
+          <tr><td><code>A7</code></td><td><span class="pill warn">Med</span></td><td class="col-dim">Tauri</td><td><strong>Login error-code drifts</strong> between layers: Rust maps 403→<code>Forbidden</code>, but a bad password is a 403 the web layer maps to <code>NotAuthenticated</code> — native shows a wrong message for the same failure.</td></tr>
+          <tr><td><code>A8</code></td><td><span class="pill warn">Med</span></td><td class="col-dim">Perf</td><td>Timeline <strong>and</strong> room list are <strong>unvirtualized</strong> — each re-derives O(N) and re-renders per live event; <code>content-visibility</code> skips paint only, not JS re-derivation / reconciliation / node count.</td></tr>
+          <tr><td><code>A9</code></td><td><span class="pill warn">Med</span></td><td class="col-dim">Testing</td><td>The <strong>80% coverage gate is global-only</strong> (no per-file floor), so 0%-covered live files (<code>admin-helpers.ts</code>, <code>TauriDataLayer.ts</code>) sail through behind a 95% aggregate.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <p class="kicker">Section 04</p>
+    <h2>Security posture — still the strongest part</h2>
+    <p>The six-way review found <strong class="hl">no Critical, High, or Medium security issue.</strong> Adversarially verified clean: no custom crypto (only WebCrypto SHA-256 for the audit chain + <code>randomUUID</code> nonces); <code>enableRoomEncryption</code> gated by <code>isEncryptionReadyForRoom</code>; session-generation guards fence every crypto callback + the mid-init store wipe; the <code>sent_in_clear</code> shield correctly flags a <em>remote</em> forged-own-sender cleartext (skips local echoes by <code>raw.status</code>, not sender); SSO/CSRF is triple-guarded; web at-rest is heap-only (<code>MemoryStore</code>, no localStorage bar the documented non-secret <code>device_id</code>); Tauri capabilities are <code>core:default</code> only; zero <code>dangerouslySetInnerHTML</code>/<code>eval</code>; default-deny log scrubbing redacts error objects. Audit&nbsp;#1's Medium "no CSP/security headers" is <strong>fixed</strong>.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th class="col-sev">Sev</th><th>Finding</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pill info">Low</span></td><td>The <code>isValidHomeserverUrl</code> guard that protects the SSO <code>window.open</code> sink <strong>is not applied at the login boundary</strong>: an <em>unpinned</em> deployment lets a user-typed URL (any host, incl. cleartext <code>http://</code>) flow into the SSO popup + password <code>baseUrl</code>. Moot in the intended pinned posture; reuse the guard at submit.</td></tr>
+          <tr><td><span class="pill info">Low</span></td><td>Native <code>login_password</code> builds the SDK client from an arbitrary <code>server</code> string with <strong>no scheme/TLS enforcement</strong>. Flag-gated + non-prod today; validate in Rust before it ships.</td></tr>
+          <tr><td><span class="pill info">Low</span></td><td><strong>Native reload no longer re-authenticates</strong> — token/keys live in Rust process RAM (nothing on disk), but a webview reload doesn't restart that process, so the session survives — diverging from the web IL-4 "reload re-auths" invariant. An assumption to re-baseline for native.</td></tr>
+          <tr><td><span class="pill info">Low</span></td><td>Tauri CSP ships dev residue (<code>http://localhost:8008</code>) + the unreplaced homeserver placeholder, baked into the binary with no build-time guard.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <p class="kicker">Section 05</p>
+    <h2>The native (Tauri) foundation — new</h2>
+    <p>A small, conservative, <strong>honest</strong> foundation: 5 of 66 methods wired, the rest fail loudly through one <code>unsupported</code> helper; the incomplete layer <strong>can't auto-select</strong> (gated on <code>isTauri() &amp;&amp; VITE_TAURI_DL</code>, statically DCE-able); the stubbed <code>list_rooms</code>/<code>get_room</code> are deliberately <code>unsupported</code> on the TS side so <strong>no partial/wrong DTO reaches the UI</strong>; logout aborts the sync task before dropping the client; the in-memory store keeps "nothing on disk." <strong>No Critical/High.</strong> The Medium risks are bounded but real — the <code>Mutex</code>-across-<code>await</code> (A6), the login error-code drift (A7), and <strong>zero backend tests + no CI compile gate</strong> (A2). The two load-bearing safety properties (no at-rest secrets, no cleartext homeserver) rest on manual steps, not enforced guards — harden those first.</p>
+  </section>
+
+  <section>
+    <p class="kicker">Section 06</p>
+    <h2>Engineering maturity</h2>
+    <p><strong>Measured:</strong> 156 test files · 1,612 passing (+20 skipped) + 9 Playwright specs · 95.5% stmts / 89.9% branch / 95.9% funcs · 27 contract domains × both <code>InMemory</code> + <code>Web</code> · <strong>0</strong> <code>@ts-ignore</code>/<code>@ts-expect-error</code>/<code>as any</code>/<code>TODO</code> across <code>src</code> · strict TS + <code>strictTypeChecked</code> at zero warnings · a reusable gate fronting CI and a semver-/on-main-gated release + SBOM.</p>
+    <h3>Two structural weaknesses (both Med)</h3>
+    <ul class="tight">
+      <li><strong>The god-class persists (A5).</strong> The 4,589→3,579-line reduction extracted only pure helpers; the stateful crypto/session engine is still inline. A <code>CryptoSessionManager</code> is the obvious next extraction.</li>
+      <li><strong>The third implementation isn't contract-tested (A2/A4).</strong> <code>TauriDataLayer</code> is in the contract file only in comments; combined with hand-mirrored, un-codegen'd Rust DTOs, the "kept honest by a shared contract suite" property does not extend to the native layer.</li>
+    </ul>
+    <p><strong>Testing-pyramid gaps:</strong> the native path is 100% unverified (A2); the real-Synapse/E2EE suite is env-gated out of CI and reported red at HEAD (A3); the coverage gate is global-only so 0% files pass (A9); E2E is backend-free with <strong>no SSO-popup path</strong> and no real login→sync; property-based testing (fast-check) is used in only 2 files; PRs never run a full <code>vite build</code>.</p>
+  </section>
+
+  <section>
+    <p class="kicker">Section 07</p>
+    <h2>Performance &amp; scale</h2>
+    <p>Correctness-first and clearly responsive to prior feedback — the single-pass list drain is <strong>genuinely fixed</strong> (O(R log R), no nested loops), every in-memory cache is <strong>explicitly bounded</strong> (media LRU 256, encrypted-search index 20k, crawl 1000/query), invalidation is scoped + microtask-coalesced on the web path, and fan-out is concurrency-limited. But:</p>
+    <ul class="tight">
+      <li><strong>A1 (High):</strong> classic <code>/sync</code> with no room/member scoping into a heap-only store — a DoD-wide account pays a full-state initial sync that grows with the account and <strong>re-runs on every reload</strong> (IL-4 = re-auth = full initial sync). Sliding sync is off and never probed. <em>The</em> bottleneck.</li>
+      <li><strong>A8 (Med):</strong> neither timeline nor room list is virtualized; each re-derives O(N) and re-renders per live event. Deliberately deferred — defensible for pilot, sharpens at extreme scale.</li>
+      <li><strong>Med:</strong> the admin "all-members" aggregate is concurrency-bounded but <strong>total-request-unbounded</strong> (~2 requests/room over every manageable room), unvirtualized.</li>
+      <li><strong>Low:</strong> server-admin views fetch a single 500-row page (the data layer paginates; the UI never asks for page 2); reactions hydrate N+1 on first <code>getTimeline</code>.</li>
+    </ul>
+    <p><strong>Verdict:</strong> sound and safe for <strong>pilot / unit scale</strong>; <strong>not yet ready for very-large-account DoD-wide</strong> until sliding sync (or at least <code>lazyLoadMembers</code> + a room filter) lands and the timeline/room-list get real windowing.</p>
+  </section>
+
+  <section>
+    <p class="kicker">Section 08</p>
+    <h2>Compliance &amp; DoD-mission readiness</h2>
+    <p>The web client is ~90% feature-complete, but it is roughly <strong>half</strong> the total system. The three accreditation-blocking pillars have not advanced from <em>decided</em> to <em>built</em>.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th class="col-sev">Sev</th><th>Mission gap</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pill crit">High</span></td><td><strong>Authoritative durable audit trail: DECIDED, 0% built.</strong> No server sink, no SIEM ship, even the designed client→server emit is unbuilt; the only trail is the ephemeral heap recorder. Blocks AU-9/AU-11 for the ATO.</td></tr>
+          <tr><td><span class="pill crit">High</span></td><td><strong>Production homeserver: 0% in-repo.</strong> System-of-record, TLS, federation, retention, identity, HA all punted to the receiving team. "DoD-wide" scalability lives here.</td></tr>
+          <tr><td><span class="pill crit">High</span></td><td><strong>E2EE records-archival (compliance member): DECIDED-only.</strong> No compliance account, auto-invite, "recorded for compliance" indicator, or admin re-provision tool. The FRA/FOIA basis is sound; the build is pending.</td></tr>
+          <tr><td><span class="pill crit">High</span></td><td><strong>Mobile + push: not built.</strong> Push stubbed on both layers; the native port (~60 Rust methods + packaging/signing/MDM) is weeks and unstarted.</td></tr>
+          <tr><td><span class="pill warn">Med</span></td><td><strong>IL-4 at-rest carve-outs unsigned</strong> (web crypto store no <code>storageKey</code>; <code>device_id</code> in localStorage) — code ready, awaiting the ATO signature. <strong>Native adds a new trigger point</strong>: the planned keychain-persisted crypto store + tokens in the Rust process will open a surface the web FDE residual doesn't cover.</td></tr>
+          <tr><td><span class="pill warn">Med</span></td><td><strong>Admin scaling is model A only</strong>; model-B token broker + SCIM unbuilt. <strong>SSO/OIDC is wired but never verified end-to-end</strong> against a real IdP (the intended primary auth).</td></tr>
+          <tr><td><span class="pill info">Low</span></td><td>Release builds a tarball + SBOM but <strong>publishes no container image</strong>; interactive device verification (SAS) is guidance-only, no UI.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin-top:22px"><strong class="hl">Readiness: ≈50% toward a deployable DoD-wide system (+5 over audit #2).</strong> The +5 reflects real motion — the closed in-repo items and the de-risked native milestone atop a now-~90%-complete web client — but much of this round is decisions, docs, and spikes rather than shippable production capability, and the newly-ratified archival decision <em>adds</em> tracked build scope even as it strengthens the rationale. The big rocks have not moved from decided to built.</p>
+  </section>
+
+  <section>
+    <p class="kicker">Section 09</p>
+    <h2>Recommended priority order</h2>
+    <ol class="gaps">
+      <li><strong>Put the native path under CI + tests before it grows (A2/A4).</strong><span class="why"><code>cargo build</code>/<code>clippy</code>/<code>fmt</code> + <code>cargo test</code>, bind <code>TauriDataLayer</code> into the contract suite, and adopt ts-rs/typeshare so Rust DTOs can't silently drift. Cheapest way to stop the newest, riskiest surface from decaying.</span></li>
+      <li><strong>Close the sync/scale risk (A1).</strong><span class="why">At minimum <code>lazyLoadMembers</code> + a room filter now; sliding sync before DoD-wide. The load-bearing scale bottleneck.</span></li>
+      <li><strong>Verify + fix the red integration test (A3); add a per-file coverage floor (A9).</strong><span class="why">So 0% files can't hide behind the aggregate, and the real-Synapse shields are actually green.</span></li>
+      <li><strong>Build the authoritative audit + E2EE-archival trail.</strong><span class="why">The top accreditation blocker, now decided — start the server sink + the transparent compliance member.</span></li>
+      <li><strong>Harden the two Tauri Meds (A6/A7) + the security Lows.</strong><span class="why">The mutex-across-await, the login error-code drift, and the unpinned login-boundary URL validation.</span></li>
+      <li><strong>Sign the IL-4 at-rest carve-out; define the production homeserver + mobile/push.</strong><span class="why">The largest remaining product/infra work, mostly outside this repo.</span></li>
+    </ol>
+    <p style="margin-top:24px">The hard-to-fix things — architecture, protocol choice, crypto discipline, security instincts, testing culture, IL-4 awareness — remain right, and this round both cleared audit #2's backlog and de-risked the biggest milestone. The one new caution: the native foundation, while conservatively and honestly built, is currently the <strong>least-verified surface in the repo</strong> — harden it before switching it on.</p>
+  </section>
+
+  </main>
+
+  <footer>
+    Internal engineering review — not an accreditation artifact. Findings produced by six independent
+    dimension reviewers reading against source at <code>d9a87a9</code>. The real-Synapse integration-suite
+    failure (A3) is env-gated out of CI and warrants direct confirmation.
+  </footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,89 @@
+# Local Matrix homeserver for development.
+#
+# First-time setup:
+#   ./scripts/matrix-dev.sh
+#
+# That creates an admin/admin user automatically. Sign in at
+# http://localhost:5173 with:
+#   Server URL: http://localhost:8008
+#   Username:   admin
+#   Password:   admin
+#
+# The username is the localpart only — Matrix's m.id.user identifier
+# resolves against the homeserver. No @user:domain typing required.
+#
+# Data persists in ./synapse-data (gitignored). Delete that directory
+# (or run `./scripts/matrix-dev.sh reset`) to start clean.
+
+services:
+  # The relay's database, dev-sized. The relay itself runs on the HOST in dev
+  # (`cd jam-sync && npm run dev`) so its logs sit next to vite's; production
+  # composition ships with the deploy pipeline.
+  jam-postgres:
+    image: postgres:16-alpine
+    container_name: chat-jam-postgres-dev
+    environment:
+      - POSTGRES_USER=jam
+      - POSTGRES_PASSWORD=jam
+      - POSTGRES_DB=jam
+    volumes:
+      - ./jam-postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    restart: unless-stopped
+
+  synapse:
+    image: matrixdotorg/synapse:latest
+    container_name: chat-synapse-dev
+    environment:
+      - SYNAPSE_SERVER_NAME=localhost
+      - SYNAPSE_REPORT_STATS=no
+    volumes:
+      - ./synapse-data:/data
+    ports:
+      - "8008:8008"
+    restart: unless-stopped
+    # No Docker-level healthcheck: the matrixdotorg/synapse image is
+    # python:slim-based and ships no wget/curl/nc, so an in-container
+    # probe would always fail. scripts/matrix-dev.sh polls /health
+    # from the host instead, which doesn't depend on container tooling.
+
+  # The git forge (Forgejo) for the Activity → Git integration, dev-sized. The
+  # forge-gateway runs on the HOST in dev (`cd forge-gateway && npm run dev`) and
+  # fronts this instance (the browser never reaches Forgejo directly); production
+  # composition ships with the deploy pipeline.
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:11
+    container_name: chat-forgejo-dev
+    environment:
+      - FORGEJO__server__ROOT_URL=http://localhost:5173/forge/
+      - FORGEJO__server__HTTP_PORT=3000
+      # Reverse-proxy SSO: the forge-gateway is the ONLY thing that can set
+      # X-WEBAUTH-USER (Forgejo is loopback-only), so Forgejo trusts it to assert
+      # the authenticated user, and auto-registers that user on first sight.
+      - FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION=true
+      - FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION_API=true
+      - FORGEJO__service__ENABLE_REVERSE_PROXY_AUTO_REGISTRATION=true
+      - FORGEJO__security__REVERSE_PROXY_AUTHENTICATION_USER=X-WEBAUTH-USER
+      - FORGEJO__security__REVERSE_PROXY_TRUSTED_PROXIES=127.0.0.0/8,::1/128
+      # Accept a human display name from the gateway (X-WEBAUTH-FULLNAME) at
+      # auto-registration, and show full names instead of the derived username
+      # handle throughout the UI.
+      - FORGEJO__service__ENABLE_REVERSE_PROXY_FULL_NAME=true
+      - FORGEJO__ui__DEFAULT_SHOW_FULL_NAME=true
+      # SQLite + install-lock so it boots ready (no install wizard) for dev.
+      - FORGEJO__database__DB_TYPE=sqlite3
+      - FORGEJO__security__INSTALL_LOCK=true
+    volumes:
+      - ./forgejo-data:/data
+      # Custom templates (tracked + reproducible), layered over the data volume.
+      # header.tmpl injects CSS that hides Forgejo's global chrome (#navbar +
+      # footer) so the /forge embed reads as a native "Git" surface — the app's
+      # Activity-hub nav replaces the global navigation, and repo-level tabs are
+      # left intact. Forgejo caches custom templates at boot: restart after edits.
+      - ./forgejo/custom/templates:/data/gitea/templates
+    # Loopback-only: the gateway (on the host) reaches Forgejo at 127.0.0.1:3000,
+    # but nothing off-box can hit Forgejo directly and bypass the gateway's auth.
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped

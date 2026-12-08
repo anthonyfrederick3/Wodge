@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chat · Bub mascot v2</title>
+    <style>
+      :root {
+        --bg: #eef1f7;
+        --surface: #ffffff;
+        --fg: #12141a;
+        --muted: #5c6578;
+        --border: #dde2ec;
+        --primary: #2f6df6;
+        --primary-soft: #e8effe;
+        --danger-soft: #fdecee;
+        --danger: #b42318;
+        --ok-soft: #e8f7ef;
+        --ok: #067647;
+        --shadow: 0 12px 32px rgba(18, 30, 70, 0.08);
+        --radius: 18px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+        line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .page {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 40px 24px 80px;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--primary);
+        background: var(--primary-soft);
+        border-radius: 999px;
+        padding: 6px 12px;
+        margin-bottom: 14px;
+      }
+
+      h1 {
+        margin: 0 0 10px;
+        font-size: clamp(28px, 4vw, 40px);
+        letter-spacing: -0.03em;
+        line-height: 1.1;
+      }
+
+      .lede {
+        margin: 0;
+        max-width: 70ch;
+        color: var(--muted);
+        font-size: 16px;
+      }
+
+      .meta {
+        margin-top: 16px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .chip {
+        font-size: 13px;
+        color: var(--muted);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 6px 12px;
+      }
+
+      .chip.ok {
+        color: var(--ok);
+        background: var(--ok-soft);
+        border-color: transparent;
+      }
+
+      .chip.warn {
+        color: var(--danger);
+        background: var(--danger-soft);
+        border-color: transparent;
+      }
+
+      section {
+        margin-top: 40px;
+      }
+
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+      }
+
+      .section-note {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .hero-row {
+        display: grid;
+        grid-template-columns: 1.1fr 1fr;
+        gap: 18px;
+      }
+
+      @media (max-width: 840px) {
+        .hero-row {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 16px;
+      }
+
+      .grid.wide {
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        min-height: 100%;
+      }
+
+      .card.featured {
+        border-color: color-mix(in oklab, var(--primary) 40%, var(--border));
+      }
+
+      .frame {
+        aspect-ratio: 1;
+        background: #e8ebf2;
+        display: grid;
+        place-items: center;
+        padding: 12px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .frame.logo {
+        background: #ffffff;
+      }
+
+      .frame img,
+      .frame video,
+      .frame object {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+
+      .body {
+        padding: 14px 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex: 1;
+      }
+
+      .tag-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .tag {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: var(--primary);
+        background: var(--primary-soft);
+        border-radius: 999px;
+        padding: 4px 8px;
+      }
+
+      .tag.soft {
+        color: var(--muted);
+        background: #f0f2f6;
+      }
+
+      .tag.bad {
+        color: var(--danger);
+        background: var(--danger-soft);
+      }
+
+      h3 {
+        margin: 0;
+        font-size: 15px;
+        letter-spacing: -0.01em;
+      }
+
+      p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      code {
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11px;
+        color: #3d4658;
+        background: #f2f4f8;
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .qa {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 16px 18px;
+        box-shadow: var(--shadow);
+      }
+
+      .qa ul {
+        margin: 8px 0 0;
+        padding-left: 18px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .qa li {
+        margin: 4px 0;
+      }
+
+      .dim {
+        opacity: 0.72;
+        filter: grayscale(0.15);
+      }
+
+      .footer {
+        margin-top: 48px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      a {
+        color: var(--primary);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header>
+        <div class="eyebrow">Mascot exploration · v2 consistent set</div>
+        <h1>Bub — locked character system</h1>
+        <p class="lede">
+          Regenerated with Codex <code>$imagegen</code>: one canonical reference,
+          then identity-preserving edits for every pose. v1 was rejected for
+          style drift (sphere vs bubble, flat vs clay, different eyes).
+        </p>
+        <div class="meta">
+          <span class="chip ok">Canonical → edit workflow</span>
+          <span class="chip">Brand blue #2F6DF6</span>
+          <span class="chip">7 stills + SVG set + video</span>
+          <span class="chip ok">Imagine video via upload_url (ZDR)</span>
+        </div>
+      </header>
+
+      <section>
+        <div class="section-head">
+          <h2>Grok Imagine video</h2>
+          <p class="section-note">
+            image-to-video from canonical still · written to local PUT endpoint
+          </p>
+        </div>
+        <div class="hero-row">
+          <article class="card featured">
+            <div class="frame" style="background:#e8ebf2;padding:0">
+              <video
+                src="v2/bub-idle-wave.mp4"
+                autoplay
+                loop
+                muted
+                playsinline
+                controls
+                style="width:100%;height:100%;object-fit:contain;display:block"
+              ></video>
+            </div>
+            <div class="body">
+              <div class="tag-row">
+                <span class="tag">Imagine video</span>
+                <span class="tag soft">6s · 720p</span>
+              </div>
+              <h3>Idle wave</h3>
+              <p>
+                Animated from <code>00-canonical-reference.png</code> — wave,
+                soft bounce, blink. Generated with
+                <code>output.upload_url</code> so ZDR teams can store the result.
+              </p>
+              <p><code>v2/bub-idle-wave.mp4</code></p>
+            </div>
+          </article>
+
+          <article class="card featured">
+            <div class="frame">
+              <img
+                src="v2/00-canonical-reference.png"
+                alt="Bub canonical reference"
+              />
+            </div>
+            <div class="body">
+              <div class="tag-row">
+                <span class="tag">Master</span>
+                <span class="tag soft">Identity lock</span>
+              </div>
+              <h3>Canonical reference</h3>
+              <p>
+                Source frame for the video. Speech-bubble tail, three equal
+                belly dots, matte clay blue, glossy navy eyes.
+              </p>
+              <p><code>v2/00-canonical-reference.png</code></p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>Pose GIF fallback</h2>
+          <p class="section-note">Cross-pose cycle (no video model required)</p>
+        </div>
+        <div class="grid">
+          <article class="card">
+            <div class="frame">
+              <img
+                src="v2/bub-personality-loop.gif"
+                alt="Bub personality loop GIF cycling poses"
+              />
+            </div>
+            <div class="body">
+              <div class="tag-row">
+                <span class="tag soft">Pose cycle GIF</span>
+              </div>
+              <h3>Personality loop</h3>
+              <p>Wave → think → celebrate → chill from locked stills.</p>
+              <p><code>v2/bub-personality-loop.gif</code></p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>v2 SVG (Sol)</h2>
+          <p class="section-note">Production vectors · live-rendered from source</p>
+        </div>
+        <div class="grid wide">
+          <article class="card featured"><div class="frame"><object type="image/svg+xml" data="v2/svg/bub-canonical.svg" aria-label="Bub canonical SVG"></object></div><div class="body"><h3>Canonical</h3><p><code>v2/svg/bub-canonical.svg</code></p></div></article>
+          <article class="card"><div class="frame"><img src="v2/svg/bub-wave.svg" alt="Bub wave SVG" /></div><div class="body"><h3>Wave</h3><p><code>v2/svg/bub-wave.svg</code></p></div></article>
+          <article class="card"><div class="frame"><img src="v2/svg/bub-celebrate.svg" alt="Bub celebrate SVG" /></div><div class="body"><h3>Celebrate</h3><p><code>v2/svg/bub-celebrate.svg</code></p></div></article>
+          <article class="card"><div class="frame"><img src="v2/svg/bub-chill.svg" alt="Bub chill SVG" /></div><div class="body"><h3>Chill</h3><p><code>v2/svg/bub-chill.svg</code></p></div></article>
+          <article class="card"><div class="frame"><img src="v2/svg/bub-thinking.svg" alt="Bub thinking SVG" /></div><div class="body"><h3>Thinking</h3><p><code>v2/svg/bub-thinking.svg</code></p></div></article>
+          <article class="card"><div class="frame logo"><img src="v2/svg/bub-logo-mark.svg" alt="Bub logo mark SVG" /></div><div class="body"><h3>Logo mark</h3><p><code>v2/svg/bub-logo-mark.svg</code></p></div></article>
+          <article class="card"><div class="frame logo"><img src="v2/svg/bub-app-icon.svg" alt="Bub app icon SVG" /></div><div class="body"><h3>App icon</h3><p><code>v2/svg/bub-app-icon.svg</code></p></div></article>
+          <article class="card featured"><div class="frame"><object type="image/svg+xml" data="v2/svg/bub-idle-animated.svg" aria-label="Animated idle Bub SVG"></object></div><div class="body"><div class="tag-row"><span class="tag">Live animation</span><span class="tag soft">Reduced-motion safe</span></div><h3>Idle animated</h3><p><code>v2/svg/bub-idle-animated.svg</code></p></div></article>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>Expression sheet (same character)</h2>
+          <p class="section-note">Identity-preserving edits only</p>
+        </div>
+        <div class="grid wide">
+          <article class="card">
+            <div class="frame">
+              <img src="v2/01-wave.png" alt="Bub waving" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag soft">Empty room</span></div>
+              <h3>Wave</h3>
+              <p><code>v2/01-wave.png</code></p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame">
+              <img src="v2/02-celebrate.png" alt="Bub celebrating" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag soft">Success</span></div>
+              <h3>Celebrate</h3>
+              <p><code>v2/02-celebrate.png</code></p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame">
+              <img src="v2/03-chill.png" alt="Bub sitting chill" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag soft">Idle / quiet</span></div>
+              <h3>Chill</h3>
+              <p><code>v2/03-chill.png</code></p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame">
+              <img src="v2/04-thinking.png" alt="Bub thinking" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag soft">Loading / AI</span></div>
+              <h3>Thinking</h3>
+              <p><code>v2/04-thinking.png</code></p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>Brand marks</h2>
+          <p class="section-note">Same face language as Bub</p>
+        </div>
+        <div class="grid">
+          <article class="card">
+            <div class="frame logo">
+              <img src="v2/05-app-icon.png" alt="Bub app icon" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag soft">App icon</span></div>
+              <h3>App icon</h3>
+              <p><code>v2/05-app-icon.png</code></p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame logo">
+              <img src="v2/06-logo-mark.png" alt="Bub logo mark face only" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag soft">Logo mark</span></div>
+              <h3>Face mark</h3>
+              <p><code>v2/06-logo-mark.png</code></p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>QA checklist</h2>
+        </div>
+        <div class="qa">
+          <p><strong>v2 lock status</strong></p>
+          <ul>
+            <li>Speech-bubble silhouette + lower-right tail present on full-body frames</li>
+            <li>Exactly three equal white belly dots</li>
+            <li>Matte clay blue ~#2F6DF6, not flat 2D</li>
+            <li>Glossy navy eyes without star/galaxy pupils</li>
+            <li>Same studio backdrop and product scale across expression sheet</li>
+            <li>
+              Residual: chill pose compresses the tail slightly; icon/mark drop
+              limbs by design
+            </li>
+            <li>
+              <strong>Video:</strong> Grok Imagine <code>image_to_video</code>
+              still fails with
+              <code>Zero Data Retention teams must provide output.upload_url</code>
+              — use pose GIF for now, Seedance/OpenRouter later for film loops
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>v1 archive (rejected)</h2>
+          <p class="section-note">Inconsistent — kept for comparison only</p>
+        </div>
+        <div class="grid dim">
+          <article class="card">
+            <div class="frame">
+              <img src="04-bubble-hero-wave.jpg" alt="v1 wave" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag bad">Drift</span></div>
+              <h3>v1 wave</h3>
+              <p>Dots unequal; fluffier surface</p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame">
+              <img src="07-bubble-celebrate.jpg" alt="v1 celebrate" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag bad">Drift</span></div>
+              <h3>v1 celebrate</h3>
+              <p>Galaxy/star pupils — different face</p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame">
+              <img src="08-bubble-chill.jpg" alt="v1 chill" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag bad">Drift</span></div>
+              <h3>v1 chill</h3>
+              <p>Lost bubble tail — reads as sphere</p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame">
+              <img src="06-bubble-flat-2d.jpg" alt="v1 flat" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag bad">Drift</span></div>
+              <h3>v1 flat 2D</h3>
+              <p>Different medium entirely</p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame">
+              <img src="02-cipher-messenger-e2ee.jpg" alt="v1 e2ee" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag bad">Other concept</span></div>
+              <h3>v1 cipher</h3>
+              <p>Different character + props</p>
+            </div>
+          </article>
+          <article class="card">
+            <div class="frame">
+              <img src="03-jam-sticky-note.jpg" alt="v1 jam" />
+            </div>
+            <div class="body">
+              <div class="tag-row"><span class="tag bad">Other concept</span></div>
+              <h3>v1 sticky</h3>
+              <p>Jam-only side concept</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <p class="footer">
+        Notes:
+        <a href="v2/QA.md">v2/QA.md</a>
+        ·
+        <a href="README.md">exploration README</a>
+      </p>
+    </div>
+  </body>
+</html>

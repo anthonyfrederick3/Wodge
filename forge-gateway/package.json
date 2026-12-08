@@ -1,0 +1,28 @@
+{
+  "name": "chat-forge-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Authorising reverse proxy for the embedded Forgejo git forge. Terminates a short-lived Matrix-scoped ticket, re-grades it against Matrix room ACLs, and forwards only authorised calls to a private Forgejo with a server-side identity — so the browser never holds a Forgejo credential. (A1a: skeleton — health + config + transport; the request path fails closed until the ticket/ACL mediation lands in A1b.)",
+  "type": "module",
+  "main": "dist/main.js",
+  "types": "dist/main.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "start": "node --enable-source-maps dist/main.js",
+    "dev": "NODE_ENV=development tsx src/main.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.1",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "chat-acl-bridge": "file:../acl-bridge"
+  }
+}

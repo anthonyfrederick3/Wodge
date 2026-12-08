@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Completing sign-in…</title>
+    <style>
+      body {
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+        margin: 0;
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        color: #444;
+      }
+    </style>
+  </head>
+  <body>
+    <p>Completing sign-in… you can close this window.</p>
+    <script>
+      // SSO popup callback. The homeserver redirects here (our redirectUrl) with
+      // a `loginToken`; we also echo back the `state` we set at the start. Hand
+      // both to the opener (same origin) via postMessage, then close. No storage
+      // is touched — the opener holds all SSO state in memory (IL-4).
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var loginToken = params.get("loginToken");
+        var state = params.get("state");
+        if (window.opener && loginToken) {
+          window.opener.postMessage(
+            { type: "matrix-sso-callback", state: state, loginToken: loginToken },
+            window.location.origin,
+          );
+        }
+        window.close();
+      })();
+    </script>
+  </body>
+</html>

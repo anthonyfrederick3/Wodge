@@ -1,0 +1,23 @@
+# Local, throwaway Synapse for real-homeserver verification ONLY.
+#
+# This is NOT a production configuration: it runs a single homeserver on
+# http://localhost:8008 with stats reporting off and (per the README) open
+# registration, so the Web data layer can be exercised against a real Synapse.
+# Do not expose it publicly or reuse its data. See ./README.md for the runbook.
+name: chat-verification
+
+services:
+  synapse:
+    image: matrixdotorg/synapse:latest
+    restart: "no"
+    environment:
+      # The homeserver's domain — user ids look like @tester:localhost. Keep it
+      # "localhost" so it matches the base URL the tests point at.
+      SYNAPSE_SERVER_NAME: localhost
+      SYNAPSE_REPORT_STATS: "no"
+    volumes:
+      # Generated config + SQLite state land here (gitignored). Delete ./data to
+      # start completely fresh.
+      - ./data:/data
+    ports:
+      - "8008:8008"

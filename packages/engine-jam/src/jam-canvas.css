@@ -1,0 +1,108 @@
+/*
+ * The Excalidraw surface's own chrome.
+ *
+ * Mobile minimal edit mode: 0.18's UIOptions cannot trim the native toolbar to
+ * the mobile tool set — its only per-tool toggle is `image` — so under the
+ * mobile profile the native toolbar is hidden wholesale and MobileToolbar
+ * renders over the canvas instead. Scoped under the modifier class so desktop
+ * and web keep the full native toolbar.
+ */
+
+.jam-canvas {
+  /* The palette is positioned against this box; unsized, it would pin itself to
+     whatever ancestor happens to have layout — usually the page. */
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* Excalidraw's tool palettes, in both of its layouts: `.App-toolbar` is the
+   island on desktop and gains `--mobile` in its own narrow layout; the
+   misc-tools rail carries frame and laser entries the mobile policy also
+   excludes. Left visible, a native control would reach tools `effectiveTools`
+   withheld — the exact thing this mode exists to prevent. */
+.jam-canvas--mobile .App-toolbar,
+.jam-canvas--mobile .mobile-misc-tools-container {
+  display: none;
+}
+
+.jam-mobile-toolbar {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  /* Excalidraw's own island variables, so the palette follows its theme instead
+     of glowing white over a dark board. */
+  background: var(--island-bg-color, #fff);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  /* Over the canvas, under Excalidraw's dialogs and menus. */
+  z-index: 4;
+}
+
+.jam-mobile-toolbar button {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-on-surface, inherit);
+  font: inherit;
+  padding: 8px 10px;
+  /* Phone-sized touch targets: below ~44px, adjacent tools get mis-tapped. */
+  min-height: 44px;
+}
+
+.jam-mobile-toolbar button:active {
+  background: var(--button-hover-bg, rgb(0 0 0 / 0.08));
+}
+
+/* Excalidraw scopes its theme--dark variables to its OWN root, and the palette is
+   a sibling — they never reach it, and the island variables above fall back to
+   white over a dark board. The wrapper mirrors the reported theme onto this class
+   (JamCanvas reads it from each state report), and these values are Excalidraw's
+   own dark island colours. */
+.jam-canvas--dark .jam-mobile-toolbar {
+  background: #232329;
+  color: #e3e3e8;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.5);
+}
+
+/* The comment-marker layer: transparent to the pointer so the canvas keeps
+   every drag; only the markers themselves are clickable. Clipped, because a
+   shape scrolled out of view must take its marker with it. */
+.jam-comment-markers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.jam-comment-marker {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  border: 1px solid rgb(0 0 0 / 20%);
+  border-radius: 9999px;
+  background: #fff;
+  color: #1b1b1f;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+}
+
+.jam-canvas--dark .jam-comment-marker {
+  color: #e3e3e8;
+}
+
+.jam-canvas--dark .jam-comment-marker {
+  background: #232329;
+  border-color: rgb(255 255 255 / 25%);
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Theme boot first: theme-init.js sets .dark + this meta pre-paint (no
+         flash). External script — CSP blocks inline. -->
+    <meta name="theme-color" content="#fafafa" />
+    <script src="/theme-init.js"></script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Secure team chat." />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <!-- iOS Web Clip: must be a PNG (Apple ignores SVG here). -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Installable PWA shell. IL-4: no service worker — nothing is cached to
+         disk (no offline message/secret storage); a reload re-authenticates. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>Chat</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

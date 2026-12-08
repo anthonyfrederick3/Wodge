@@ -1,0 +1,170 @@
+# The design tier: Penpot embedded behind Chat's single nginx as an
+# INTERNAL-ONLY component. This is both the reference deployment and the local
+# proof environment (deploy/design-gate.sh stands it up and probes it).
+#
+# It mirrors deploy/docker-compose.jam.yml's model — services reachable only by
+# name on a private network, nothing but the web tier published — and hardens it
+# with EXPLICIT network segmentation: Penpot's database and redis sit on a
+# network marked `internal: true`, so nothing outside the compose can reach them
+# and even nginx cannot. Only `web` publishes a port.
+#
+# PORTABILITY: the nginx paths (deploy/nginx.conf, the /design-assets/* contract)
+# are the portable part — an ATO environment with an existing gateway reproduces
+# the same routing and denial rules without these exact containers. This file is
+# one concrete realization of that contract.
+#
+# Images are supplied by REQUIRED env vars with no default (`:?`). That is
+# deliberate: there is no floating tag to fall back to, so the prebuilt,
+# still-vulnerable penpotapp/backend image cannot return by accident. Set them to
+# digest-pinned refs (the gate pins via a local registry; production pins via
+# yours). See deploy/README.md and deploy/design.env.example.
+
+services:
+  web:
+    image: ${DESIGN_WEB_IMAGE:?set DESIGN_WEB_IMAGE to a pinned web image ref}
+    # The ONLY published port in the whole tier. TLS terminates in front of this
+    # in production; the proof runs it plain on 8080.
+    ports:
+      - "${DESIGN_WEB_PORT:-8080}:8080"
+    networks:
+      - edge
+    depends_on:
+      - design-gateway
+      - penpot-assets
+    restart: unless-stopped
+
+  # The authorising proxy. nginx routes EVERY backend-touching path — RPC,
+  # websocket, media assets, ticket mint — here, and this is the only service on
+  # `edge` that can reach penpot-backend. It terminates a board-scoped ticket,
+  # re-grades it against Matrix, and forwards with a server-side identity the
+  # browser never holds. Stateless; no published port.
+  design-gateway:
+    image: ${DESIGN_GATEWAY_IMAGE:?set DESIGN_GATEWAY_IMAGE to a pinned gateway image ref}
+    networks:
+      - edge
+      - gateway-backend
+    depends_on:
+      - penpot-backend
+    environment:
+      PORT: "8789"
+      HOMESERVER_URL: ${DESIGN_HOMESERVER_URL:?set DESIGN_HOMESERVER_URL}
+      MATRIX_SERVICE_TOKEN: ${DESIGN_MATRIX_SERVICE_TOKEN:?set DESIGN_MATRIX_SERVICE_TOKEN}
+      UPSTREAM_ORIGIN: http://penpot-backend:6060
+      UPSTREAM_WS_ORIGIN: ws://penpot-backend:6060
+      # Ticket + scope-context signing keys (base64, >=32 bytes). The scope key
+      # MUST equal the backend's PENPOT_DESIGN_SCOPE_KEY below, and the audience
+      # its PENPOT_DESIGN_SCOPE_AUDIENCE — the gateway signs, the backend verifies.
+      TICKET_KEY: ${DESIGN_TICKET_KEY:?set DESIGN_TICKET_KEY (base64, >=32 bytes)}
+      SCOPE_CONTEXT_KEY: ${DESIGN_SCOPE_KEY:?set DESIGN_SCOPE_KEY (base64, >=32 bytes)}
+      SCOPE_CONTEXT_AUDIENCE: ${DESIGN_SCOPE_AUDIENCE:-penpot-design}
+      # Shared key for the backend's internal design-admin endpoints (provision,
+      # admit, media-owner). Matches the backend's PENPOT_DESIGN_ADMIN_KEY.
+      PENPOT_SHARED_KEY: ${DESIGN_ADMIN_KEY:?set DESIGN_ADMIN_KEY}
+    restart: unless-stopped
+
+  penpot-assets:
+    image: ${DESIGN_ASSETS_IMAGE:?set DESIGN_ASSETS_IMAGE to a pinned assets image ref}
+    # No ports: reachable only as http://penpot-assets:80 from nginx on `edge`.
+    # Static editor assets only; it never touches the backend.
+    networks:
+      - edge
+    restart: unless-stopped
+
+  penpot-backend:
+    image: ${DESIGN_BACKEND_IMAGE:?set DESIGN_BACKEND_IMAGE to a pinned, PATCHED backend image ref}
+    # NOT on `edge`. Reachable only by the gateway over `gateway-backend`, and
+    # reaches its db/redis over the internal-only network. No published port, and
+    # no route from nginx — every client call must pass through design-gateway.
+    networks:
+      - gateway-backend
+      - penpot-internal
+    depends_on:
+      penpot-postgres:
+        condition: service_healthy
+      penpot-redis:
+        condition: service_healthy
+    environment:
+      # Lockdown flags. These GATE the RPC handlers, not just UI: login/register
+      # raise :login-disabled / :registration-disabled, so even reaching the
+      # shared /api/main/methods path, the dangerous methods are hard errors.
+      # prepl (remote eval), api docs, telemetry and mcp are off; the worker runs
+      # in-process; secure session cookies on (TLS in front in prod).
+      PENPOT_FLAGS: >-
+        disable-registration
+        disable-login-with-password
+        disable-prepl-server
+        disable-backend-api-doc
+        disable-backend-openapi-doc
+        disable-telemetry
+        disable-mcp
+        enable-backend-worker
+        enable-secure-session-cookies
+      # The same-origin prefix the editor is served under; every URL Penpot
+      # resolves hangs off this.
+      PENPOT_PUBLIC_URI: ${DESIGN_PUBLIC_URI:-http://localhost:8080/design-assets}
+      PENPOT_SECRET_KEY: ${DESIGN_SECRET_KEY:?set DESIGN_SECRET_KEY to a strong random value}
+      # Board-scope context: the SAME base64 key and audience the gateway signs
+      # with, so the backend verifies the x-design-scope it injects (see
+      # app.http.design-scope) and enforces board scope on the media copy.
+      PENPOT_DESIGN_SCOPE_KEY: ${DESIGN_SCOPE_KEY:?set DESIGN_SCOPE_KEY (base64, >=32 bytes)}
+      PENPOT_DESIGN_SCOPE_AUDIENCE: ${DESIGN_SCOPE_AUDIENCE:-penpot-design}
+      # Shared key guarding the internal design-admin endpoints. Matches the
+      # gateway's PENPOT_SHARED_KEY. Only the gateway, on gateway-backend, can
+      # present it — the routes are never on `edge`.
+      PENPOT_DESIGN_ADMIN_KEY: ${DESIGN_ADMIN_KEY:?set DESIGN_ADMIN_KEY}
+      PENPOT_DATABASE_URI: postgresql://penpot-postgres/penpot
+      PENPOT_DATABASE_USERNAME: penpot
+      PENPOT_DATABASE_PASSWORD: ${DESIGN_DB_PASSWORD:?set DESIGN_DB_PASSWORD}
+      PENPOT_REDIS_URI: redis://penpot-redis:6379/0
+      PENPOT_OBJECTS_STORAGE_BACKEND: fs
+      PENPOT_OBJECTS_STORAGE_FS_DIRECTORY: /opt/data/assets
+    volumes:
+      - penpot-assets-data:/opt/data/assets
+    restart: unless-stopped
+
+  penpot-postgres:
+    image: postgres:17-alpine
+    # internal-only network: no published port, and not even on `edge`.
+    networks:
+      - penpot-internal
+    environment:
+      POSTGRES_DB: penpot
+      POSTGRES_USER: penpot
+      POSTGRES_PASSWORD: ${DESIGN_DB_PASSWORD:?set DESIGN_DB_PASSWORD}
+    volumes:
+      - penpot-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U penpot -d penpot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  penpot-redis:
+    image: valkey/valkey:9-alpine
+    networks:
+      - penpot-internal
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+networks:
+  # nginx <-> gateway/assets. The web tier and the two things it proxies to.
+  # penpot-backend is deliberately NOT here.
+  edge:
+  # gateway <-> backend ONLY. The single path from the edge to Penpot's API, so
+  # the gateway is a true chokepoint: nginx has no other route to the backend.
+  gateway-backend:
+    internal: true
+  # backend <-> postgres/redis ONLY. `internal: true` gives it no gateway to the
+  # host or the outside, so the datastores are unreachable from anywhere but the
+  # backend — a stronger guarantee than "no published ports".
+  penpot-internal:
+    internal: true
+
+volumes:
+  penpot-postgres-data:
+  penpot-assets-data:

@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chat — Project Audit · 2026-07-02</title>
+<style>
+  :root {
+    --paper: #f6f8fb;
+    --card: #ffffff;
+    --ink: #17212f;
+    --muted: #5b6b80;
+    --line: #dce3ec;
+    --accent: #1f4e9e;
+    --accent-soft: #e8eef8;
+    --good: #1e7a46;
+    --good-bg: #e4f2ea;
+    --warn: #9a6a08;
+    --warn-bg: #faf1dc;
+    --crit: #b23a2e;
+    --crit-bg: #f9e8e6;
+    --info: #46627f;
+    --info-bg: #e9eff5;
+    --mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, monospace;
+    --sans: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px 96px; }
+
+  /* ---------- header ---------- */
+  header {
+    border-bottom: 3px solid var(--accent);
+    background: var(--card);
+  }
+  header .wrap { padding-top: 56px; padding-bottom: 40px; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-size: clamp(30px, 5vw, 44px);
+    line-height: 1.12;
+    letter-spacing: -0.015em;
+    margin: 0 0 10px;
+    text-wrap: balance;
+  }
+  .subtitle { color: var(--muted); max-width: 62ch; margin: 0 0 32px; }
+  .meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px 28px;
+    border-top: 1px solid var(--line);
+    padding-top: 20px;
+  }
+  .meta div dt {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 2px;
+  }
+  .meta div dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .meta code { font-family: var(--mono); font-size: 14px; }
+
+  /* ---------- shared ---------- */
+  main section { margin-top: 64px; }
+  h2 {
+    font-size: 24px;
+    letter-spacing: -0.01em;
+    margin: 0 0 6px;
+    text-wrap: balance;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 4px;
+  }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { max-width: 68ch; margin: 0 0 16px; }
+  li { max-width: 64ch; margin-bottom: 8px; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--accent-soft);
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+  a { color: var(--accent); }
+
+  .pill {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 2px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .pill.good { color: var(--good); background: var(--good-bg); }
+  .pill.warn { color: var(--warn); background: var(--warn-bg); }
+  .pill.crit { color: var(--crit); background: var(--crit-bg); }
+  .pill.info { color: var(--info); background: var(--info-bg); }
+
+  /* ---------- verdict banner ---------- */
+  .verdict {
+    margin-top: 48px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 28px 32px;
+  }
+  .verdict p { max-width: none; }
+  .verdict p:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+  .gauge { margin: 20px 0 6px; }
+  .gauge-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .gauge-fill {
+    height: 100%;
+    width: 40%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .gauge-label {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+
+  /* ---------- scorecard ---------- */
+  .scorecard {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+    margin-top: 20px;
+  }
+  .score {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .score .dim { font-weight: 600; font-size: 15px; }
+  .score .note { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .score .pill { align-self: flex-start; }
+
+  /* ---------- tables ---------- */
+  .tablewrap {
+    overflow-x: auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin-top: 20px;
+  }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; }
+  th {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-align: left;
+    font-weight: 600;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  td {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    font-size: 15px;
+  }
+  tr:last-child td { border-bottom: none; }
+  td.sev { white-space: nowrap; width: 1%; }
+
+  /* ---------- strengths / gaps ---------- */
+  ul.tight { padding-left: 20px; margin: 0; }
+  .gaps { counter-reset: gap; display: grid; gap: 12px; margin-top: 20px; padding: 0; list-style: none; }
+  .gaps li {
+    counter-increment: gap;
+    max-width: none;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 18px 16px 58px;
+    position: relative;
+    margin: 0;
+  }
+  .gaps li::before {
+    content: counter(gap, decimal-leading-zero);
+    position: absolute;
+    left: 18px;
+    top: 17px;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .gaps strong { display: block; margin-bottom: 2px; }
+  .gaps .why { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+
+  footer {
+    margin-top: 72px;
+    border-top: 1px solid var(--line);
+    padding-top: 20px;
+    color: var(--muted);
+    font-size: 13.5px;
+    font-family: var(--mono);
+  }
+  @media print { body { background: #fff; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <p class="eyebrow">Internal Engineering Review · Not an accreditation artifact</p>
+    <h1>Chat — Project Audit</h1>
+    <p class="subtitle">
+      Current-state evaluation of the Matrix chat client against its mission: a secure,
+      scalable replacement for ad-hoc Signal group chats across the Air Force / DoD.
+    </p>
+    <dl class="meta">
+      <div><dt>Date</dt><dd>2026-07-02</dd></div>
+      <div><dt>Baseline</dt><dd><code>c8326dc</code> on <code>main</code></dd></div>
+      <div><dt>Age</dt><dd>425 commits · 7 days</dd></div>
+      <div><dt>Codebase</dt><dd>347 source files · 146 test files</dd></div>
+      <div><dt>Stack</dt><dd>matrix-js-sdk · React 19 · TS</dd></div>
+    </dl>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div class="verdict">
+    <p class="kicker">Verdict</p>
+    <p>
+      A genuinely impressive, security-conscious codebase — but be precise about what it is:
+      a <strong>web-only client</strong> for the Matrix protocol that assumes someone else runs
+      the server. The engineering quality is high and the security instincts are exactly right
+      for a DoD context. What's missing is everything <em>around</em> the client: CI/CD, a durable
+      audit trail, mobile, push notifications, and the production hosting / accreditation story.
+    </p>
+    <div class="gauge" role="img" aria-label="Estimated progress toward a deployable system: roughly 40 percent">
+      <div class="gauge-track"><div class="gauge-fill"></div></div>
+      <div class="gauge-label"><span>Strong foundation</span><span>≈40% toward deployable</span></div>
+    </div>
+  </div>
+
+  <main>
+
+  <section>
+    <p class="kicker">Section 01</p>
+    <h2>At a glance</h2>
+    <div class="scorecard">
+      <div class="score">
+        <span class="pill good">Excellent</span>
+        <span class="dim">Code quality &amp; typing</span>
+        <span class="note">Strict TypeScript, type-aware lint at zero warnings, one genuine TODO in the whole codebase.</span>
+      </div>
+      <div class="score">
+        <span class="pill good">Strong</span>
+        <span class="dim">Security architecture</span>
+        <span class="note">No custom crypto, heap-only secrets, server-side admin authority, default-deny log scrubbing.</span>
+      </div>
+      <div class="score">
+        <span class="pill good">Strong</span>
+        <span class="dim">Unit &amp; contract testing</span>
+        <span class="note">146 test files (~42%), dual-implementation contract suite, 80% coverage gate, real-Synapse integration run green.</span>
+      </div>
+      <div class="score">
+        <span class="pill warn">Latent risk</span>
+        <span class="dim">Client performance at scale</span>
+        <span class="note">Classic sync (not sliding sync); CSS-based row skipping, not true list virtualization.</span>
+      </div>
+      <div class="score">
+        <span class="pill crit">Absent</span>
+        <span class="dim">CI/CD &amp; E2E tests</span>
+        <span class="note">No pipeline at all — the quality gate is run by hand. No Playwright suite.</span>
+      </div>
+      <div class="score">
+        <span class="pill crit">Absent</span>
+        <span class="dim">Compliance &amp; audit trail</span>
+        <span class="note">Audit log is heap-only and lost on reload; no SIEM sink; no SBOM or release artifacts.</span>
+      </div>
+      <div class="score">
+        <span class="pill crit">Absent</span>
+        <span class="dim">Mobile &amp; push</span>
+        <span class="note">No Tauri layer exists; push notifications are stubbed. Table stakes for replacing Signal.</span>
+      </div>
+      <div class="score">
+        <span class="pill crit">Absent</span>
+        <span class="dim">Production server &amp; hosting</span>
+        <span class="note">Repo is client-only; the hardened Synapse / TLS / federation / HA story lives outside it — and doesn't exist yet.</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="kicker">Section 02</p>
+    <h2>What it actually is</h2>
+    <p>
+      A Matrix-protocol chat client built on <code>matrix-js-sdk@41</code> (React 19 +
+      TypeScript + Vite) that runs against a Synapse homeserver. Choosing Matrix is a smart
+      strategic move for this mission — it's the open, federated protocol already underpinning
+      several NATO and European government deployments, so the team isn't inventing a protocol
+      or a crypto scheme. There is <strong>no backend code in this repo</strong>; the Docker
+      files are throwaway development Synapse instances only.
+    </p>
+    <p>
+      The architecture centers on a <code>MatrixDataLayer</code> contract: every hook and
+      component talks to that interface, never the SDK directly. Two implementations (the real
+      web layer and an in-memory one for dev/tests) are kept honest by a shared contract-test
+      suite — the seam that will let a future Tauri / <code>matrix-rust-sdk</code> mobile layer
+      slot in. The dependency footprint is deliberately lean: matrix-js-sdk, React, TanStack
+      Query, Radix UI, Tailwind, an emoji picker. Small attack surface.
+    </p>
+    <p>
+      The shipped feature set is already substantial: rooms and timelines with optimistic send,
+      reactions, edits and redactions; spaces with discovery and nesting; DMs; full-history
+      search (including client-side search over encrypted rooms); moderation and RBAC; SSO
+      login; a server-admin management console; hash-chained audit logging; and a complete
+      "invisible" end-to-end encryption experience verified against a real Synapse.
+    </p>
+
+    <h3>Milestone tracker (per the team's own roadmap)</h3>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Milestone</th><th>Scope</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>M0–M2</td><td>Foundations, sign-in, room view, send/receive</td><td><span class="pill good">Done</span></td></tr>
+          <tr><td>M3</td><td>Spaces, DMs, responsive layout, PWA shell</td><td><span class="pill good">Mostly done</span></td></tr>
+          <tr><td>M4</td><td>Search, admin, audit</td><td><span class="pill warn">Partial</span></td></tr>
+          <tr><td>M5</td><td>Invisible E2EE</td><td><span class="pill good">Done · Synapse-verified</span></td></tr>
+          <tr><td>M6</td><td>SSO / push notifications</td><td><span class="pill warn">SSO done · push stubbed</span></td></tr>
+          <tr><td>M7</td><td>Org config, SIEM sinks, release / SBOM</td><td><span class="pill crit">Barely started</span></td></tr>
+          <tr><td>M8</td><td>Admin / IT console</td><td><span class="pill good">Web-side complete</span></td></tr>
+          <tr><td>Mobile</td><td>Tauri + matrix-rust-sdk data layer</td><td><span class="pill crit">Not started</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <p class="kicker">Section 03</p>
+    <h2>Security posture — the strongest part</h2>
+    <p>Whoever is building this is thinking like a security engineer, not just a web developer:</p>
+    <ul class="tight">
+      <li><strong>No custom cryptography anywhere.</strong> All E2EE delegates to the Matrix SDK's audited Rust crypto. Custom crypto would have been an automatic disqualifier; there is none.</li>
+      <li><strong>A genuine IL-4 "nothing at rest" posture.</strong> Tokens, session state, media, search indexes, and the audit log live in memory only; reload re-authenticates; media renders through <code>no-store</code> blob URLs so nothing touches the disk cache. The one carve-out — encrypted E2EE key material in IndexedDB, the same posture as Signal and Element — is a documented, deliberate decision awaiting formal sign-off.</li>
+      <li><strong>Admin authority never enters the browser.</strong> Server-admin actions use the signed-in user's own token; Synapse authorizes every call server-side; the admin UI probe grants nothing.</li>
+      <li><strong>Low XSS surface.</strong> Messages render as plaintext through React escaping; zero <code>dangerouslySetInnerHTML</code> or <code>eval</code>; log output passes a default-deny scrubber so secrets can't leak into sinks.</li>
+      <li><strong>Careful E2EE lifecycle:</strong> one recovery code shown exactly once, device verification, authenticity shields on messages, and session-generation guards that stop a retired session's crypto callbacks from leaking into the next session.</li>
+    </ul>
+
+    <h3>Findings</h3>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Severity</th><th>Finding</th></tr></thead>
+        <tbody>
+          <tr><td class="sev"><span class="pill warn">Medium</span></td>
+              <td>No Content-Security-Policy or security headers anywhere — no CSP in <code>index.html</code> and no serving-tier config in-repo. Residual XSS risk is low today, but CSP, <code>frame-ancestors</code>, HSTS, and Referrer-Policy are expected defense-in-depth for a DoD app.</td></tr>
+          <tr><td class="sev"><span class="pill warn">Medium</span></td>
+              <td>The client audit log is heap-only and ephemeral — capped at 1,000 entries, lost on every reload, no SIEM or on-disk sink. The authoritative audit trail for accountability is undecided.</td></tr>
+          <tr><td class="sev"><span class="pill warn">Low–Med</span></td>
+              <td>IL-4 at-rest carve-outs (persisted crypto store, <code>device_id</code>) are documented and deliberate but awaiting formal organizational sign-off. Web at-rest protection is browser-origin isolation only.</td></tr>
+          <tr><td class="sev"><span class="pill info">Low</span></td>
+              <td>SSO sessions can't yet run destructive security operations (device sign-out, encryption reset) — password-only UIA today.</td></tr>
+          <tr><td class="sev"><span class="pill info">Low</span></td>
+              <td>Multi-tab crypto-store locking falls back to memory-only crypto on older Firefox; a self-documented open edge.</td></tr>
+          <tr><td class="sev"><span class="pill info">Info</span></td>
+              <td>The parsed-but-unrendered HTML message field is a dormant XSS surface — it activates the moment rich-text rendering ships without a sanitizer.</td></tr>
+          <tr><td class="sev"><span class="pill info">Info</span></td>
+              <td>Dev-only <code>admin/admin</code> Synapse bootstrap credentials — ensure production servers never ship with them.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <p class="kicker">Section 04</p>
+    <h2>Engineering maturity</h2>
+    <p>
+      The code discipline is well beyond what the project's age suggests: strict TypeScript
+      with every safety flag on, type-aware linting at zero warnings, 146 test files (~42% of
+      the codebase) with an enforced 80% coverage gate, property-based tests, and a
+      dual-implementation contract harness that keeps the real and in-memory data layers
+      behaviorally identical. An opt-in integration suite has been run green against a real
+      Synapse. The roadmap is honest and current about what's done versus not.
+    </p>
+    <p>
+      The weak spots are process, not code: there is <strong>no CI pipeline at all</strong>
+      (the gate runs on one developer's discipline), <strong>no end-to-end test suite</strong>,
+      a 4,589-line <code>WebDataLayer.ts</code> god-file that will resist maintenance, and the
+      client uses classic sync with a non-virtualized message list — fine now, a strain at
+      very large room and account sizes.
+    </p>
+  </section>
+
+  <section>
+    <p class="kicker">Section 05</p>
+    <h2>Gaps between here and "DoD-wide"</h2>
+    <ol class="gaps">
+      <li><strong>No durable audit trail — the biggest compliance blocker.</strong>
+        <span class="why">Browser memory is not an audit sink. Decide the authoritative record (Synapse-side, SIEM, or the deferred client sinks) and build the export.</span></li>
+      <li><strong>No CI/CD and no E2E tests.</strong>
+        <span class="why">A manual gate doesn't survive a second contributor, let alone an ATO process. The gate already exists — automate it.</span></li>
+      <li><strong>The server side doesn't exist.</strong>
+        <span class="why">Scalability to the Air Force as a whole is mostly a homeserver/infrastructure question — hardened Synapse, TLS, federation policy, identity integration, HA, retention. None of it is in this repo.</span></li>
+      <li><strong>Mobile and push don't exist.</strong>
+        <span class="why">No Tauri layer; push is stubbed. For replacing Signal group chats, mobile with push is table stakes — the largest remaining product build.</span></li>
+      <li><strong>Serving-tier hardening is absent.</strong>
+        <span class="why">No CSP/security headers, no client Dockerfile, no release artifacts, no SBOM (a DoD supply-chain requirement).</span></li>
+      <li><strong>Admin doesn't scale yet.</strong>
+        <span class="why">Every admin must personally hold server-admin rights, wielded from browser JS. Org-wide you want the server-side token broker (already identified as "model B") plus bulk provisioning / directory sync.</span></li>
+    </ol>
+  </section>
+
+  <section>
+    <p class="kicker">Section 06</p>
+    <h2>Recommended priority order</h2>
+    <p>
+      The hard-to-fix things — architecture, protocol choice, crypto discipline, testing
+      culture, IL-4 awareness — are all right. The missing pieces are large but
+      well-understood. In order:
+    </p>
+    <ol>
+      <li><strong>Stand up CI/CD immediately.</strong> The quality gate exists; automate it.</li>
+      <li><strong>Decide and build the durable audit story</strong> — authoritative sink plus export.</li>
+      <li><strong>Define the production homeserver/hosting architecture.</strong> That's where "scalable to the DoD" actually lives.</li>
+      <li><strong>Get the IL-4 at-rest carve-out formally signed off.</strong></li>
+      <li><strong>Mobile + push</strong> — the biggest remaining chunk of product work.</li>
+    </ol>
+  </section>
+
+  </main>
+
+  <footer>
+    Full findings: docs/audit/2026-07-02-project-audit.md · Baseline c8326dc · Generated 2026-07-02
+  </footer>
+
+</div>
+
+</body>
+</html>

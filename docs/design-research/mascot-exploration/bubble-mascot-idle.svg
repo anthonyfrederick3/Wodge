@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-label="Chat bubble mascot">
+  <defs>
+    <linearGradient id="body" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5B8CFF"/>
+      <stop offset="55%" stop-color="#2F6DF6"/>
+      <stop offset="100%" stop-color="#2458C8"/>
+    </linearGradient>
+    <radialGradient id="cheek" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFB4C8" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#FFB4C8" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softShadow" x="-20%" y="-10%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#1a3a8a" flood-opacity="0.18"/>
+    </filter>
+    <style>
+      .bob { animation: bob 2.4s ease-in-out infinite; transform-origin: 160px 210px; }
+      .wave { animation: wave 1.8s ease-in-out infinite; transform-origin: 232px 168px; }
+      .blink { animation: blink 4.2s ease-in-out infinite; transform-origin: center; }
+      .dot1 { animation: pulse 1.2s ease-in-out infinite; }
+      .dot2 { animation: pulse 1.2s ease-in-out 0.15s infinite; }
+      .dot3 { animation: pulse 1.2s ease-in-out 0.3s infinite; }
+      @keyframes bob {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-6px); }
+      }
+      @keyframes wave {
+        0%, 100% { transform: rotate(0deg); }
+        40% { transform: rotate(18deg); }
+        70% { transform: rotate(-6deg); }
+      }
+      @keyframes blink {
+        0%, 42%, 48%, 100% { transform: scaleY(1); }
+        45% { transform: scaleY(0.08); }
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 0.45; transform: translateY(0); }
+        50% { opacity: 1; transform: translateY(-2px); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bob, .wave, .blink, .dot1, .dot2, .dot3 { animation: none; }
+      }
+    </style>
+  </defs>
+
+  <!-- floor shadow -->
+  <ellipse cx="160" cy="278" rx="72" ry="12" fill="#1a3a8a" opacity="0.1"/>
+
+  <g class="bob" filter="url(#softShadow)">
+    <!-- body: rounded speech bubble -->
+    <path
+      fill="url(#body)"
+      d="M78 92
+         C78 52 110 28 160 28
+         C210 28 242 52 242 92
+         C242 118 232 140 214 156
+         L214 188
+         C214 204 198 214 182 208
+         L156 198
+         C152 206 140 220 120 232
+         C108 240 96 228 104 216
+         L118 192
+         C96 176 78 148 78 92 Z"/>
+
+    <!-- highlight -->
+    <ellipse cx="128" cy="78" rx="42" ry="22" fill="#ffffff" opacity="0.18"/>
+
+    <!-- cheeks -->
+    <circle cx="118" cy="148" r="12" fill="url(#cheek)"/>
+    <circle cx="198" cy="148" r="12" fill="url(#cheek)"/>
+
+    <!-- eyes -->
+    <g class="blink">
+      <ellipse cx="132" cy="118" rx="14" ry="16" fill="#1a2744"/>
+      <ellipse cx="184" cy="118" rx="14" ry="16" fill="#1a2744"/>
+      <circle cx="137" cy="112" r="5" fill="#ffffff" opacity="0.95"/>
+      <circle cx="189" cy="112" r="5" fill="#ffffff" opacity="0.95"/>
+      <circle cx="128" cy="122" r="2.5" fill="#ffffff" opacity="0.45"/>
+      <circle cx="180" cy="122" r="2.5" fill="#ffffff" opacity="0.45"/>
+    </g>
+
+    <!-- smile -->
+    <path
+      d="M140 152 Q158 168 176 152"
+      fill="none"
+      stroke="#1a2744"
+      stroke-width="5"
+      stroke-linecap="round"/>
+
+    <!-- typing dots on belly -->
+    <circle class="dot1" cx="138" cy="188" r="7" fill="#ffffff"/>
+    <circle class="dot2" cx="158" cy="188" r="7" fill="#ffffff"/>
+    <circle class="dot3" cx="178" cy="188" r="7" fill="#ffffff"/>
+
+    <!-- left arm -->
+    <ellipse cx="74" cy="150" rx="18" ry="12" fill="#2F6DF6" transform="rotate(-25 74 150)"/>
+
+    <!-- waving right arm -->
+    <g class="wave">
+      <ellipse cx="246" cy="142" rx="18" ry="12" fill="#3B78F7" transform="rotate(30 246 142)"/>
+      <circle cx="260" cy="128" r="10" fill="#4A85F8"/>
+    </g>
+
+    <!-- feet -->
+    <ellipse cx="138" cy="236" rx="16" ry="12" fill="#2458C8"/>
+    <ellipse cx="178" cy="236" rx="16" ry="12" fill="#2458C8"/>
+  </g>
+</svg>

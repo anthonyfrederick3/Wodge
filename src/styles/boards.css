@@ -1,0 +1,1068 @@
+/*
+ * Chat's visual language for board-kit's markup.
+ *
+ * board-kit ships no CSS — it is host-agnostic and Buzz is not a Tailwind app —
+ * so it exposes stable `bk-*` class names instead and leaves the look to the
+ * host. See `board-kit/docs/CONSUMING.md`, which lists the names and treats
+ * them as API.
+ *
+ * Plain CSS against the design tokens in `global.css`, not `@apply`: these
+ * elements are rendered by another package, so the styling has to live in a
+ * stylesheet either way, and the tokens are the same ones the primitives use.
+ * Matching `components/primitives/Button.tsx` is deliberate — a board should
+ * not look like a different application.
+ */
+
+.bk-board-list,
+.bk-board-host {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  min-height: 0;
+}
+
+/* A full-window design board fills the whole area edge-to-edge. Drop the 1rem
+   surround (right for an in-pane board) so the editor isn't inset. And GROW:
+   the base .bk-board-host is flex:0 1 auto (shrink-to-fit, no grow), so when the
+   editor's canvas initializes short it settles at content height and collapses
+   to bk-surface-frame's min-height (480px), leaving a large empty strip below.
+   flex:1 1 auto makes it fill this component's definite height instead, so the
+   editor always reaches the bottom. */
+.bk-board-fullwindow .bk-board-host {
+  padding: 0;
+  gap: 0;
+  flex: 1 1 auto;
+}
+
+/* Full-window design board: the Penpot editor is a self-contained tool with its
+   own chrome, so board-kit's comment toolbar at the bottom is redundant here and
+   its ~32px strip is the only thing keeping the editor from reaching the window
+   edge. Hide it; the editor then fills to the bottom. (Jam boards keep it.) */
+.bk-board-fullwindow .bk-toolbar {
+  display: none;
+}
+
+/* The "not end-to-end encrypted" classification is stated on the Activities hub
+   before you open a board; repeating it as a banner inside the full-window
+   editor only eats vertical space. Hide it here (the hub keeps its own notice).
+   Scoped to full-window, so in-pane boards keep their banner. */
+.bk-board-fullwindow .bk-classification {
+  display: none;
+}
+
+/*
+ * The list IS the pane, so it takes the space and owns its scrolling. The host
+ * does not: `OpenBoard` already wraps it in the scroll container, and two
+ * nested scrollers give the user two scrollbars for one document.
+ */
+.bk-board-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+/* The banner is a standing statement, not an alert: readable, not alarming. */
+.bk-classification {
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-muted);
+  color: var(--color-fg-muted);
+  border-radius: var(--radius-md);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+}
+
+.bk-alert {
+  border: 1px solid var(--color-danger-border);
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger);
+  border-radius: var(--radius-md);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.bk-empty,
+.bk-notice {
+  color: var(--color-fg-muted);
+  font-size: 0.875rem;
+}
+
+.bk-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.bk-board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bk-board-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The whole card remains the open target; its actions button is a positioned
+   sibling so interactive controls are never nested. */
+.bk-board-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+}
+
+.bk-board-open:hover {
+  border-color: var(--color-border-strong);
+}
+
+.bk-board-preview {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  justify-content: stretch;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--color-surface-muted);
+}
+
+/* BoardThumbnail keeps intrinsic dimensions for layout stability; the card's
+   stable preview track is the rendered size in this host. */
+.bk-board-preview :is(img, [role="img"]) {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+}
+
+.bk-board-footer {
+  display: flex;
+  flex: 0 0 2.75rem;
+  align-items: center;
+  min-width: 0;
+  padding: 0 2.875rem 0 0.75rem;
+  border-top: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
+.bk-board-open:hover .bk-board-footer {
+  background-color: var(--color-surface-muted);
+}
+
+.bk-board-title {
+  font-size: 0.875rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-create {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.bk-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  padding: 0.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+
+.bk-menu-item {
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 0.875rem;
+  color: var(--color-fg);
+  cursor: pointer;
+}
+
+.bk-menu-item:hover {
+  background-color: var(--color-surface-muted);
+}
+
+.bk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.bk-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bk-button:hover {
+  background-color: var(--color-surface-muted);
+}
+
+.bk-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bk-button--primary {
+  border-color: transparent;
+  background-color: var(--color-primary);
+  color: var(--color-primary-fg);
+}
+
+.bk-button--primary:hover {
+  background-color: var(--color-primary-hover);
+}
+
+/* Secondary to the tile it sits on: present, not competing with the board. */
+.bk-button--quiet {
+  height: 1.75rem;
+  padding: 0 0.5rem;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--color-fg-muted);
+  font-size: 0.75rem;
+  align-self: flex-start;
+}
+
+.bk-button--quiet:hover {
+  background-color: var(--color-surface-muted);
+  color: var(--color-fg);
+}
+
+/*
+ * Scaffolding, and it says so. Dashed and muted so nobody mistakes the absence
+ * of an editor for a broken one.
+ */
+.bk-engine-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 12rem;
+  padding: 1rem;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-muted);
+  color: var(--color-fg-muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/*
+ * Comments. board-kit renders the thread; this decides what it looks like,
+ * against the same tokens as everything else.
+ */
+
+.bk-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.bk-comments-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bk-comments-header h3 {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.bk-comment-threads,
+.bk-comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bk-comment-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+}
+
+/* Replies sit under the comment they answer, and read as subordinate to it. */
+.bk-comment-replies {
+  margin-left: 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--color-border);
+}
+
+.bk-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.bk-comment-author {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-fg-muted);
+}
+
+.bk-comment-body {
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bk-comment-resolved {
+  align-self: flex-start;
+  padding: 0 0.375rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-muted);
+  color: var(--color-fg-muted);
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+}
+
+.bk-comment-actions,
+.bk-comment-composer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bk-comment-composer {
+  padding-top: 0.25rem;
+}
+
+.bk-comment-actions label,
+.bk-comment-composer label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bk-comment-actions input,
+.bk-comment-composer input,
+.bk-input {
+  width: 100%;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  font-size: 0.875rem;
+}
+
+/* The inline title form: renaming in place of its tile, naming a new board
+   under the create control. */
+.bk-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+/* The vertical menu trigger occupies the reserved space in the card footer. */
+.bk-board-tile > .bk-tile-actions {
+  position: absolute;
+  right: 0.375rem;
+  bottom: 0.375rem;
+  z-index: 1;
+  width: 2rem;
+  padding: 0;
+  border-color: transparent;
+  background-color: transparent;
+}
+
+/* Its menu opens above the footer, over the card — never reflowing the grid. */
+.bk-board-tile > .bk-menu {
+  position: absolute;
+  right: 0.375rem;
+  bottom: 2.75rem;
+  z-index: 2;
+}
+
+/* The thread count worn by the Comment control. */
+.bk-count {
+  margin-left: 0.375rem;
+  padding: 0 0.375rem;
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+  color: var(--color-primary-fg);
+  font-size: 0.6875rem;
+}
+
+/* The shape caption over a thread in the all-comments view. */
+.bk-comment-node {
+  font-size: 0.6875rem;
+  color: var(--color-fg-muted);
+  text-transform: none;
+}
+
+/* The archive confirmation, standing in for the tile until answered. */
+.bk-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
+  font-size: 0.875rem;
+}
+
+/* Presence above an open board — introduced, not floating. */
+.bk-roster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 1rem;
+}
+
+.bk-roster-label {
+  font-size: 0.75rem;
+  color: var(--color-fg-muted);
+}
+
+.bk-roster-chip {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 9999px;
+  background-color: var(--color-surface);
+  font-size: 0.75rem;
+}
+
+.bk-comment-actions input:disabled,
+.bk-comment-composer input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/*
+ * The retro ceremony panel. Same contract as everything above: the names come
+ * from board-kit's CONSUMING.md ceremony table and are API; the look is
+ * Chat's, against the same tokens.
+ */
+
+/*
+ * The panel is the main surface while a retro runs — it takes the space the
+ * board takes (the Parabol shape): a full-height column, the bar on top, the
+ * stage filling the rest.
+ */
+.bk-ceremony {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+}
+
+/* The top bar: the phase rail and session controls in one row. */
+.bk-ceremony-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/*
+ * The stage: whatever the phase shows — drafting columns, the ballot, the
+ * ranking, or the board itself — filling the rest of the panel. The board
+ * slot stays MOUNTED across phases (the engine session must survive them);
+ * hiding it during board-less phases is the panel's business.
+ */
+.bk-ceremony-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  overflow-y: auto;
+  /*
+   * A scroll container clips BOTH axes — `overflow-y: auto` computes
+   * `overflow-x` to `auto` too — so anything drawn at the content box's edge
+   * is shorn off. The first column's focus ring was: live testing saw the
+   * left border of the active "Went well" box simply missing. The inline
+   * padding gives every edge something to be drawn into, and the bottom
+   * padding keeps the last composer clear of the scroll end.
+   */
+  padding: 0.125rem 0.25rem 0.5rem;
+}
+
+/*
+ * The host's board slot. The PANEL owns its geometry and concealment
+ * (inline absolute inset + visibility — a display:none conceal was the bug
+ * where a canvas mounted at 0x0 stayed blank through reveal and group);
+ * this rule only shapes the INSIDE of the slot so BoardHost fills it.
+ */
+.bk-ceremony-board {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* The phase rail: a horizontal list, the current phase emphasized. */
+.bk-ceremony-rail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  list-style: none;
+  margin: 0 0 0.375rem;
+  padding: 0;
+}
+
+.bk-ceremony-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  color: var(--color-fg-muted);
+  font-size: 0.75rem;
+}
+
+.bk-ceremony-phase[aria-current="step"] {
+  border-color: var(--color-border-strong);
+  background-color: var(--color-surface-muted);
+  color: var(--color-fg);
+  font-weight: 600;
+}
+
+/* Inherit the pill's emphasis: the quiet button inside must not mute it. */
+.bk-ceremony-phase[aria-current="step"] .bk-button--quiet {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.bk-ceremony-countdown {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+}
+
+/* The end-retro confirmation, standing in for the End control (cf. bk-confirm). */
+.bk-ceremony-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
+}
+
+.bk-ceremony-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-fg-muted);
+  font-size: 0.875rem;
+}
+
+/* The drafting columns: a responsive grid, one column per bucket. */
+.bk-ceremony-columns {
+  display: grid;
+  /* Wider than the old 11rem: a bucket holds prose, and three cramped
+     columns made every note wrap after two words. */
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+/* The hint and a load error span the whole grid, not one bucket's column. */
+.bk-ceremony-columns > .bk-ceremony-hint,
+.bk-ceremony-columns > .bk-ceremony-error {
+  grid-column: 1 / -1;
+}
+
+/*
+ * A lane: your private page for one prompt. Recessed rather than raised —
+ * the notes are the objects here, and they sit ON this surface, which is
+ * what makes a column of them read as a stack of paper instead of a form
+ * section. The composer lives at the foot of the lane because that is
+ * where the next note goes.
+ */
+.bk-ceremony-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.625rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface-muted);
+}
+
+.bk-ceremony-column h4 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  /* A label, not a heading in the body scale: smaller, wider, quieter than
+     the notes it introduces, so the prompt never competes with the writing. */
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-fg-muted);
+}
+
+/* How many notes YOU have here — the one number this phase can honestly
+   report, since nobody else's are visible yet. */
+.bk-ceremony-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background-color: var(--color-surface);
+  color: var(--color-fg-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.bk-ceremony-column ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+ * One of your notes: raised off the lane it sits on, so a column of them
+ * reads as a stack of paper rather than rows in a table.
+ */
+.bk-ceremony-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+}
+
+/*
+ * The lane's foot: a rule separates the next note from the ones already
+ * written, so adding reads as continuing the list rather than editing it.
+ */
+.bk-ceremony-composer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.375rem;
+  margin-top: 0.125rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--color-border);
+}
+
+/* Visibility left, the action right: the choice is read before the commit. */
+.bk-ceremony-composer > .bk-ceremony-anon {
+  align-self: flex-start;
+}
+
+.bk-ceremony-composer > .bk-button {
+  align-self: flex-end;
+}
+
+.bk-ceremony-composer label,
+.bk-ceremony-draft label {
+  width: 100%;
+}
+
+/*
+ * A note holds prose, so it gets the height for it — `bk-input` alone is a
+ * 2rem single-line control, which made every note a slot to fill rather than
+ * something to write in.
+ */
+.bk-ceremony-note {
+  height: auto;
+  min-height: 4.25rem;
+  padding: 0.5rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.bk-ceremony-note::placeholder {
+  color: var(--color-fg-muted);
+}
+
+/*
+ * The visibility pill: the note's own state, worn where the note is. Its
+ * pressed form is the private one, which is the state the phase is for —
+ * so anonymity reads as the resting default and Signed as the deliberate
+ * departure, matching what the words say.
+ */
+.bk-ceremony-anon {
+  align-self: flex-start;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background-color: var(--color-surface);
+  color: var(--color-fg-muted);
+  font-size: 0.6875rem;
+  cursor: pointer;
+  transition:
+    color var(--transition-duration-fast, 120ms) ease-out,
+    border-color var(--transition-duration-fast, 120ms) ease-out;
+}
+
+.bk-ceremony-anon:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+  color: var(--color-fg);
+}
+
+.bk-ceremony-anon[aria-pressed="false"] {
+  border-color: var(--color-border-strong);
+  color: var(--color-fg);
+}
+
+/* Published: history, not a control. It still states what it says — a
+   locked pill that vanished would lose the fact it carries. */
+.bk-ceremony-anon:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+/*
+ * Focus rings ride INSIDE the element. An outline drawn outside is the thing
+ * the stage's scroll container clipped at the first column's left edge; an
+ * inset ring is inherently unclippable and reads identically.
+ */
+.bk-ceremony :is(input, textarea, button):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+/* A primary button IS the accent colour, so an accent ring inside it is
+   invisible — the ring that matters most to a keyboard user. It rides the
+   button's own foreground instead. */
+.bk-ceremony .bk-button--primary:focus-visible {
+  outline-color: var(--color-primary-fg);
+}
+
+/* The audit-trail caveat beside the anonymity toggles: muted, small, present. */
+.bk-ceremony-hint {
+  color: var(--color-fg-muted);
+  font-size: 0.75rem;
+}
+
+/* The node list in the vote and ranking views. */
+.bk-ceremony-votes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bk-ceremony-node {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+}
+
+.bk-ceremony-node > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The vote count worn by a node (mirrors bk-count on the Comment control). */
+.bk-ceremony-tally {
+  padding: 0 0.375rem;
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+  color: var(--color-primary-fg);
+  font-size: 0.6875rem;
+}
+
+.bk-ceremony-error {
+  color: var(--color-danger);
+  font-size: 0.875rem;
+}
+
+/*
+ * The Activities hub (room-activities design §2.5) — Chat's OWN chrome, so
+ * the classes are Chat-side (`activities-*`), not `bk-*`: board-kit owns the
+ * pieces it renders (the board grid, the ceremony panel) and this file keeps
+ * styling those under their bk names; the sectioned list AROUND them is the
+ * shell's markup and gets the shell's names.
+ */
+
+/* The hub owns the pane and its scrolling: one scrollbar over all sections. */
+.activities-hub {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+/*
+ * Inside the hub, the board list is one SECTION of a larger scroll, not the
+ * pane itself — its own flex/scroll would nest a second scrollbar into the
+ * hub's. Chat owns this stylesheet, so the demotion lives here rather than
+ * in a board-kit prop it does not have.
+ */
+.activities-hub .bk-board-list {
+  flex: 0 0 auto;
+  overflow-y: visible;
+  padding: 0;
+}
+
+/*
+ * The hub's `+ New ▾` is the ONE creation entry (§2.5), so BoardList's own
+ * create control is withdrawn. CSS because BoardList offers no prop for it —
+ * recorded as a board-kit need (a host-owned-creation switch); until then
+ * `display: none` keeps it out of the accessibility tree too.
+ */
+.activities-hub .bk-create {
+  display: none;
+}
+
+.activities-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.activities-heading {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-fg-muted);
+}
+
+.activities-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* A session row: the whole row is the target, like a board tile. */
+.activities-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  font-size: 0.875rem;
+}
+
+.activities-row:hover {
+  border-color: var(--color-border-strong);
+  background-color: var(--color-surface-muted);
+}
+
+.activities-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activities-meta {
+  color: var(--color-fg-muted);
+  font-size: 0.75rem;
+}
+
+/* Live now: the meeting announces itself — a pulse-less dot and a named verb. */
+.activities-row--live {
+  border-color: var(--color-primary);
+}
+
+.activities-live-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: 0 0 auto;
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+}
+
+.activities-join {
+  margin-left: auto;
+  padding: 0.125rem 0.625rem;
+  border-radius: var(--radius-md);
+  background-color: var(--color-primary);
+  color: var(--color-primary-fg);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* The + New menu, anchored under its trigger (cf. bk-create + bk-menu). */
+.activities-new {
+  position: relative;
+}
+
+.activities-new .activities-menu {
+  position: absolute;
+  top: 2.25rem;
+  right: 0;
+  z-index: 10;
+}
+
+.activities-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  padding: 0.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+
+.activities-menu-item {
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 0.875rem;
+  color: var(--color-fg);
+  cursor: pointer;
+}
+
+.activities-menu-item:hover {
+  background-color: var(--color-surface-muted);
+}
+
+.activities-menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Naming a new board, under the hub header (cf. bk-rename). */
+.activities-naming {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0.5rem 1rem 0;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.activities-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  font-size: 0.875rem;
+}
+
+/* The frozen record's summary block, above the archived canvas. */
+.activities-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.875rem;
+}
+
+.activities-summary-block h4 {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-fg-muted);
+  margin-bottom: 0.25rem;
+}
+
+.activities-summary-block ol,
+.activities-summary-block ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+/*
+ * The one hook a host MUST style: board-kit labels its inputs for screen
+ * readers with this, and unstyled the label is simply visible.
+ */
+.bk-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

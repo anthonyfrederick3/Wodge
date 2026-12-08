@@ -1,0 +1,32 @@
+# Consumer overlay for docker-compose.design.yml.
+#
+# Purpose: run the design tier having cloned ONLY Chat + board-kit — no Penpot
+# fork. The two fork-built images (penpot-backend, penpot-design-assets) are
+# PULLED from your registry (set DESIGN_BACKEND_IMAGE / DESIGN_ASSETS_IMAGE to
+# the refs deploy/design-publish.sh printed). The two repo-built images (web,
+# design-gateway) BUILD from this checkout + board-kit beside it — so you need
+# their source, which you have, not a prebuilt image.
+#
+# The base file still requires DESIGN_WEB_IMAGE / DESIGN_GATEWAY_IMAGE to be set
+# (its `:?` guards): set them to whatever LOCAL tag you want the build to produce
+# (e.g. chat-web:local). `build:` here means compose builds that tag instead of
+# pulling it. Run from the Chat repo root:
+#
+#   docker compose \
+#     -f deploy/docker-compose.design.yml \
+#     -f deploy/docker-compose.design.build.yml \
+#     --env-file deploy/design.env up -d --build
+#
+# board-kit arrives through a BuildKit named context (the board surfaces are
+# file:../board-kit deps), matching deploy/Dockerfile's expectation.
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      additional_contexts:
+        board-kit: ../../board-kit
+  design-gateway:
+    build:
+      context: ..
+      dockerfile: design-gateway/Dockerfile

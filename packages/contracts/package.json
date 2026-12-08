@@ -1,0 +1,16 @@
+{
+  "name": "@chat/contracts",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./conformance": "./src/conformance/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "board-identity": "file:../../board-identity"
+  }
+}

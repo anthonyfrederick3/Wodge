@@ -1,6 +1,31 @@
-target
-data
+# Keep the build context small + reproducible: deps and outputs are rebuilt
+# inside the image; local/dev cruft never enters it.
+#
+# Patterns here are ROOT-ANCHORED unless prefixed with ** — dockerignore is not
+# gitignore. The ** forms exist because the standalone packages (board-identity,
+# acl-bridge, jam-sync) nest their own node_modules, dist and — critically —
+# jam-sync/.env.dev, a credential file that must never enter a build context.
 **/node_modules
-web/dist
-web/.astro
+**/dist
+**/coverage
 .git
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+**/*.log
+# Rust build output: tens of GIGABYTES — an unlisted target/ once put a 59GB
+# context transfer in front of a build that needed none of it.
+src-tauri/target
+verification/tauri-spike
+# Dev-service state. synapse-data holds the dev homeserver's database —
+# access tokens included — so it is barred on principle, not just for size.
+synapse-data
+verification/synapse-data
+jam-postgres-data
+test-results
+playwright-report
+
+target
+forgejo-data
+deploy/design.env
+.impeccable

@@ -1,0 +1,21 @@
+[package]
+name = "tauri-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Verified 2026-07-04: proves matrix-rust-sdk compiles + runs (login → create →
+# sync → list) natively behind our MatrixDataLayer contract shape. See
+# docs/tauri-spike.md. This is the SDK slice only (the risk); the Tauri webview
+# wrapper is a separate, lower-risk layer. No `rustls-tls`/`native-tls` feature in
+# 0.17 — TLS is internal via reqwest; just take defaults + e2e-encryption.
+[dependencies]
+matrix-sdk = { version = "0.17", features = ["e2e-encryption", "bundled-sqlite"] }
+# Scoping the aggregating Timeline (reactions folded + edits applied) before adding it to the
+# real crate. Must match matrix-sdk 0.17.
+matrix-sdk-ui = "0.17"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+mime = "0.3" # content-type for the resolve_media upload/resolve round-trip
+reqwest = { version = "0.13", features = ["json"] } # Synapse Admin API probe (raw, non-ruma)
+serde_json = "1"
+anyhow = "1"

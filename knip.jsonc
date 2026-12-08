@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@latest/schema-jsonc.json",
+  "entry": ["src/main.tsx", "e2e/**/*.spec.ts", "scripts/**/*.{js,mjs,ts}"],
+  "project": ["src/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+  // A type/helper referenced only within its own module needn't be un-exported —
+  // contract DTOs in particular compose each other in-file by design.
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": [
+    // Tailwind v4 is consumed via CSS (`@import "tailwindcss"` in global.css +
+    // the @tailwindcss/vite plugin) — no JS import for knip to see.
+    "tailwindcss",
+    // Source of the vendored emoji JSON in public/emojibase (CSP: no CDN); the
+    // dep documents provenance + pins the version the assets came from.
+    "emojibase-data",
+    // Layer 0 of the motion stack, consumed the same way Tailwind is —
+    // `@import "tw-animate-css"` in global.css. Knip reads JS imports, not
+    // CSS ones, so it cannot see the only use there is.
+    "tw-animate-css",
+  ],
+}

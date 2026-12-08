@@ -1,77 +1,106 @@
-# Publishes the release container image when a version tag is pushed. See issue #53.
-#
-#   git tag v0.1.0 && git push origin v0.1.0
-#
-# The full CI run (tests, coverage, advisories) must pass on the tagged commit
-# before anything is published.
-#
-# Registry: GitHub Container Registry (ghcr.io/<owner>/<repo>), a placeholder
-# until a registry is chosen. To change it, edit REGISTRY and the login step.
-# The image carries an SBOM (covering the web and server build stages too) and a
-# build provenance attestation.
-#
-# Actions here can push packages and sign attestations, so they are pinned to
-# commit SHAs. Dependabot proposes updates to the pins.
-
 name: Release
 
+# Cut a release on a semver tag (vX.Y.Z). Three stages:
+#   1. preflight — reject a non-semver tag + require the commit be on main.
+#   2. gate      — the reusable quality gate (gate.yml: audit + lint + typecheck +
+#                  format + coverage tests + Playwright E2E). SAME gate CI runs, by
+#                  construction — it's the same file — so a tag can never publish
+#                  anything that wouldn't pass CI.
+#   3. publish   — build, CycloneDX SBOM, and a GitHub Release with the tarball +
+#                  SBOM attached.
+#
+# A SLSA build-provenance attestation is attempted (supply-chain integrity) but is
+# best-effort — artifact attestations on a PRIVATE repo require GitHub Enterprise
+# Cloud, so the step is allowed to fail without blocking the release.
+#
+# NOT here yet: publishing the container image (deploy/Dockerfile) to a registry —
+# that needs a registry destination + auth decision (see deploy/README.md).
 on:
   push:
+    # Coarse glob only. GitHub tag filters are glob-like, NOT regex — a strict
+    # `v[0-9]+.[0-9]+.[0-9]+` would fail to match real tags (it'd never fire).
+    # `v*.*.*` reliably matches vMAJOR.MINOR.PATCH; the exact semver shape is
+    # enforced by the shell validation step below.
     tags: ["v*.*.*"]
-  workflow_dispatch:
 
 permissions:
-  contents: read
-
-env:
-  REGISTRY: ghcr.io
+  contents: write # create the release + upload assets
+  id-token: write # OIDC for the provenance attestation
+  attestations: write # write the build-provenance attestation
 
 jobs:
-  ci:
-    name: CI
-    uses: ./.github/workflows/ci.yml
-    permissions:
-      contents: read
-
-  image:
-    name: Publish image
-    needs: ci
+  preflight:
+    name: Validate tag + on-main
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+      - uses: actions/checkout@v5
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+          fetch-depth: 0 # full history — needed to verify the tag is on main
+
+      # The trigger glob is coarse; reject anything not strictly vX.Y.Z with a
+      # clear message rather than silently building an odd tag.
+      - name: Validate the tag is semver (vX.Y.Z)
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' is not vX.Y.Z — retag with a semver version."
+            exit 1
+          fi
+
+      # Only release commits already merged to main (reviewed/green history). A
+      # tag on an off-main or unreviewed commit must NOT produce a Release.
+      - name: Verify the tag is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tagged commit $GITHUB_SHA is not on origin/main — only tag commits merged to main."
+            exit 1
+          fi
+
+  # The same gate CI runs — shared file, so it can't drift from CI.
+  gate:
+    needs: preflight
+    uses: ./.github/workflows/gate.yml
+
+  publish:
+    name: Build + publish release
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ github.repository }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha
-      - id: build
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Generate SBOM (CycloneDX)
+        run: npm run sbom
+
+      - name: Package the build
+        run: tar -czf "chat-${GITHUB_REF_NAME}-dist.tar.gz" -C dist .
+
+      # SLSA build-provenance: proves these artifacts were built by this workflow
+      # from this commit. Best-effort — see the header note on private-repo plans.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        continue-on-error: true
         with:
-          context: .
-          file: deploy/Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          sbom: true
-          provenance: mode=max
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
-        with:
-          subject-name: ${{ env.REGISTRY }}/${{ github.repository }}
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
+          subject-path: |
+            chat-${{ github.ref_name }}-dist.tar.gz
+            sbom.cdx.json
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            "chat-${GITHUB_REF_NAME}-dist.tar.gz" \
+            sbom.cdx.json

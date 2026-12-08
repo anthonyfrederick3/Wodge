@@ -1,0 +1,780 @@
+[
+  {
+    "name": "higher-version-wins",
+    "why": "An element changed twice defeats the same element changed once. This is the ordinary case, and everything else is a tie-break on it.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#old"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 999,
+        "index": "a1",
+        "strokeColor": "#new"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 999,
+        "index": "a1",
+        "strokeColor": "#new"
+      }
+    ]
+  },
+  {
+    "name": "lower-version-loses",
+    "why": "The same rule from the other side: an update that arrives late must not undo a change already applied.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 999,
+        "index": "a1",
+        "strokeColor": "#new"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#old"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 999,
+        "index": "a1",
+        "strokeColor": "#new"
+      }
+    ]
+  },
+  {
+    "name": "equal-version-lower-nonce-wins",
+    "why": "Two clients changed the element the same number of times, so both believe they are right. The nonce is the only thing that can decide it, and both sides must decide it the same way.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 500,
+        "index": "a1",
+        "strokeColor": "#local"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 200,
+        "index": "a1",
+        "strokeColor": "#incoming"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 200,
+        "index": "a1",
+        "strokeColor": "#incoming"
+      }
+    ]
+  },
+  {
+    "name": "equal-version-higher-nonce-loses",
+    "why": "The same tie, seen from the client that loses it.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 200,
+        "index": "a1",
+        "strokeColor": "#local"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 500,
+        "index": "a1",
+        "strokeColor": "#incoming"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 200,
+        "index": "a1",
+        "strokeColor": "#local"
+      }
+    ]
+  },
+  {
+    "name": "unknown-element-is-added",
+    "why": "A late joiner, or a peer that drew something while this client was offline.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "b",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a2"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      },
+      {
+        "id": "b",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a2"
+      }
+    ]
+  },
+  {
+    "name": "tombstone-defeats-older-live",
+    "why": "How a delete propagates. The deleting client bumped the version, so the flag wins \u2014 and the tombstone is KEPT in the result, because handing back a scene in which the element is merely absent lets the next peer, still holding a live copy, bring it back.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "isDeleted": true
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "isDeleted": true
+      }
+    ]
+  },
+  {
+    "name": "tombstone-survives-a-round-trip",
+    "why": "The deleted element comes back from a peer that has not seen the delete. It must lose again, every time, or the board oscillates between two clients each 'correcting' the other.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "isDeleted": true
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "isDeleted": true
+      }
+    ]
+  },
+  {
+    "name": "newer-live-defeats-older-tombstone",
+    "why": "An undo, or a redraw of something someone else deleted. A tombstone is not permanent; it is just an element with a flag, and a later change to that element outranks it.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "isDeleted": true
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#restored"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#restored"
+      }
+    ]
+  },
+  {
+    "name": "no-hybrid-merge",
+    "why": "Every retained field comes from ONE element. A merge that took the newer geometry and the newer text from different copies would produce an element neither client holds and neither user drew.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 500,
+        "y": 600,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#local",
+        "text": "local words",
+        "roughness": 2
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 1,
+        "y": 2,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#incoming",
+        "text": "incoming words"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 1,
+        "y": 2,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#incoming",
+        "text": "incoming words"
+      }
+    ]
+  },
+  {
+    "name": "loser-fields-do-not-leak",
+    "why": "The same rule where it is easiest to get wrong: the loser carries a field the winner does not have at all. Spreading one over the other would keep it.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#winner"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#loser",
+        "customProperty": "should not survive"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#winner"
+      }
+    ]
+  },
+  {
+    "name": "order-comes-from-fractional-indices",
+    "why": "Stacking is what the user chose by putting one shape in front of another. It is decided by the elements' own indices, never by their ids \u2014 an implementation that sorted on id would converge on a board nobody drew. Here the ids run backwards against the indices.",
+    "local": [
+      {
+        "id": "z",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a2"
+      }
+    ],
+    "expected": [
+      {
+        "id": "z",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      },
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a2"
+      }
+    ]
+  },
+  {
+    "name": "unplaced-elements-go-last",
+    "why": "An element with no index has not been placed in a scene yet. There is nothing to order it by, and inventing a position for it is how a merge quietly restacks a board.",
+    "local": [
+      {
+        "id": "placed",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "fresh",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": null
+      }
+    ],
+    "expected": [
+      {
+        "id": "placed",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      },
+      {
+        "id": "fresh",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": null
+      }
+    ]
+  },
+  {
+    "name": "idempotent",
+    "why": "Applying one update twice equals applying it once. Reconnects and retries deliver the same update more than once, and a merge that was not idempotent would drift a little further with each duplicate.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      },
+      {
+        "id": "b",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 200,
+        "index": "a2"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "b",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 200,
+        "index": "a2",
+        "strokeColor": "#newer"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      },
+      {
+        "id": "b",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 3,
+        "versionNonce": 200,
+        "index": "a2",
+        "strokeColor": "#newer"
+      }
+    ]
+  },
+  {
+    "name": "order-independent",
+    "why": "Applying A then B equals applying B then A. Late joiners and reconnects receive updates in whatever order the network delivers them, and divergence here is silent.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1"
+      },
+      {
+        "id": "b",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a2"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#newer"
+      },
+      {
+        "id": "c",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a3"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 2,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#newer"
+      },
+      {
+        "id": "b",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a2"
+      },
+      {
+        "id": "c",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a3"
+      }
+    ]
+  },
+  {
+    "name": "missing-versions-are-zero",
+    "why": "A scene written by something that does not version its elements. Treated as version 0 rather than rejected, so an unversioned board still merges \u2014 the first real edit to any element wins, which is the safe direction.",
+    "local": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "index": "a1"
+      }
+    ],
+    "incoming": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#versioned"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "version": 1,
+        "versionNonce": 100,
+        "index": "a1",
+        "strokeColor": "#versioned"
+      }
+    ]
+  }
+]

@@ -1,0 +1,60 @@
+# Security scanning — shift-left for the eventual SonarQube / Trivy / NIAP / CVE review at
+# handoff. Runs independently of the quality gate (gate.yml) so a scanner hiccup never blocks
+# a merge. Scoped to what works on a PRIVATE repo with no GitHub Advanced Security — so no
+# CodeQL / code-scanning "Security tab" here (it needs GHAS; see docs/security-scanning.md for
+# adding it if this ever moves to an org that has it):
+#
+#   osv-scanner  — dependency CVEs across npm + the Tauri (src-tauri) crate, gated by
+#                  osv-scanner.toml (documented exceptions). BLOCKING: clean today, so it fails
+#                  only on a NEW un-triaged advisory — which is when someone should look.
+#   trivy        — deps + IaC/misconfig (deploy/Dockerfile, nginx.conf) + secrets. Prints a
+#                  TABLE to the Actions log (report-only, exit-code 0). Flip exit-code to "1"
+#                  once findings are baselined to make it blocking.
+#
+# See docs/security-scanning.md for the posture, triaged advisories, and NIAP/App-PP mapping.
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, so newly-disclosed advisories against unchanged deps surface without a push.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  osv-scanner:
+    name: Dependency CVEs (osv-scanner)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run osv-scanner (gated by osv-scanner.toml)
+        run: |
+          curl -sSfL "https://github.com/google/osv-scanner/releases/download/v2.4.0/osv-scanner_linux_amd64" -o osv-scanner
+          chmod +x osv-scanner
+          # verification/tauri-spike is a gitignored throwaway crate (not shipped, not in the
+          # checkout) — scan only the product surfaces: the app deps + the Tauri crate.
+          ./osv-scanner scan source \
+            --config=osv-scanner.toml \
+            --lockfile=package-lock.json \
+            --lockfile=src-tauri/Cargo.lock
+
+  trivy:
+    name: Deps + IaC + secrets (Trivy, report-only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Trivy filesystem scan (table → Actions log)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          format: table
+          # Report-only: surface findings in the job log without failing the run. Flip to "1"
+          # once the findings are baselined to make Trivy blocking.
+          exit-code: "0"
+          # Skip the vendored dep trees — osv-scanner owns the lockfile CVEs.
+          skip-dirs: node_modules,src-tauri/target,verification/tauri-spike/target

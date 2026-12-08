@@ -1,0 +1,3 @@
+# Generated Synapse config, keys, and SQLite state from `docker compose ... generate`
+# and a running homeserver. Throwaway — never commit.
+data/

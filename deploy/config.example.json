@@ -1,0 +1,18 @@
+{
+  "homeserver": {
+    "pinned": true,
+    "defaultUrl": "https://REPLACE-WITH-YOUR-HOMESERVER"
+  },
+  "branding": {
+    "appName": "Chat"
+  },
+  "features": {
+    "allowPasswordLogin": true,
+    "allowSso": false
+  },
+  "boards": {
+    "editPowerLevel": 0,
+    "managerPowerLevel": 50
+  },
+  "boardServiceUserId": "@jam-sync:REPLACE-WITH-YOUR-SERVER-NAME"
+}

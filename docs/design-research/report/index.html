@@ -1,0 +1,2588 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#fafafa" />
+  <script>
+    /* Theme boot — before first paint. This page has no CSP constraint; the
+       app's build must ship this as an external theme-init.js (its CSP is
+       script-src 'self' — findings/06 §4, repo-verified). */
+    (() => {
+      document.documentElement.classList.add("js");
+      const stored = localStorage.getItem("chat-report-theme");
+      const theme =
+        stored === "dark" || stored === "light"
+          ? stored
+          : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = theme;
+      document.querySelector('meta[name="theme-color"]')
+        .setAttribute("content", theme === "dark" ? "#1b1b1b" : "#fafafa");
+    })();
+  </script>
+  <title>Motion, juice &amp; AI presence — Chat design-research dossier</title>
+  <style>
+    /* ============================================================
+       Tokens — the Chat app's oklch tokens, verbatim
+       (src/styles/global.css). Dark values from findings/06 §4.
+       ============================================================ */
+    :root {
+      --color-bg: oklch(98% 0 0);
+      --color-surface: oklch(100% 0 0);
+      --color-surface-muted: oklch(96% 0 0);
+      --color-fg: oklch(18% 0 0);
+      --color-fg-muted: oklch(45% 0 0);
+      --color-border: oklch(90% 0 0);
+      --color-border-strong: oklch(80% 0 0);
+      --color-primary: oklch(55% 0.18 250);
+      --color-primary-hover: oklch(50% 0.18 250);
+      --color-primary-fg: oklch(100% 0 0);
+      --color-danger: oklch(58% 0.22 25);
+      --color-danger-bg: oklch(96% 0.03 25);
+      --color-danger-border: oklch(82% 0.1 25);
+      --radius-sm: 0.25rem;
+      --radius-md: 0.5rem;
+      --radius-lg: 0.75rem;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+      /* Motion tokens — phase-0 proposal (adoption-roadmap.md, Startpage-proven) */
+      --duration-fast: 120ms;
+      --duration: 200ms;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+      /* Presence tokens — demo 13's point: semantic, not raw emerald/amber/slate */
+      --presence-online: oklch(64% 0.15 155);
+      --presence-unavailable: oklch(75% 0.13 85);
+      --presence-offline: oklch(70% 0 0);
+
+      --backdrop-opacity: 0.45;
+
+      /* Elevated-surface shadows — shadow-plugin@1.2.6 values verbatim
+         (flornkm/shadow-plugin, MIT; npm-verified 2026-07-31). Post-campaign
+         addition: smooth stacked shadow + 1px hairline ring as the final
+         layer, so the edge morphs into the shadow instead of sitting beside
+         it as a separate border. */
+      --smooth-shadow-md: 0 17.54px 23.39px 0 rgba(0, 0, 0, 0.04),
+        0 9.4px 12.5px 0 rgba(0, 0, 0, 0.03), 0 5.25px 7px 0 rgba(0, 0, 0, 0.02),
+        0 2.79px 3.72px -2px rgba(0, 0, 0, 0.01), 0 1.16px 1.5px 0 rgba(0, 0, 0, 0.01);
+      --smooth-shadow-lg: 0 25px 50px 0 rgba(0, 0, 0, 0.05), 0 12px 24px 0 rgba(0, 0, 0, 0.04),
+        0 6px 12px 0 rgba(0, 0, 0, 0.03), 0 3px 6px 0 rgba(0, 0, 0, 0.02),
+        0 1.5px 3px 0 rgba(0, 0, 0, 0.02);
+      --smooth-ring-color: rgba(0, 0, 0, 0.05);
+      color-scheme: light;
+    }
+
+    [data-theme="dark"] {
+      /* findings/06 §4 — proposed dark token layer ([INFERENCE], WCAG untested) */
+      --color-bg: oklch(17% 0 0);
+      --color-surface: oklch(21% 0 0);
+      --color-surface-muted: oklch(25% 0 0);
+      --color-fg: oklch(95% 0 0);
+      --color-fg-muted: oklch(70% 0 0);
+      --color-border: oklch(32% 0 0);
+      --color-border-strong: oklch(42% 0 0);
+      --color-primary: oklch(70% 0.16 250);
+      --color-primary-hover: oklch(75% 0.16 250);
+      --color-primary-fg: oklch(17% 0 0);
+      --color-danger: oklch(70% 0.18 25);
+      --color-danger-bg: oklch(28% 0.06 25);
+      --color-danger-border: oklch(45% 0.1 25);
+      --presence-online: oklch(72% 0.15 155);
+      --presence-unavailable: oklch(80% 0.13 85);
+      --presence-offline: oklch(55% 0 0);
+      --backdrop-opacity: 0.35;
+      /* shadow-plugin's dark hairline: the ring paints on the page behind the
+         surface, so dark mode needs a much higher alpha or the edge vanishes. */
+      --smooth-ring-color: rgba(255, 255, 255, 0.18);
+      color-scheme: dark;
+    }
+
+    /* ============================================================
+       Base
+       ============================================================ */
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    html.rm { scroll-behavior: auto; }
+    body {
+      margin: 0;
+      min-height: 100svh;
+      background: var(--color-bg);
+      color: var(--color-fg);
+      font-family: var(--font-sans);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color 0.2s var(--ease-out), color 0.2s var(--ease-out);
+    }
+    ::selection { background: color-mix(in oklch, var(--color-primary), transparent 78%); }
+    a { color: var(--color-primary); text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
+    a:hover { color: var(--color-primary-hover); }
+    :focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+      border-radius: var(--radius-sm);
+    }
+    code, pre, .mono { font-family: var(--font-mono); }
+    code {
+      font-size: 0.85em;
+      background: var(--color-surface-muted);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      padding: 0.08em 0.35em;
+    }
+
+    /* ============================================================
+       Reduced motion — the one global guard (design-direction §2),
+       for BOTH the real media query and the emulation class. JS
+       mirrors the media query onto html.rm, so .rm is the single
+       styling hook; the raw media block covers the no-JS case.
+       ============================================================ */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+    html.rm *, html.rm *::before, html.rm *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+
+    /* Offscreen demos: everything pauses (acceptance: ~0% idle CPU). */
+    .js [data-io]:not(.live), .js [data-io]:not(.live) * {
+      animation-play-state: paused !important;
+    }
+
+    /* ============================================================
+       Shader backdrop — Startpage "quiet mask": strong at the
+       edges, calm in the reading column. pointer-events none.
+       ============================================================ */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+      opacity: var(--backdrop-opacity);
+      transition: opacity 0.36s var(--ease-out);
+      --quiet-mask: linear-gradient(
+        to right,
+        black 0%, black 6%,
+        rgb(0 0 0 / 70%) 16%,
+        rgb(0 0 0 / 24%) 32%,
+        rgb(0 0 0 / 14%) 50%,
+        rgb(0 0 0 / 24%) 68%,
+        rgb(0 0 0 / 70%) 84%,
+        black 94%, black 100%
+      );
+      -webkit-mask-image: var(--quiet-mask);
+      mask-image: var(--quiet-mask);
+    }
+    .backdrop canvas { display: block; width: 100% !important; height: 100% !important; }
+    /* CSS radial-dot fallback (Startpage) when WebGL2 is unavailable. */
+    .backdrop--fallback {
+      background-image: radial-gradient(circle, color-mix(in oklch, var(--color-fg), transparent 55%) 0 0.75px, transparent 1px);
+      background-size: 6px 6px;
+      background-position: 50%;
+      opacity: 0.22;
+    }
+    html.rm .backdrop { opacity: calc(var(--backdrop-opacity) * 0.6); }
+
+    /* ============================================================
+       Layout & chrome
+       ============================================================ */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.55rem clamp(1rem, 4vw, 2rem);
+      background: color-mix(in oklch, var(--color-bg), transparent 12%);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--color-border);
+    }
+    .nav__brand { font-weight: 650; font-size: 0.9rem; letter-spacing: -0.01em; white-space: nowrap; }
+    .nav__brand .dim { color: var(--color-fg-muted); font-weight: 450; }
+    .nav__links { display: flex; gap: 0.9rem; overflow-x: auto; scrollbar-width: none; flex: 1; }
+    .nav__links::-webkit-scrollbar { display: none; }
+    .nav__links a {
+      font-size: 0.8rem;
+      color: var(--color-fg-muted);
+      text-decoration: none;
+      white-space: nowrap;
+      padding: 0.2rem 0;
+    }
+    .nav__links a:hover { color: var(--color-fg); }
+    .nav__controls { display: flex; gap: 0.4rem; align-items: center; }
+
+    main {
+      position: relative;
+      z-index: 2;
+      width: min(100%, 52rem);
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 2rem) 4rem;
+    }
+    section { margin-top: 4.5rem; }
+    .kicker {
+      font-size: 0.6875rem;
+      font-weight: 650;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--color-fg-muted);
+      margin: 0 0 0.4rem;
+    }
+    .kicker .accent { color: var(--color-primary); }
+    h1 {
+      margin: 0.2rem 0 0;
+      font-size: clamp(2rem, 5.5vw, 3rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.08;
+    }
+    h2 {
+      margin: 0 0 0.35rem;
+      font-size: 1.45rem;
+      font-weight: 675;
+      letter-spacing: -0.018em;
+    }
+    h3 { margin: 0 0 0.3rem; font-size: 1.05rem; font-weight: 650; letter-spacing: -0.012em; }
+    .lede { color: var(--color-fg-muted); font-size: 1.02rem; max-width: 44rem; margin: 0.4rem 0 0; }
+    .section-head { margin-bottom: 1.4rem; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 1.3rem; }
+    .chip {
+      font-size: 0.78rem;
+      font-weight: 550;
+      color: var(--color-fg-muted);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 999px;
+      padding: 0.3rem 0.75rem;
+      white-space: nowrap;
+    }
+    .chip strong { color: var(--color-fg); font-weight: 650; }
+
+    .card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: 1.15rem 1.25rem;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.9rem; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.9rem; }
+
+    .callout {
+      border-left: 3px solid var(--color-primary);
+      background: var(--color-surface-muted);
+      border-radius: 0 var(--radius-md) var(--radius-md) 0;
+      padding: 0.75rem 1rem;
+      font-size: 0.9rem;
+      margin: 1rem 0;
+    }
+    .callout--danger { border-left-color: var(--color-danger); }
+    .callout .label { font-weight: 650; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.855rem; }
+    th {
+      text-align: left;
+      font-size: 0.6875rem;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--color-fg-muted);
+      padding: 0.45rem 0.6rem;
+      border-bottom: 1px solid var(--color-border-strong);
+    }
+    td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+    .table-wrap { overflow-x: auto; }
+    .verdict { font-weight: 650; white-space: nowrap; }
+    .verdict--adopt { color: var(--presence-online); }
+    .verdict--reject { color: var(--color-danger); }
+    .verdict--fallback { color: var(--color-fg-muted); }
+
+    pre.snippet {
+      background: var(--color-surface-muted);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      padding: 0.85rem 1rem;
+      font-size: 0.75rem;
+      line-height: 1.6;
+      overflow-x: auto;
+      margin: 0.9rem 0 0;
+      tab-size: 2;
+    }
+
+    /* Buttons — the page's own chrome obeys the doctrine:
+       press scale(0.97), ease-out, <300ms, transform/opacity only. */
+    .btn {
+      font: inherit;
+      font-size: 0.845rem;
+      font-weight: 550;
+      color: var(--color-fg);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      padding: 0.42rem 0.85rem;
+      cursor: pointer;
+      transition: transform 0.12s var(--ease-out), background-color 0.15s var(--ease-out),
+        border-color 0.15s var(--ease-out), opacity 0.15s var(--ease-out);
+    }
+    .btn:hover { background: var(--color-surface-muted); border-color: var(--color-border-strong); }
+    .btn:active { transform: scale(0.97); }
+    .btn[disabled] { opacity: 0.55; cursor: default; }
+    .btn--primary {
+      background: var(--color-primary);
+      border-color: var(--color-primary);
+      color: var(--color-primary-fg);
+    }
+    .btn--primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
+    .btn--small { font-size: 0.78rem; padding: 0.28rem 0.6rem; }
+    .btn[aria-pressed="true"] {
+      background: color-mix(in oklch, var(--color-primary), transparent 88%);
+      border-color: var(--color-primary);
+    }
+
+    /* ============================================================
+       Entrance — staggered 60ms, capped; enter-only.
+       ============================================================ */
+    .js .enter {
+      animation: rise 0.6s var(--ease-out) both;
+      animation-delay: calc(min(var(--enter-i, 0), 10) * 60ms);
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: none; }
+    }
+    .js .reveal { opacity: 0; }
+    .js .reveal.in { animation: rise 0.55s var(--ease-out) both; }
+
+    /* ============================================================
+       Demo cards
+       ============================================================ */
+    .demo { margin-top: 1.1rem; }
+    .demo-head { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+    .demo-num { font-family: var(--font-mono); font-size: 0.72rem; color: var(--color-primary); font-weight: 650; }
+    .phase-tag {
+      margin-left: auto;
+      font-size: 0.67rem;
+      font-weight: 650;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--color-fg-muted);
+      border: 1px solid var(--color-border);
+      border-radius: 999px;
+      padding: 0.12rem 0.55rem;
+      white-space: nowrap;
+    }
+    .demo-why { font-size: 0.895rem; color: var(--color-fg-muted); margin: 0.25rem 0 0; }
+    .demo-target {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--color-fg-muted);
+      margin: 0.35rem 0 0;
+    }
+    .demo-target::before { content: "→ "; color: var(--color-primary); }
+    .stage {
+      background: var(--color-bg);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      padding: 1rem;
+      margin-top: 0.8rem;
+    }
+    .demo-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; align-items: center; }
+    .demo-note { font-size: 0.78rem; color: var(--color-fg-muted); }
+
+    /* ---- mini chat scaffolding shared by several demos ----
+       Org-first direction (2026-07-31): Mattermost/Slack-style message rows,
+       not bubbles — avatar · author · timestamp, left-aligned for everyone,
+       consecutive-author grouping, hover toolbar. */
+    .chat-log { display: flex; flex-direction: column; }
+    .msg {
+      position: relative;
+      display: grid;
+      grid-template-columns: 30px 1fr;
+      column-gap: 0.6rem;
+      padding: 0.3rem 0.5rem;
+      border-radius: var(--radius-sm);
+      transition: background-color 0.12s var(--ease-out); /* row hover fade, 120ms */
+    }
+    .msg:hover, .msg:focus-within { background: var(--color-surface-muted); }
+    .msg > .av { width: 30px; height: 30px; margin-top: 2px; }
+    .msg-head { display: flex; align-items: baseline; gap: 0.45rem; }
+    .msg-author { font-size: 0.85rem; font-weight: 650; }
+    .msg-time { font-size: 0.68rem; color: var(--color-fg-muted); }
+    .msg-body { font-size: 0.875rem; margin: 0; overflow-wrap: anywhere; }
+    .avspace { width: 30px; } /* continuation rows keep the gutter — zero shift */
+    .msg.failed { background: var(--color-danger-bg); }
+    /* Hover action toolbar (Mattermost idiom): opacity+translate only,
+       elevated with the smooth shadow + hairline ring. */
+    .msg-tools {
+      position: absolute;
+      top: -12px; right: 8px;
+      display: flex; gap: 1px;
+      background: var(--color-surface);
+      border-radius: var(--radius-md);
+      box-shadow: var(--smooth-shadow-md), 0 0 0 1px var(--smooth-ring-color);
+      padding: 2px;
+      opacity: 0;
+      transform: translateY(2px);
+      transition: opacity 0.12s var(--ease-out), transform 0.12s var(--ease-out);
+      pointer-events: none;
+    }
+    .msg:hover .msg-tools, .msg:focus-within .msg-tools {
+      opacity: 1; transform: none; pointer-events: auto;
+    }
+    .msg-tools button {
+      font: inherit; font-size: 0.78rem;
+      background: none; border: none; cursor: pointer;
+      color: var(--color-fg-muted);
+      border-radius: var(--radius-sm);
+      padding: 0.18rem 0.4rem;
+      transition: background-color 0.12s var(--ease-out), transform 0.1s var(--ease-out);
+    }
+    .msg-tools button:hover { background: var(--color-surface-muted); color: var(--color-fg); }
+    .msg-tools button:active { transform: scale(0.94); }
+    .js .msg-enter { animation: msg-in 0.22s var(--ease-out); } /* enter-only: no exit anims in the timeline */
+    @keyframes msg-in {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: none; }
+    }
+    .av {
+      display: inline-grid;
+      place-items: center;
+      width: 26px; height: 26px;
+      border-radius: 50%;
+      background: var(--color-surface-muted);
+      border: 1px solid var(--color-border-strong);
+      color: var(--color-fg-muted);
+      font-size: 0.68rem;
+      font-weight: 650;
+      user-select: none;
+    }
+
+    /* ---- 01 typing status line (org direction: status-line school) ---- */
+    .typing-slot {
+      min-height: 30px; /* height reserved — zero layout shift (Element X) */
+      display: flex; align-items: center;
+      padding: 0 0.5rem;
+    }
+    .typing-row {
+      display: flex; align-items: center; gap: 0.45rem;
+      opacity: 0; transform: translateY(3px);
+      transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+    }
+    .typing-row.show { opacity: 1; transform: none; }
+    .avstack { display: flex; }
+    .avstack .av { width: 18px; height: 18px; font-size: 0.55rem; }
+    .avstack .av + .av { margin-left: -6px; }
+    /* The words ARE the indicator (Slack/Element/Mattermost); dots are the
+       learned-idiom garnish and simply drop away under reduced motion. */
+    .typing-line { font-size: 0.78rem; color: var(--color-fg-muted); }
+    .typing-line strong { color: var(--color-fg); font-weight: 600; }
+    .tdots { display: inline-flex; gap: 3px; align-items: center; }
+    .tdot {
+      width: 4px; height: 4px; border-radius: 50%;
+      background: var(--color-fg-muted);
+      animation: tbounce 1.2s infinite var(--ease-out);
+    }
+    .tdot:nth-child(2) { animation-delay: 0.15s; }
+    .tdot:nth-child(3) { animation-delay: 0.3s; }
+    @keyframes tbounce {
+      0%, 60%, 100% { transform: none; opacity: 0.6; }
+      30% { transform: translateY(-3px); opacity: 1; }
+    }
+    html.rm .tdots { display: none; }
+
+    /* ---- 02 shimmer text ---- */
+    .shimmer {
+      display: inline-block;
+      font-weight: 550;
+      color: transparent;
+      background: linear-gradient(90deg,
+        var(--color-fg-muted) 40%, var(--color-primary) 50%, var(--color-fg-muted) 60%)
+        0 0 / 300% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      animation: shim 2s linear infinite;
+    }
+    @keyframes shim { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+    .shimmer--rest { animation: shim-rest 8s var(--ease-out) infinite; }
+    @keyframes shim-rest { /* MagicUI pause-rhythm: hold, sweep 30–60%, hold */
+      0%, 30% { background-position: 100% 0; }
+      60%, 100% { background-position: -100% 0; }
+    }
+    /* RM parity: static muted label — never hide the element. */
+    html.rm .shimmer { background: none; color: var(--color-fg-muted); animation: none; }
+
+    /* ---- 04 streaming ---- */
+    .caret {
+      display: inline-block; width: 7px; height: 1em;
+      vertical-align: text-bottom;
+      background: var(--color-fg);
+      animation: caret 1.06s linear infinite; /* square wave — interior.dev: no sine fade */
+    }
+    @keyframes caret { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
+    html.rm .caret { display: none; }
+    details.thought {
+      margin: 0.5rem 0;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface-muted);
+      font-size: 0.82rem;
+    }
+    details.thought summary { padding: 0.4rem 0.7rem; cursor: pointer; color: var(--color-fg-muted); font-weight: 550; }
+    details.thought p { margin: 0; padding: 0 0.7rem 0.6rem; color: var(--color-fg-muted); }
+
+    /* ---- 05 orbs ---- */
+    .orb-pair { display: flex; gap: 2rem; flex-wrap: wrap; }
+    .orb-cell { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+    .orb-caption { font-size: 0.75rem; color: var(--color-fg-muted); text-align: center; }
+    .orb-css {
+      width: 96px; height: 96px; border-radius: 50%;
+      position: relative;
+      background:
+        radial-gradient(circle at 32% 30%, color-mix(in oklch, var(--orb-color, var(--color-primary)), white 45%), transparent 46%),
+        radial-gradient(circle at 62% 66%, color-mix(in oklch, var(--orb-color, var(--color-primary)), transparent 20%), transparent 62%),
+        radial-gradient(circle at 50% 50%, var(--orb-color, var(--color-primary)) 30%, color-mix(in oklch, var(--orb-color, var(--color-primary)), transparent 70%) 68%, transparent 72%);
+      animation: breathe var(--orb-dur, 3.2s) ease-in-out infinite;
+    }
+    .orb-css::before {
+      content: ""; position: absolute; inset: -10px; border-radius: 50%; z-index: -1;
+      background: radial-gradient(circle, color-mix(in oklch, var(--orb-color, var(--color-primary)), transparent 55%), transparent 70%);
+      filter: blur(12px);
+    }
+    @keyframes breathe {
+      0%, 100% { transform: scale(1); opacity: 0.92; }
+      50% { transform: scale(1.06); opacity: 1; }
+    }
+    [data-state="thinking"] { --orb-dur: 1.2s; }
+    [data-state="streaming"] { --orb-dur: 2s; }
+    [data-state="error"] { --orb-color: var(--color-danger); --orb-dur: 3.6s; }
+    html.rm .orb-css { animation: none; }
+    .orb-webgl {
+      width: 96px; height: 96px; border-radius: 50%;
+      overflow: hidden; position: relative;
+      background: color-mix(in oklch, var(--orb-color, var(--color-primary)), transparent 82%);
+    }
+    .orb-webgl canvas { width: 100% !important; height: 100% !important; display: block; }
+    .orb-state-label { font-size: 0.8rem; font-weight: 600; }
+
+    /* ---- 06 send button ---- */
+    .send-btn { min-width: 8.2rem; }
+    .send-stack { display: grid; place-items: center; }
+    .send-label {
+      grid-area: 1 / 1;
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      opacity: 0;
+      filter: blur(2px); /* the 2px blur-bridge */
+      transition: opacity 0.18s var(--ease-out), filter 0.18s var(--ease-out);
+      white-space: nowrap;
+    }
+    .send-btn[data-state="idle"] .l-send,
+    .send-btn[data-state="sending"] .l-sending,
+    .send-btn[data-state="sent"] .l-sent { opacity: 1; filter: none; }
+    .send-btn svg { width: 14px; height: 14px; }
+    .send-btn .arc {
+      stroke-dasharray: 30 60;
+      transform-origin: 50% 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .send-btn .check {
+      stroke-dasharray: 24;
+      stroke-dashoffset: 24;
+      transition: stroke-dashoffset 0.25s var(--ease-out) 0.05s;
+    }
+    .send-btn[data-state="sent"] .check { stroke-dashoffset: 0; }
+
+    /* ---- 07 failed send ---- */
+    .msg.failed { animation: shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97); } /* one-shot */
+    @keyframes shake {
+      10%, 90% { transform: translateX(-1px); }
+      20%, 80% { transform: translateX(2px); }
+      30%, 50%, 70% { transform: translateX(-4px); }
+      40%, 60% { transform: translateX(4px); }
+    }
+    .failline { display: flex; align-items: center; gap: 0.45rem; margin-top: 0.2rem; font-size: 0.75rem; color: var(--color-danger); }
+    .failbadge {
+      display: inline-grid; place-items: center;
+      width: 15px; height: 15px; border-radius: 50%;
+      background: var(--color-danger); color: white;
+      font-size: 0.65rem; font-weight: 700;
+    }
+    .retry-btn {
+      font: inherit; font-size: 0.75rem; font-weight: 600;
+      color: var(--color-danger);
+      background: none; border: none; cursor: pointer;
+      text-decoration: underline; text-underline-offset: 2px;
+      padding: 0;
+    }
+
+    /* ---- 08 toasts ---- */
+    .toast-stage { position: relative; min-height: 9.5rem; overflow: hidden; }
+    .toast-rack {
+      position: absolute; right: 0.75rem; bottom: 0.75rem;
+      display: flex; flex-direction: column; gap: 0.45rem;
+      width: min(78%, 17rem);
+    }
+    .toast {
+      display: flex; align-items: center; gap: 0.55rem;
+      background: var(--color-surface);
+      border-radius: var(--radius-md);
+      /* smooth stacked shadow + hairline ring (shadow-plugin) — no border */
+      box-shadow: var(--smooth-shadow-md), 0 0 0 1px var(--smooth-ring-color);
+      padding: 0.55rem 0.7rem;
+      font-size: 0.82rem;
+      animation: toast-in 0.22s var(--ease-out);
+      transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+    }
+    .toast.error {
+      box-shadow: var(--smooth-shadow-md), 0 0 0 1px var(--color-danger-border);
+      background: var(--color-danger-bg);
+      animation: toast-in 0.22s var(--ease-out), shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.24s;
+    }
+    .toast.error::before { content: "!"; display: inline-grid; place-items: center; flex: none;
+      width: 16px; height: 16px; border-radius: 50%; background: var(--color-danger); color: white;
+      font-size: 0.7rem; font-weight: 700; }
+    @keyframes toast-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+    .toast.exiting { opacity: 0; transform: translateX(12px); } /* exit runs BEFORE removal (exit-pending store) */
+    .toast .x {
+      margin-left: auto; font: inherit; border: none; background: none; cursor: pointer;
+      color: var(--color-fg-muted); font-size: 0.9rem; line-height: 1; padding: 0 0.1rem;
+    }
+
+    /* ---- 09 unread badge ---- */
+    .rowline {
+      display: flex; align-items: center; gap: 0.6rem;
+      font-size: 0.9rem; font-weight: 550;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      padding: 0.5rem 0.8rem;
+      width: fit-content;
+    }
+    .unread {
+      display: inline-grid; place-items: center;
+      min-width: 20px; height: 20px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: var(--color-fg-muted);
+      color: var(--color-bg);
+      font-size: 0.7rem; font-weight: 700;
+      transition: transform 0.12s var(--ease-out), opacity 0.12s var(--ease-out);
+    }
+    .unread[data-variant="mention"] { background: var(--color-danger); color: white; }
+    .unread.pop { animation: badge-pop 0.24s var(--ease-out); }
+    @keyframes badge-pop {
+      0% { transform: scale(0.6); }
+      60% { transform: scale(1.15); }
+      100% { transform: scale(1); }
+    }
+    .unread.collapse { transform: scale(0); opacity: 0; }
+
+    /* ---- 10 reaction pills ---- */
+    .rpills { display: flex; gap: 0.35rem; margin-top: 0.45rem; }
+    .rpill {
+      display: inline-flex; align-items: center; gap: 0.3rem;
+      font: inherit; font-size: 0.78rem;
+      background: var(--color-surface-muted);
+      border: 1px solid var(--color-border);
+      border-radius: 999px;
+      padding: 0.14rem 0.55rem;
+      cursor: pointer;
+      transition: transform 0.12s var(--ease-out), border-color 0.15s var(--ease-out),
+        background-color 0.15s var(--ease-out);
+    }
+    .rpill:active { transform: scale(0.97); }
+    .rpill[aria-pressed="true"] {
+      border-color: var(--color-primary);
+      background: color-mix(in oklch, var(--color-primary), transparent 88%);
+    }
+    .rpill.pop { animation: pill-pop 0.22s var(--ease-out); }
+    @keyframes pill-pop {
+      0% { transform: scale(0.5); }
+      60% { transform: scale(1.1); }
+      100% { transform: scale(1); }
+    }
+    .rpill .c { display: inline-block; font-variant-numeric: tabular-nums; min-width: 1ch; }
+    .rpill .c.bump { animation: count-bump 0.2s var(--ease-out); }
+    @keyframes count-bump {
+      from { transform: translateY(-5px); opacity: 0; }
+      to { transform: none; opacity: 1; }
+    }
+
+    /* ---- 11 popover / dialog ---- */
+    .pop-wrap { position: relative; display: inline-block; }
+    .popover {
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 5;
+      min-width: 11rem;
+      background: var(--color-surface);
+      border-radius: var(--radius-md);
+      box-shadow: var(--smooth-shadow-md), 0 0 0 1px var(--smooth-ring-color);
+      padding: 0.3rem;
+      transform-origin: top left; /* origin-aware: scale in from the trigger */
+    }
+    .popover.open { animation: pop-in 0.15s var(--ease-out); }
+    .popover.closing { animation: pop-out 0.13s var(--ease-out) forwards; }
+    @keyframes pop-in { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
+    @keyframes pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.95); } }
+    .popover button {
+      display: block; width: 100%; text-align: left;
+      font: inherit; font-size: 0.83rem;
+      background: none; border: none; cursor: pointer;
+      color: var(--color-fg);
+      border-radius: var(--radius-sm);
+      padding: 0.38rem 0.55rem;
+    }
+    .popover button:hover { background: var(--color-surface-muted); }
+    dialog.demo-dialog {
+      border: none;
+      border-radius: var(--radius-lg);
+      background: var(--color-surface);
+      color: var(--color-fg);
+      padding: 1.2rem 1.35rem;
+      max-width: 22rem;
+      box-shadow: var(--smooth-shadow-lg), 0 0 0 1px var(--smooth-ring-color);
+    }
+    dialog.demo-dialog[open] { animation: dlg-in 0.18s var(--ease-out); }
+    dialog.demo-dialog.closing { animation: dlg-out 0.15s var(--ease-out) forwards; }
+    @keyframes dlg-in { from { opacity: 0; transform: scale(0.93); } to { opacity: 1; transform: none; } }
+    @keyframes dlg-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.95); } }
+    dialog.demo-dialog::backdrop { background: rgb(0 0 0 / 32%); }
+    dialog.demo-dialog[open]::backdrop { animation: bd-in 0.18s ease-out; }
+    dialog.demo-dialog.closing::backdrop { animation: bd-out 0.15s ease-out forwards; }
+    @keyframes bd-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes bd-out { from { opacity: 1; } to { opacity: 0; } }
+
+    /* ---- 12 tabbar ---- */
+    .tabbar {
+      position: relative;
+      display: inline-flex; gap: 0.15rem;
+      background: var(--color-surface-muted);
+      border: 1px solid var(--color-border);
+      border-radius: 999px;
+      padding: 3px;
+    }
+    .tab-pill {
+      position: absolute; top: 3px; left: 0; height: calc(100% - 6px);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-strong);
+      border-radius: 999px;
+      box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+      transition: transform 0.22s var(--ease-out), width 0.22s var(--ease-out);
+      will-change: transform;
+    }
+    .tabbar [role="tab"] {
+      position: relative; z-index: 1;
+      font: inherit; font-size: 0.82rem; font-weight: 550;
+      color: var(--color-fg-muted);
+      background: none; border: none; cursor: pointer;
+      border-radius: 999px;
+      padding: 0.3rem 0.85rem;
+      transition: color 0.15s var(--ease-out), transform 0.12s var(--ease-out);
+    }
+    .tabbar [role="tab"]:active { transform: scale(0.97); }
+    .tabbar [role="tab"][aria-selected="true"] { color: var(--color-fg); }
+
+    /* ---- 13 presence dots ---- */
+    .presence-row { display: flex; gap: 1.6rem; flex-wrap: wrap; }
+    .presence-cell { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--color-fg-muted); }
+    .pav { position: relative; }
+    .pav .av { width: 34px; height: 34px; font-size: 0.75rem; }
+    .pdot {
+      position: absolute; right: -1px; bottom: -1px;
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--pd, var(--presence-offline));
+      /* masked-cutout ring: the dot reads on any avatar/bg */
+      box-shadow: 0 0 0 2.5px var(--color-bg);
+    }
+    .pdot--online { --pd: var(--presence-online); }
+    .pdot--unavailable { --pd: var(--presence-unavailable); }
+    .pdot--offline { --pd: var(--presence-offline); }
+
+    /* ---- 14 connection banner ---- */
+    .banner-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.24s var(--ease-out); }
+    .banner-wrap.show { grid-template-rows: 1fr; }
+    .banner-clip { overflow: hidden; }
+    .conn-banner {
+      display: flex; align-items: center; gap: 0.5rem;
+      font-size: 0.82rem; font-weight: 550;
+      border-radius: var(--radius-md);
+      padding: 0.45rem 0.8rem;
+      margin-bottom: 0.6rem;
+      opacity: 0;
+      transition: opacity 0.2s var(--ease-out);
+    }
+    .banner-wrap.show .conn-banner { opacity: 1; }
+    .conn-banner[data-tone="offline"] {
+      background: var(--color-danger-bg);
+      border: 1px solid var(--color-danger-border);
+      color: var(--color-danger);
+    }
+    .conn-banner[data-tone="reconnecting"] {
+      background: var(--color-surface-muted);
+      border: 1px solid var(--color-border);
+      color: var(--color-fg-muted);
+    }
+    .conn-banner[data-tone="online"] {
+      background: color-mix(in oklch, var(--presence-online), transparent 88%);
+      border: 1px solid color-mix(in oklch, var(--presence-online), transparent 55%);
+      color: var(--color-fg);
+    }
+
+    /* ---- 15 avatar group hover (distance falloff) ---- */
+    .avgroup { display: flex; padding-top: 0.8rem; }
+    .avgroup .avbtn {
+      border: none; background: none; padding: 0; cursor: pointer;
+      margin-left: -8px;
+      transition: transform 0.18s var(--ease-out);
+      border-radius: 50%;
+    }
+    .avgroup .avbtn:first-child { margin-left: 0; }
+    .avgroup .avbtn .av { width: 34px; height: 34px; font-size: 0.75rem; background: var(--color-surface); }
+    .avgroup .avbtn:hover, .avgroup .avbtn:focus-visible { transform: translateY(-8px); z-index: 2; }
+    .avgroup .avbtn:hover + .avbtn,
+    .avgroup .avbtn:focus-visible + .avbtn,
+    .avgroup .avbtn:has(+ .avbtn:hover),
+    .avgroup .avbtn:has(+ .avbtn:focus-visible) { transform: translateY(-4px); }
+    .avgroup .avbtn:hover + .avbtn + .avbtn,
+    .avgroup .avbtn:focus-visible + .avbtn + .avbtn,
+    .avgroup .avbtn:has(+ .avbtn + .avbtn:hover),
+    .avgroup .avbtn:has(+ .avbtn + .avbtn:focus-visible) { transform: translateY(-1.5px); }
+
+    /* ---- 16 skeleton vs shimmer + spinner contract ---- */
+    .skel-line {
+      height: 0.7rem; border-radius: var(--radius-sm);
+      background: var(--color-surface-muted);
+      border: 1px solid var(--color-border);
+      animation: skel-pulse 1.6s ease-in-out infinite; /* opacity pulse, not gradient sweep */
+      margin-bottom: 0.5rem;
+    }
+    @keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+    html.rm .skel-line { animation: none; opacity: 0.8; }
+    .spin {
+      display: inline-block; width: 14px; height: 14px;
+      border: 2px solid var(--color-border-strong);
+      border-top-color: var(--color-primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: -2px;
+    }
+    html.rm .spin { animation: none; border-top-color: var(--color-primary); }
+
+    /* ---- doctrine cards ---- */
+    .law { position: relative; }
+    .law .n {
+      font-family: var(--font-mono); font-size: 0.7rem; font-weight: 650;
+      color: var(--color-primary);
+    }
+    .law p { margin: 0.3rem 0 0; font-size: 0.85rem; color: var(--color-fg-muted); }
+
+    /* ---- roadmap ---- */
+    .timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+    .timeline::before {
+      content: ""; position: absolute; left: 11px; top: 8px; bottom: 8px;
+      width: 2px; background: var(--color-border);
+    }
+    .timeline li { position: relative; padding: 0 0 1.4rem 2.3rem; }
+    .timeline li::before {
+      content: ""; position: absolute; left: 4px; top: 5px;
+      width: 16px; height: 16px; border-radius: 50%;
+      background: var(--color-surface);
+      border: 2px solid var(--color-primary);
+    }
+    .timeline .ph-head { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+    .timeline .ph-dur { font-size: 0.75rem; color: var(--color-fg-muted); font-family: var(--font-mono); }
+    .timeline p { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-fg-muted); }
+    .timeline .accept { font-size: 0.78rem; margin-top: 0.35rem; }
+    .timeline .accept strong { color: var(--color-fg); }
+
+    /* ---- zeitgeist quotes ---- */
+    .quote-card blockquote { margin: 0; font-size: 0.9rem; line-height: 1.5; }
+    .quote-card blockquote::before { content: "“"; color: var(--color-primary); font-weight: 700; }
+    .quote-card blockquote::after { content: "”"; color: var(--color-primary); font-weight: 700; }
+    .quote-card cite { display: block; margin-top: 0.55rem; font-style: normal; font-size: 0.76rem; color: var(--color-fg-muted); }
+    .sentiment-tag {
+      display: inline-block;
+      font-size: 0.64rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--color-fg-muted);
+      border: 1px solid var(--color-border);
+      border-radius: 999px;
+      padding: 0.06rem 0.45rem;
+      margin-top: 0.5rem;
+    }
+
+    /* ---- theme + rm toggles ---- */
+    .icon-btn {
+      display: grid; place-items: center;
+      width: 2rem; height: 2rem; padding: 0;
+      font: inherit;
+      background: none;
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      color: var(--color-fg-muted);
+      cursor: pointer;
+      transition: transform 0.12s var(--ease-out), background-color 0.15s var(--ease-out),
+        color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
+    }
+    .icon-btn:hover { color: var(--color-fg); background: var(--color-surface-muted); border-color: var(--color-border); }
+    .icon-btn:active { transform: scale(0.9); }
+    .icon-btn[aria-pressed="true"] { color: var(--color-primary); border-color: var(--color-primary); }
+    .tt-moon { display: none; }
+    [data-theme="dark"] .tt-sun { display: none; }
+    [data-theme="dark"] .tt-moon { display: block; }
+
+    footer.foot {
+      position: relative; z-index: 2;
+      margin: 4rem auto 0;
+      width: min(100%, 52rem);
+      padding: 1.4rem clamp(1rem, 4vw, 2rem) 2.5rem;
+      border-top: 1px solid var(--color-border);
+      font-size: 0.78rem;
+      color: var(--color-fg-muted);
+    }
+
+    ul.tight { margin: 0.4rem 0 0; padding-left: 1.15rem; }
+    ul.tight li { margin-bottom: 0.3rem; font-size: 0.875rem; }
+    .muted { color: var(--color-fg-muted); }
+    .small { font-size: 0.8rem; }
+
+    @media print {
+      .backdrop, .nav, .demo-controls { display: none !important; }
+      body { background: white; color: black; }
+      .card, .stage { break-inside: avoid; }
+      main { width: 100%; }
+      .js .reveal { opacity: 1 !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+
+  <nav class="nav enter" style="--enter-i: 0" aria-label="Dossier navigation">
+    <span class="nav__brand">Chat <span class="dim">/ design research</span></span>
+    <div class="nav__links">
+      <a href="#decision">Decision</a>
+      <a href="#doctrine">Doctrine</a>
+      <a href="#stack">Stack</a>
+      <a href="#flagships">Flagships</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#zeitgeist">Zeitgeist</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#gaps">Gaps</a>
+    </div>
+    <div class="nav__controls">
+      <button class="icon-btn rm-toggle" type="button" aria-pressed="false"
+        title="Emulate reduced motion" aria-label="Emulate reduced motion">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2 8h3l1.5-4 3 8L11 8h3" stroke="currentColor" stroke-width="1.4"
+            stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button class="icon-btn theme-toggle" id="theme-toggle" type="button" aria-label="Toggle dark mode">
+        <svg class="tt-sun" width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
+          <circle cx="7.5" cy="7.5" r="3.25" stroke="currentColor" stroke-width="1.1"/>
+          <path d="M7.5 0.75v1.5M7.5 12.75v1.5M0.75 7.5h1.5M12.75 7.5h1.5M2.73 2.73l1.06 1.06M11.21 11.21l1.06 1.06M12.27 2.73l-1.06 1.06M3.79 11.21l-1.06 1.06"
+            stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+        </svg>
+        <svg class="tt-moon" width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
+          <path d="M12.75 9.4A5.75 5.75 0 0 1 5.6 2.25a5.75 5.75 0 1 0 7.15 7.15Z"
+            stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
+  </nav>
+
+  <main>
+    <!-- ================= HERO ================= -->
+    <section id="top" style="margin-top: 3.5rem">
+      <p class="kicker enter" style="--enter-i: 1"><span class="accent">Design research dossier</span> · campaign complete 2026-07-31</p>
+      <h1 class="enter" style="--enter-i: 2">Motion, juice &amp;<br/>AI presence for Chat</h1>
+      <p class="lede enter" style="--enter-i: 3">
+        The app animates almost nothing and has no typing indicator. This dossier is the
+        research campaign's decision — a three-layer motion stack, a six-law doctrine, and
+        five flagship investments — rendered <em>live</em>: every pattern below is a working
+        demo built with the app's own oklch tokens. Try the ☾ toggle (that's the dark-mode
+        decision working) and the reduced-motion toggle in the doctrine section.
+      </p>
+      <div class="chips enter" style="--enter-i: 4">
+        <span class="chip"><strong>7</strong> specialist agents</span>
+        <span class="chip"><strong>16</strong> grok X queries</span>
+        <span class="chip"><strong>~250</strong> sources</span>
+        <span class="chip"><strong>12</strong> wave-2 verifications</span>
+        <span class="chip"><strong>27</strong> codebase surfaces mapped</span>
+      </div>
+    </section>
+
+    <!-- ================= THE DECISION ================= -->
+    <section id="decision" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">01 · The decision</p>
+        <h2>A three-layer stack, doctrine-governed</h2>
+        <p class="lede">From <code>synthesis/design-direction.md</code> — adopt the layered
+        stack below, spend the juice budget on five flagships, and make the six motion laws
+        binding review criteria for every future PR.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Layer 0 — CSS-first</h3>
+          <p class="small muted"><code>tw-animate-css@1.4.0</code> (MIT, ~1.1&nbsp;kB gzip
+          tree-shaken) + Tailwind v4 utilities. Covers hover/press/focus, Radix enter/exit,
+          shimmer text, typing dots, badge pops.</p>
+        </div>
+        <div class="card">
+          <h3>Layer 1 — Motion</h3>
+          <p class="small muted"><code>motion@12.43.0</code> (MIT, React 19 peer-verified).
+          <code>motion/react-m</code> + LazyMotion ≈ <strong>19.6&nbsp;kB gzip</strong> for
+          velocity-preserving springs, AnimatePresence exits, gestures. Root wrapped in
+          <code>MotionConfig reducedMotion="user"</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Layer 2 — Shaders, lazy-only</h3>
+          <p class="small muted"><code>@paper-design/shaders@0.0.78</code> (Apache-2.0,
+          zero-dep WebGL2, 75.6&nbsp;kB gzip) behind dynamic <code>import()</code>, mounted
+          only when an AI presence surface is visible. Pin the 0.0.x. This page's backdrop
+          and WebGL orb run on the same library (vendored IIFE, 59.8&nbsp;kB gz).</p>
+        </div>
+      </div>
+      <div class="callout">
+        <span class="label">Build order (README, one-paragraph version):</span>
+        foundations → core juice → typing indicator (biggest win — needs data-layer
+        ephemeral events) → desktop shell → AI presence primitives when the AI feature lands.
+      </div>
+      <div class="callout">
+        <span class="label">Direction update — 2026-07-31 (stakeholder):</span>
+        Chat is an <strong>organizational workspace</strong> (Mattermost/Slack class), not a
+        texting app. Message surfaces drop the bubble idiom for org-style rows — avatar ·
+        author · timestamp, left-aligned for your messages and everyone else's alike,
+        consecutive-author grouping, hover action toolbar — and the typing indicator resolves
+        contradiction C2 to the status-line school at every room size. Stack, doctrine and
+        flagship priorities are unchanged; every demo below renders the org idiom.
+      </div>
+    </section>
+
+    <!-- ================= DOCTRINE ================= -->
+    <section id="doctrine" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">02 · Doctrine</p>
+        <h2>The six laws — binding review criteria</h2>
+        <p class="lede">From animations.dev + interior.dev (findings/01), adopted as-is.
+        The X counter-case ("stop animating everything", vestibular safety) is encoded here,
+        not appended.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card law"><span class="n">LAW 1</span><h3>Purpose</h3>
+          <p>Motion models a state change or physical process, or it doesn't run. No idle
+          loops — typing dots survive only as a learned idiom.</p></div>
+        <div class="card law"><span class="n">LAW 2</span><h3>Fast</h3>
+          <p>Ease-out, usually &lt; 300 ms. Never animate keyboard-initiated or
+          high-frequency actions. Faster reads as more responsive.</p></div>
+        <div class="card law"><span class="n">LAW 3</span><h3>transform / opacity only</h3>
+          <p>No layout-property animation; CSS/WAAPI when the main thread is busy — the
+          Vercel dashboard dropped-frames lesson.</p></div>
+        <div class="card law"><span class="n">LAW 4</span><h3>Interruptible</h3>
+          <p>Springs resume mid-flight; prefer CSS transitions over keyframes for anything
+          re-triggerable.</p></div>
+        <div class="card law"><span class="n">LAW 5</span><h3>Reduced-motion parity</h3>
+          <p>The <em>information</em> still arrives; only the trip is skipped. Never hide
+          the element.</p></div>
+        <div class="card law"><span class="n">LAW 6</span><h3>Zero layout shift</h3>
+          <p>Every reachable state reserves its space before it arrives — both button labels
+          live in one grid cell; only opacity moves.</p></div>
+      </div>
+
+      <div class="card" style="margin-top: 0.9rem">
+        <h3>Prove law 5 right now</h3>
+        <p class="small muted" style="margin: 0.2rem 0 0.7rem">This flips a root class that kills
+        every animation and transition page-wide (same effect as the real
+        <code>prefers-reduced-motion</code> guard, which this page also honors). Every demo
+        below must still communicate its state — shimmer becomes a static muted label, the
+        typing line's dots drop away (the names are already words), orbs freeze on a
+        state-colored frame.</p>
+        <div class="demo-controls">
+          <button class="btn rm-toggle" type="button" aria-pressed="false">Emulate reduced motion</button>
+          <span class="demo-note" id="rm-note"></span>
+        </div>
+        <pre class="snippet">/* global.css, phase 0 — the app has zero RM handling today */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}</pre>
+      </div>
+
+      <div class="callout">
+        <span class="label">Concrete token values (proven across all three schools):</span>
+        press <code>scale(0.97)</code> · entrances from <code>scale(0.93)</code>, never 0 ·
+        blur-bridge <code>2px</code> · stagger 60–70 ms/item capped ≤ 1.6 s ·
+        caret = square wave 1.06 s · overlays 125–180 ms · fields <code>duration-150</code> ·
+        loading signals: 500 ms show-delay / ≥ 1 s min-dwell.
+      </div>
+    </section>
+
+    <!-- ================= STACK MATRIX ================= -->
+    <section id="stack" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">03 · Stack decision matrix</p>
+        <h2>Adopted, fallback, rejected — all registry-verified</h2>
+        <p class="lede">Sizes, versions and licenses verified against npm / GitHub /
+        react.dev on 2026-07-31 (evidence-ledger wave 2).</p>
+      </div>
+      <div class="table-wrap card" style="padding: 0.4rem 0.6rem">
+        <table>
+          <thead><tr><th>Candidate</th><th>Verdict</th><th>Why (verified)</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">tw-animate-css 1.4.0</td><td class="verdict verdict--adopt">Adopt (L0)</td>
+              <td>MIT, 1.1 kB gzip tree-shaken; the shadcn/Tailwind-v4-native enter-exit layer; rides Radix <code>data-state</code></td></tr>
+            <tr><td class="mono">motion 12.43.0</td><td class="verdict verdict--adopt">Adopt (L1)</td>
+              <td>MIT; peer <code>^18‖^19</code> npm-verified; LazyMotion ≈ 19.6 kB; best-in-class <code>reducedMotion="user"</code></td></tr>
+            <tr><td class="mono">@paper-design/shaders 0.0.78</td><td class="verdict verdict--adopt">Adopt (L2, lazy)</td>
+              <td>Apache-2.0, zero-dep WebGL2 (dist-verified); 75.6 kB gzip → dynamic import only; pin 0.0.x</td></tr>
+            <tr><td class="mono">shadow-plugin 1.2.6</td><td class="verdict verdict--adopt">Candidate (L0) · late add</td>
+              <td><strong>Post-campaign addition</strong> (found on X 2026-07-31; npm-verified same day: MIT, CSS-only, published 2026-07-31). Smooth stacked shadows + dark-aware hairline ring for elevated surfaces — this page's popovers, dialog and toasts use it. Brand-new (9★): adopt the values, vendor rather than depend until it matures</td></tr>
+            <tr><td class="mono">@formkit/auto-animate 0.10.0</td><td class="verdict verdict--fallback">Fallback</td>
+              <td>3.2 kB, 0 deps — if Motion is rejected; never on the virtualized timeline (FLIP ghosts)</td></tr>
+            <tr><td class="mono">GSAP 3.15.0</td><td class="verdict verdict--reject">Reject</td>
+              <td>License "Standard 'no charge'" — npm-verified proprietary; imperative model fights the state-first Radix architecture</td></tr>
+            <tr><td class="mono">react-spring 10.1.2</td><td class="verdict verdict--reject">Reject</td>
+              <td>No built-in reduced-motion; overlaps Motion with no payoff</td></tr>
+            <tr><td class="mono">View Transitions</td><td class="verdict verdict--fallback">Enhance-only</td>
+              <td>Safari 18+; React <code>&lt;ViewTransition&gt;</code> Canary-only (react.dev-verified); revisit in 12–18 months</td></tr>
+            <tr><td class="mono">tailwindcss-animate</td><td class="verdict verdict--reject">Reject</td>
+              <td>Stale since 2023-08; superseded by tw-animate-css</td></tr>
+            <tr><td class="mono">Oat (knadh/oat)</td><td class="verdict verdict--fallback">Philosophy, not code</td>
+              <td>MIT, 7 kB — redundant beside Tailwind v4; its token discipline informs our motion tokens</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout callout--danger">
+        <span class="label">Contradiction C1, resolved:</span> an X post claimed "GSAP is now
+        MIT." The npm registry license field says <em>Standard "no charge" license</em> —
+        proprietary, not OSI. X ≠ spec; the claim is false; GSAP stays rejected. Every
+        load-bearing claim on this page was wave-2-verified the same way.
+      </div>
+    </section>
+
+    <!-- ================= FLAGSHIPS ================= -->
+    <section id="flagships" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">04 · The five flagships</p>
+        <h2>Where the juice budget goes — live</h2>
+        <p class="lede">In priority order. Each demo states what it is, why it wins, and the
+        exact roadmap target it lands on. All 16 demos pause when scrolled away and keep
+        information parity under reduced motion.</p>
+      </div>
+
+      <!-- ============ FLAGSHIP 1: TYPING INDICATOR ============ -->
+      <h3 style="font-size: 1.2rem; margin-top: 2rem">Flagship 1 · Typing indicator <span class="muted">(greenfield — none exists)</span></h3>
+      <p class="small muted" style="margin: 0.2rem 0 0">Grep-verified by two agents independently:
+      zero typing UI, zero <code>m.typing</code> handling in the repo. Findings/04 documents two
+      schools — in-timeline bubble vs status line above the composer. The org-first direction
+      resolves it to the <strong>status-line school</strong> (Slack, Discord, Element,
+      Mattermost) at every room size; Element Web's delayed-stop timer and Element X's height
+      reservation carry over unchanged.</p>
+
+      <div class="card demo reveal" data-io id="demo-typing">
+        <div class="demo-head">
+          <span class="demo-num">01</span>
+          <h3>Typing status line — above the composer</h3>
+          <span class="phase-tag">Phase 2</span>
+        </div>
+        <p class="demo-why">Avatar stack (≤2 + "+N") + names as a reserved-height line above
+        the composer — the words are the indicator, the dots are garnish. Element Web's 5 s
+        delayed-stop timer makes it vanish <em>coincident with the arriving message</em>;
+        Element X's height reservation means nothing ever shifts.</p>
+        <p class="demo-target">mount at RoomView.tsx:442-443 · bridge at sdk-event-bridge.ts:76-80 (phase 2a)</p>
+        <div class="stage">
+          <div class="chat-log" id="typing-log" aria-label="Demo timeline">
+            <div class="msg">
+              <span class="av" aria-hidden="true">MK</span>
+              <div>
+                <div class="msg-head"><span class="msg-author">Mara</span><span class="msg-time">2:14 PM</span></div>
+                <p class="msg-body">Where did we land on the thinking orb?</p>
+              </div>
+            </div>
+          </div>
+          <div class="typing-slot">
+            <div class="typing-row" id="typing-row" role="status" aria-live="polite">
+              <span class="avstack" aria-hidden="true"><span class="av">A</span><span class="av">B</span></span>
+              <span class="typing-line"><strong>Alice</strong>, <strong>Bob</strong> +1 are typing</span>
+              <span class="tdots" aria-hidden="true"><span class="tdot"></span><span class="tdot"></span><span class="tdot"></span></span>
+            </div>
+          </div>
+        </div>
+        <div class="demo-controls">
+          <button class="btn" id="typing-send" type="button">Type → message arrives</button>
+          <button class="btn" id="typing-stop" type="button">Type → stop (5 s linger)</button>
+          <span class="demo-note" id="typing-note">The slot below the log reserves its height — watch for zero layout shift.</span>
+        </div>
+        <pre class="snippet">.typing-slot { min-height: 30px; }        /* Element X: height reserved */
+/* status line: "Alice, Bob +2 are typing" — words carry it; dots garnish */
+.tdot { animation: tbounce 1.2s infinite; }        /* delays 0 / .15s / .3s */
+/* Element Web WhoIsTypingTile: 5s delayed-stop — abort on timeline event */
+onStopTyping(user) { timers.set(user, setTimeout(remove, 5000)); }
+onTimelineEvent(user) { clearTimeout(timers.get(user)); remove(user); }</pre>
+      </div>
+
+      <!-- ============ FLAGSHIP 2: AI PRESENCE ============ -->
+      <h3 style="font-size: 1.2rem; margin-top: 2.4rem">Flagship 2 · AI presence <span class="muted">(shimmer first, orb later)</span></h3>
+      <p class="small muted" style="margin: 0.2rem 0 0">The industry idiom is shimmer text +
+      status words; orbs are ambient presence only. Shimmer <em>labels</em> the work, never
+      hides it (the Anthropic reasoning-trace backlash). No rainbow, no purple sparkle —
+      every tint below derives from <code>--color-primary</code>.</p>
+
+      <div class="card demo reveal" data-io id="demo-shimmer">
+        <div class="demo-head">
+          <span class="demo-num">02</span>
+          <h3>Shimmer text — the AI-thinking signal</h3>
+          <span class="phase-tag">Phase 1 · primitive</span>
+        </div>
+        <p class="demo-why">bg-clip gradient sweep in primary tints (~10 lines of CSS, zero JS)
+        — the settled 2026 idiom (jh3yy's canonical recipe). The pause-rhythm variant breathes
+        instead of strobing for long waits. Reduced motion → static muted label.</p>
+        <p class="demo-target">primitives/AsyncStates.tsx:30-34 — one primitive upgrades every list</p>
+        <div class="stage">
+          <p style="margin: 0 0 0.5rem"><span class="shimmer">Thinking…</span> <span class="demo-note" style="margin-left: 0.6rem">standard 2 s sweep</span></p>
+          <p style="margin: 0"><span class="shimmer shimmer--rest">Waiting on the model…</span> <span class="demo-note" style="margin-left: 0.6rem">pause-rhythm (holds, sweeps 30–60%, holds)</span></p>
+        </div>
+        <pre class="snippet">.thinking {
+  background: linear-gradient(90deg,
+    var(--color-fg-muted) 40%, var(--color-primary) 50%, var(--color-fg-muted) 60%)
+    0 0 / 300% 100%;                       /* seam rule: color1→color2→color1 */
+  background-clip: text; color: transparent;
+  animation: shim 2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking { animation: none; background: none; color: var(--color-fg-muted); }
+}</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-status">
+        <div class="demo-head">
+          <span class="demo-num">03</span>
+          <h3>AI status line — shimmer + rotating verbs</h3>
+          <span class="phase-tag">Phase 3</span>
+        </div>
+        <p class="demo-why">Words carry the meaning, shimmer carries the aliveness — the
+        ChatGPT status-card / Gemini sequenced-verbs pattern X praises as "trustworthy
+        waiting." Verb swaps use the 2px blur-bridge.</p>
+        <p class="demo-target">strip under Composer / AI message-row header (design-direction §4.2)</p>
+        <div class="stage">
+          <p style="margin: 0" aria-live="polite"><span class="shimmer" id="verb-line">Thinking…</span></p>
+        </div>
+        <pre class="snippet">const VERBS = ["Thinking…", "Reading #room…", "Drafting…"];
+setInterval(() => {
+  el.classList.remove("swap"); void el.offsetWidth;   // retrigger
+  el.textContent = VERBS[++i % VERBS.length];
+  el.classList.add("swap");                            // opacity+blur(2px) in
+}, 2400);</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-stream">
+        <div class="demo-head">
+          <span class="demo-num">04</span>
+          <h3>Streaming text + "Thought for Xs"</h3>
+          <span class="phase-tag">Phase 3</span>
+        </div>
+        <p class="demo-why">Token append with a square-wave caret (1.06 s — "a sine-fading
+        cursor is the tell of a component that reached for animate-pulse"), then the
+        Granola/ChatGPT collapsible reasoning block. The transparency X demands: shimmer may
+        label the thinking, never replace the visible process.</p>
+        <p class="demo-target">AI MessageBubble variant · lifecycle mirrors SendStatus echo (timeline.ts:46)</p>
+        <div class="stage">
+          <div class="msg">
+            <span class="av" aria-hidden="true">AI</span>
+            <div>
+              <div class="msg-head"><span class="msg-author">Assistant</span><span class="msg-time">now</span></div>
+              <div id="stream-out" aria-live="polite">
+                <p class="small muted" style="margin: 0" id="stream-idle">Press "Ask the assistant" to run the thinking → streaming → final lifecycle.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="demo-controls">
+          <button class="btn btn--primary" id="stream-run" type="button">Ask the assistant</button>
+          <span class="demo-note">Thinking shows a live timer; the caret disappears the frame the stream ends.</span>
+        </div>
+        <pre class="snippet">@keyframes caret { 0%, 49.9% { opacity: 1 } 50%, 100% { opacity: 0 } }
+.caret { animation: caret 1.06s linear infinite; }  /* square wave, no fade */
+/* stream: re-parse markdown source, patch only changed DOM nodes;
+   append tokens — no typewriter theatrics (the model's own rate IS the effect) */</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-orb">
+        <div class="demo-head">
+          <span class="demo-num">05</span>
+          <h3>Thinking orbs — tier A (CSS) vs tier D (WebGL)</h3>
+          <span class="phase-tag">Phase 3 · lazy</span>
+        </div>
+        <p class="demo-why">Ambient room-level presence only — never the inline indicator.
+        Multi-state (idle/thinking/streaming/error), because "an orb that just bobs gets
+        mocked." Tier A ships first; the paper-shaders orb is the later delight upgrade,
+        dynamic-imported, paused when hidden, static under reduced motion.</p>
+        <p class="demo-target">room header + room-list row · React.lazy + CI-gated lazy chunk · spike WKWebView GPU cost first</p>
+        <div class="stage" data-state="idle" id="orb-stage">
+          <div class="orb-pair">
+            <div class="orb-cell">
+              <div class="orb-css" aria-hidden="true"></div>
+              <span class="orb-caption">Tier A — pure CSS<br/>radial-gradient + blur halo (~0 kB)</span>
+            </div>
+            <div class="orb-cell">
+              <div class="orb-webgl" id="orb-webgl" aria-hidden="true"></div>
+              <span class="orb-caption" id="orb-webgl-caption">Tier D — WebGL NeuroNoise<br/>(paper-shaders, lazy-mounted)</span>
+            </div>
+            <div class="orb-cell" style="justify-content: center">
+              <span class="orb-state-label" id="orb-state-label" role="status">State: idle</span>
+              <span class="orb-caption">the canvas never animates<br/>while hidden or reduced</span>
+            </div>
+          </div>
+        </div>
+        <div class="demo-controls" role="group" aria-label="Orb state">
+          <button class="btn btn--small orb-btn" data-orb-state="idle" aria-pressed="true" type="button">idle</button>
+          <button class="btn btn--small orb-btn" data-orb-state="thinking" aria-pressed="false" type="button">thinking</button>
+          <button class="btn btn--small orb-btn" data-orb-state="streaming" aria-pressed="false" type="button">streaming</button>
+          <button class="btn btn--small orb-btn" data-orb-state="error" aria-pressed="false" type="button">error</button>
+        </div>
+        <pre class="snippet">/* Tier A: state via tokens, breath via transform/opacity only */
+.orb { background: radial-gradient(circle at 32% 30%,
+         color-mix(in oklch, var(--color-primary), white 45%), …);
+       animation: breathe var(--orb-dur) ease-in-out infinite; }
+/* Tier D: const { ShaderMount } = await import("@paper-design/shaders");
+   IntersectionObserver → mount; offscreen/hidden/RM → setSpeed(0) */</pre>
+      </div>
+
+      <!-- ============ FLAGSHIP 3: SEND / RECEIVE ============ -->
+      <h3 style="font-size: 1.2rem; margin-top: 2.4rem">Flagship 3 · Send / receive choreography</h3>
+      <p class="small muted" style="margin: 0.2rem 0 0">Juice that delays the message reads as
+      a bug (the WhatsApp backlash). The wins are press feel + an honest state vocabulary.
+      Enter-only inside the virtualized timeline — exit and layout animations are banned there.</p>
+
+      <div class="card demo reveal" data-io id="demo-send">
+        <div class="demo-head">
+          <span class="demo-num">06</span>
+          <h3>Send button choreography</h3>
+          <span class="phase-tag">Phase 1 + 2b</span>
+        </div>
+        <p class="demo-why">Press <code>scale(0.97)</code>; both labels reserved in one grid
+        cell (the "button jumps" law) with a 2px blur-bridge; spinner→check morph via
+        stroke-dashoffset draw; the sending state waits 500 ms before appearing — a fast send
+        never flashes a spinner.</p>
+        <p class="demo-target">primitives/Button.tsx:46-52 (press + loading slot) · Composer.tsx:127-131 (morph)</p>
+        <div class="stage">
+          <button class="btn btn--primary send-btn" id="send-btn" data-state="idle" type="button">
+            <span class="send-stack">
+              <span class="send-label l-send">Send</span>
+              <span class="send-label l-sending" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle class="arc" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+                </svg>
+                Sending…
+              </span>
+              <span class="send-label l-sent" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path class="check" d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                Sent
+              </span>
+            </span>
+          </button>
+          <span class="demo-note" style="margin-left: 0.8rem" id="send-note" role="status">This demo send takes 1.6 s, so the sending state appears at 500 ms.</span>
+        </div>
+        <pre class="snippet">.stack { display: grid; }                 /* every state in one cell */
+.label { grid-area: 1 / 1; opacity: 0; filter: blur(2px);
+         transition: opacity .18s, filter .18s; }   /* blur-bridge */
+[data-state="sending"] .l-sending { opacity: 1; filter: none; }
+.check { stroke-dasharray: 24; stroke-dashoffset: 24; }   /* draw on success */
+[data-state="sent"] .check { stroke-dashoffset: 0; }</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-recv">
+        <div class="demo-head">
+          <span class="demo-num">07</span>
+          <h3>Message rows — receive pop, hover toolbar, failed send</h3>
+          <span class="phase-tag">Phase 2b</span>
+        </div>
+        <p class="demo-why">Org-style rows: avatar · author · timestamp, left-aligned for
+        everyone, consecutive messages from one author group into continuations. Enter-only
+        translateY(8px)+fade keyed on <em>event id, not props</em> (the memo comparator blocks
+        prop-driven animation). Hover a row for the Mattermost-style action toolbar
+        (opacity+translate, 120 ms row-hover fade). Failed sends get a one-shot X-shake and
+        inline retry — never a toast. Your own messages look like everyone else's.</p>
+        <p class="demo-target">MessageBubble.tsx (comparator :276-280) · hover toolbar :246-262 · row hover :155 · failed :398-423</p>
+        <div class="stage">
+          <div class="chat-log" id="recv-log" aria-label="Demo timeline">
+            <div class="msg">
+              <span class="av" aria-hidden="true">JT</span>
+              <div>
+                <div class="msg-head"><span class="msg-author">Jun</span><span class="msg-time">2:12 PM</span></div>
+                <p class="msg-body">Latest build is up.</p>
+              </div>
+              <div class="msg-tools">
+                <button type="button" aria-label="Add reaction">👍</button>
+                <button type="button" aria-label="Reply in thread">↩</button>
+                <button type="button" aria-label="More actions">⋯</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="demo-controls">
+          <button class="btn" id="recv-add" type="button">Receive message</button>
+          <button class="btn" id="recv-fail" type="button">Fail a send</button>
+          <span class="demo-note">The 👍 in the toolbar reacts to that row. Old rows are removed instantly — no exit animation in the timeline.</span>
+        </div>
+        <pre class="snippet">.msg-enter { animation: msg-in .22s var(--ease-out); }  /* enter-only */
+@keyframes msg-in { from { opacity: 0; transform: translateY(8px) } }
+.msg { transition: background-color .12s; }             /* row hover fade */
+.msg:hover .msg-tools { opacity: 1; transform: none; }  /* toolbar lift */
+/* failed → one-shot shake, auto-reverts; retry inline on the row */
+.failed { animation: shake .4s cubic-bezier(.36,.07,.19,.97); }</pre>
+      </div>
+
+      <!-- ============ FLAGSHIP 4: FEEDBACK MICRO-INTERACTIONS ============ -->
+      <h3 style="font-size: 1.2rem; margin-top: 2.4rem">Flagship 4 · Feedback micro-interactions <span class="muted">(the half-second after a click)</span></h3>
+      <p class="small muted" style="margin: 0.2rem 0 0">All Layer-0/1-cheap. Phase 1 gives every
+      existing surface the enter/exit + press treatment.</p>
+
+      <div class="card demo reveal" data-io id="demo-toast">
+        <div class="demo-head">
+          <span class="demo-num">08</span>
+          <h3>Toast stack with exit-pending removal</h3>
+          <span class="phase-tag">Phase 1</span>
+        </div>
+        <p class="demo-why">Slide-in-right entrance; the store marks a toast exit-pending and
+        removes it only after the fade completes — today's store removes synchronously, which
+        makes exit animation impossible. Error tone adds a one-shot shake.</p>
+        <p class="demo-target">Toaster.tsx:17-55 + lib/toast.ts (add exit-pending state)</p>
+        <div class="stage toast-stage">
+          <p class="small muted" style="margin: 0">Toasts render into this corner ↘</p>
+          <div class="toast-rack" id="toast-rack" aria-live="polite"></div>
+        </div>
+        <div class="demo-controls">
+          <button class="btn" id="toast-ok" type="button">Push toast</button>
+          <button class="btn" id="toast-err" type="button">Push error toast</button>
+        </div>
+        <pre class="snippet">// store: removal is a two-phase commit
+dismiss(id) { toast.exiting = true; }               // 1. mark exit-pending
+onTransitionEnd(() => store.remove(id));            // 2. remove after fade
+.toast.exiting { opacity: 0; transform: translateX(12px); }</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-badge">
+        <div class="demo-head">
+          <span class="demo-num">09</span>
+          <h3>Unread badge pop + mention variant</h3>
+          <span class="phase-tag">Phase 1</span>
+        </div>
+        <p class="demo-why">Scale 0.6→1.15→1 on increment; the mention variant uses the danger
+        tone — <code>UnreadDTO.highlight</code> is plumbed through the contracts today but
+        rendered nowhere. Clearing collapses instead of vanishing.</p>
+        <p class="demo-target">primitives/UnreadBadge.tsx:6-11 · highlight count from rooms.ts:4-9</p>
+        <div class="stage">
+          <span class="rowline">design-crit
+            <span class="unread" id="badge" data-variant="normal" hidden aria-label="Unread count">0</span>
+          </span>
+        </div>
+        <div class="demo-controls">
+          <button class="btn" id="badge-inc" type="button">+1 message</button>
+          <button class="btn" id="badge-mention" type="button">+1 mention</button>
+          <button class="btn" id="badge-clear" type="button">Mark read</button>
+          <span class="demo-note">Mention tone is danger + "@" — never color alone.</span>
+        </div>
+        <pre class="snippet">@keyframes badge-pop { 0% { scale: .6 } 60% { scale: 1.15 } 100% { scale: 1 } }
+badge.classList.remove("pop"); void badge.offsetWidth;  // retrigger per increment
+badge.classList.add("pop");</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-react">
+        <div class="demo-head">
+          <span class="demo-num">10</span>
+          <h3>Reaction pills — spring pop, in-place counts</h3>
+          <span class="phase-tag">Phase 2b</span>
+        </div>
+        <p class="demo-why">Spring scale 0.5→1.1→1 (~200 ms) on toggle; counts bump in place
+        without reflowing neighbors; double-click the message row for a quick 👍 (Telegram
+        grammar). Matrix reality: reactions are client-counted <code>m.annotation</code> events
+        — animated packs are crypto-free (MSC2677).</p>
+        <p class="demo-target">MessageBubble.tsx:347-374 · ReactionPicker.tsx</p>
+        <div class="stage">
+          <div class="msg" id="react-bubble" title="Double-click to quick-react 👍">
+            <span class="av" aria-hidden="true">RB</span>
+            <div>
+              <div class="msg-head"><span class="msg-author">Riley</span><span class="msg-time">2:18 PM</span></div>
+              <p class="msg-body">Shipping the typing indicator first — it's the biggest perceived-aliveness win.</p>
+              <div class="rpills" id="rpills">
+                <button class="rpill" type="button" aria-pressed="false" data-emoji="👍"><span aria-hidden="true">👍</span><span class="c">3</span><span class="sr-label" hidden>thumbs up</span></button>
+                <button class="rpill" type="button" aria-pressed="false" data-emoji="❤️"><span aria-hidden="true">❤️</span><span class="c">1</span><span class="sr-label" hidden>heart</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="demo-controls"><span class="demo-note">Click a pill to toggle; double-click the row to quick-react.</span></div>
+        <pre class="snippet">@keyframes pill-pop { 0% { scale: .5 } 60% { scale: 1.1 } 100% { scale: 1 } }
+.count.bump { animation: count-bump .2s; }   /* translateY tick, no reflow */
+row.addEventListener("dblclick", () => toggleReaction("👍"));</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-popover">
+        <div class="demo-head">
+          <span class="demo-num">11</span>
+          <h3>Popover &amp; dialog enter/exit</h3>
+          <span class="phase-tag">Phase 1</span>
+        </div>
+        <p class="demo-why">Origin-aware zoom-in-95 + fade (transform-origin from the trigger
+        side); the dialog pairs backdrop fade with panel scale-from-0.93 — never from 0.
+        In the app this is tw-animate-css on Radix <code>data-state</code>, with force-mount
+        for the exit half. The elevation on these surfaces (and the toasts above) is
+        <code>shadow-plugin</code>'s smooth stacked shadow with its hairline ring in place of
+        a border — the post-campaign addition from the stack matrix, working in both themes.</p>
+        <p class="demo-target">ReactionPicker.tsx:28-58 · AccountMenu dropdown · Dialog.tsx:97-122</p>
+        <div class="stage">
+          <div class="demo-controls" style="margin: 0">
+            <div class="pop-wrap">
+              <button class="btn" id="pop-btn" type="button" aria-expanded="false" aria-haspopup="menu">Room actions ▾</button>
+              <div class="popover" id="pop-panel" hidden role="menu" aria-label="Room actions">
+                <button role="menuitem" type="button">Mark as read</button>
+                <button role="menuitem" type="button">Notification settings</button>
+                <button role="menuitem" type="button">Copy room link</button>
+              </div>
+            </div>
+            <button class="btn" id="dlg-btn" type="button">Open dialog</button>
+          </div>
+          <dialog class="demo-dialog" id="demo-dialog" aria-labelledby="dlg-title">
+            <h3 id="dlg-title" style="margin-top: 0">Leave room?</h3>
+            <p class="small muted">Backdrop fades in while the panel scales from 0.93 —
+            entrances never start at scale(0).</p>
+            <div class="demo-controls" style="justify-content: flex-end">
+              <button class="btn" id="dlg-close" type="button">Cancel</button>
+              <button class="btn btn--primary" id="dlg-confirm" type="button">Leave</button>
+            </div>
+          </dialog>
+        </div>
+        <pre class="snippet">/* the app's version rides Radix state (tw-animate-css): */
+&lt;Popover.Content class="data-[state=open]:animate-in fade-in zoom-in-95
+  data-[state=closed]:animate-out fade-out zoom-out-95"
+  style="transform-origin: var(--radix-popover-content-transform-origin)" /&gt;</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-tabs">
+        <div class="demo-head">
+          <span class="demo-num">12</span>
+          <h3>TabBar sliding pill</h3>
+          <span class="phase-tag">Phase 1</span>
+        </div>
+        <p class="demo-why">The indicator follows the active tab (transitions.dev
+        tabs-sliding). The pill is absolutely positioned, so its move causes zero layout
+        shift; arrow keys work.</p>
+        <p class="demo-target">primitives/TabBar.tsx:14-32 — first Motion consumer if CSS proves awkward</p>
+        <div class="stage">
+          <div class="tabbar" role="tablist" aria-label="Room panes" id="tabbar">
+            <span class="tab-pill" id="tab-pill" aria-hidden="true"></span>
+            <button role="tab" aria-selected="true" type="button">Timeline</button>
+            <button role="tab" aria-selected="false" tabindex="-1" type="button">Members</button>
+            <button role="tab" aria-selected="false" tabindex="-1" type="button">Pins</button>
+          </div>
+        </div>
+        <pre class="snippet">pill.style.width = tab.offsetWidth + "px";
+pill.style.transform = `translateX(${tab.offsetLeft - pad}px)`;
+/* .tab-pill { transition: transform .22s var(--ease-out), width .22s; } */</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-presence">
+        <div class="demo-head">
+          <span class="demo-num">13</span>
+          <h3>Presence dots — token-ized, subtle</h3>
+          <span class="phase-tag">Phase 1</span>
+        </div>
+        <p class="demo-why">Semantic tokens replace the raw emerald/amber/slate palette (the
+        dark-mode blocker); a masked-cutout ring keeps the dot legible on any avatar. Subtle
+        only — X calls green-dot culture "presence theater." Matrix has exactly three states.</p>
+        <p class="demo-target">primitives/presence.ts:5-8</p>
+        <div class="stage">
+          <div class="presence-row">
+            <div class="presence-cell"><span class="pav"><span class="av">MK</span><span class="pdot pdot--online" aria-hidden="true"></span></span>online</div>
+            <div class="presence-cell"><span class="pav"><span class="av">JT</span><span class="pdot pdot--unavailable" aria-hidden="true"></span></span>unavailable (idle)</div>
+            <div class="presence-cell"><span class="pav"><span class="av">RB</span><span class="pdot pdot--offline" aria-hidden="true"></span></span>offline</div>
+          </div>
+        </div>
+        <pre class="snippet">--presence-online: oklch(64% 0.15 155);      /* semantic, theme-aware */
+--presence-unavailable: oklch(75% 0.13 85);  /* m.presence: unavailable → amber */
+.dot { box-shadow: 0 0 0 2.5px var(--color-bg); }  /* masked-cutout ring */</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-banner">
+        <div class="demo-head">
+          <span class="demo-num">14</span>
+          <h3>Connection banner — height + fade slide</h3>
+          <span class="phase-tag">Phase 1</span>
+        </div>
+        <p class="demo-why">Linear doctrine: silent optimistic success, a slim banner only
+        when degraded. The wrapper animates grid rows + opacity between
+        offline / reconnecting / online, then collapses.</p>
+        <p class="demo-target">ConnectionBanner.tsx:14-38</p>
+        <div class="stage">
+          <div class="banner-wrap" id="banner-wrap">
+            <div class="banner-clip">
+              <div class="conn-banner" id="conn-banner" data-tone="offline" role="status"></div>
+            </div>
+          </div>
+          <p class="small muted" style="margin: 0">The timeline keeps flowing under it — no modal, no blocking spinner.</p>
+        </div>
+        <div class="demo-controls">
+          <button class="btn" id="conn-cycle" type="button">Go offline</button>
+        </div>
+        <pre class="snippet">.wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .24s; }
+.wrap.show { grid-template-rows: 1fr; }     /* height+fade, content clips */
+/* offline → reconnecting → online (brief) → collapse */</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-avgroup">
+        <div class="demo-head">
+          <span class="demo-num">15</span>
+          <h3>Avatar group hover — distance falloff</h3>
+          <span class="phase-tag">Phase 1–2</span>
+        </div>
+        <p class="demo-why">The transitions.dev canonical: the hovered avatar lifts, neighbors
+        follow with falloff. Reused by the typing avatar stack and read-receipt piles.
+        Keyboard focus lifts too.</p>
+        <p class="demo-target">typing indicator avatar stack · receipt piles · MemberRow</p>
+        <div class="stage">
+          <div class="avgroup" aria-label="Room members">
+            <button class="avbtn" type="button" aria-label="Member AK"><span class="av">AK</span></button>
+            <button class="avbtn" type="button" aria-label="Member BL"><span class="av">BL</span></button>
+            <button class="avbtn" type="button" aria-label="Member CM"><span class="av">CM</span></button>
+            <button class="avbtn" type="button" aria-label="Member DN"><span class="av">DN</span></button>
+            <button class="avbtn" type="button" aria-label="Member EO"><span class="av">EO</span></button>
+            <button class="avbtn" type="button" aria-label="Member FP"><span class="av">FP</span></button>
+          </div>
+        </div>
+        <pre class="snippet">.av:hover            { transform: translateY(-8px); }
+.av:hover + .av,
+.av:has(+ .av:hover) { transform: translateY(-4px); }    /* falloff: neighbors */
+.av:hover + .av + .av,
+.av:has(+ .av + .av:hover) { transform: translateY(-1.5px); }</pre>
+      </div>
+
+      <div class="card demo reveal" data-io id="demo-loading">
+        <div class="demo-head">
+          <span class="demo-num">16</span>
+          <h3>Skeleton vs shimmer vs spinner — one signal per surface</h3>
+          <span class="phase-tag">Phase 1</span>
+        </div>
+        <p class="demo-why">Skeleton = network (initial sync, layout preview, opacity pulse —
+        gradient skeletons "make loading feel longer"). Shimmer text = cognition. Spinner =
+        short blocking actions, under the 500 ms show-delay / ≥1 s dwell anti-flicker
+        contract. Never stack them.</p>
+        <p class="demo-target">primitives/AsyncStates.tsx:30-34</p>
+        <div class="stage">
+          <div class="grid-2">
+            <div>
+              <p class="small" style="margin: 0 0 0.5rem"><strong>Skeleton</strong> <span class="muted">— network</span></p>
+              <div class="skel-line" style="width: 82%"></div>
+              <div class="skel-line" style="width: 64%"></div>
+              <div class="skel-line" style="width: 74%"></div>
+            </div>
+            <div>
+              <p class="small" style="margin: 0 0 0.5rem"><strong>Shimmer</strong> <span class="muted">— cognition</span></p>
+              <p style="margin: 0"><span class="shimmer">Generating response…</span></p>
+            </div>
+          </div>
+          <hr style="border: none; border-top: 1px solid var(--color-border); margin: 0.9rem 0" />
+          <p class="small" style="margin: 0 0 0.4rem"><strong>Spinner contract</strong> <span class="muted">— 500 ms show-delay, ≥1 s dwell once shown</span></p>
+          <div class="demo-controls" style="margin: 0">
+            <button class="btn" id="load-fast" type="button">Fast load (300 ms)</button>
+            <button class="btn" id="load-slow" type="button">Slow load (2 s)</button>
+            <span class="demo-note" id="load-note" role="status" style="min-height: 1.2em">A fast task never flashes a spinner.</span>
+          </div>
+        </div>
+        <pre class="snippet">const t = setTimeout(showSpinner, 500);      // show-delay
+task.then(() => {
+  clearTimeout(t);
+  if (!shown) return done();                 // finished fast: no flash
+  setTimeout(done, Math.max(0, shownAt + 1000 - Date.now()));  // min dwell
+});</pre>
+        <div class="callout" style="margin-bottom: 0">
+          <span class="label">Contradiction C5, resolved:</span> shimmer is loved for AI
+          thinking and hated on skeletons. One signal per surface — shimmer means cognition
+          (a text label), skeleton means network (initial sync only).
+        </div>
+      </div>
+
+      <!-- ============ FLAGSHIP 5: DESKTOP POLISH ============ -->
+      <h3 style="font-size: 1.2rem; margin-top: 2.4rem">Flagship 5 · Desktop shell polish <span class="muted">(the GPUI consolation prize, delivered)</span></h3>
+      <div class="card demo reveal" data-io>
+        <div class="demo-head">
+          <span class="demo-num">☾</span>
+          <h3>Dark mode — you're already using the demo</h3>
+          <span class="phase-tag">Phase 4</span>
+        </div>
+        <p class="demo-why">This page's theme toggle <em>is</em> the decision working: the
+        semantic tokens are redefined under <code>[data-theme="dark"]</code> (values from
+        findings/06 §4) and every surface flips with zero component changes — exactly how
+        <code>.dark</code> + <code>@custom-variant dark</code> will work in the app. Boot
+        happens pre-paint, so there is no flash.</p>
+        <p class="demo-target">global.css (token layer + color-scheme) · SettingsDialog (3-way) · new public/theme-init.js</p>
+        <div class="stage">
+          <div class="demo-controls" style="margin: 0">
+            <button class="btn" id="theme-toggle-2" type="button">Toggle dark mode</button>
+            <span class="demo-note">Same tokens, no FOUC. In the Tauri build the boot script
+            must be an <strong>external file</strong> — the app's CSP
+            (<code>script-src 'self'</code>) blocks inline scripts. Desktop is already
+            FOUC-free via <code>visible: false</code> + the <code>show_main_window</code>
+            handshake.</span>
+          </div>
+        </div>
+        <pre class="snippet">.dark {
+  --color-bg: oklch(17% 0 0);   --color-surface: oklch(21% 0 0);
+  --color-fg: oklch(95% 0 0);   --color-primary: oklch(70% 0.16 250);
+  /* … full layer in findings/06 §4 — accent lightness bumped for contrast */
+}
+/* + titleBarStyle: "Overlay" + hiddenTitle + trafficLightPosition (macOS merge
+   config); windowEffects: sidebar (macOS) / mica (Win11) — never Acrylic/Blur */</pre>
+      </div>
+    </section>
+
+    <!-- ================= ROADMAP ================= -->
+    <section id="roadmap" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">05 · Adoption roadmap</p>
+        <h2>Phases 0–4</h2>
+        <p class="lede">Phase 0 is prerequisite; 1, 2 and 4 are mutually independent after it;
+        3 lands when the AI feature lands. Serialized best order: 0 → 1 → 2 → 4 → 3.
+        Estimates are [INFERENCE] engineering judgment grounded in the surface inventory.</p>
+      </div>
+      <ol class="timeline">
+        <li>
+          <div class="ph-head"><h3>Phase 0 — Foundations</h3><span class="ph-dur">½–1 day</span></div>
+          <p>Motion tokens into <code>@theme</code> (global.css:14-37): <code>--duration-fast: 120ms</code>,
+          <code>--duration: 200ms</code>, <code>--ease-out: cubic-bezier(0.23,1,0.32,1)</code>.
+          Global reduced-motion guard. Measure the entry chunk, set a byte budget in
+          <code>scripts/startup-bundle.mjs:17-24</code> and add <code>LAZY_ONLY</code> markers so an
+          eager paper-shaders import fails CI. <code>npm i tw-animate-css</code>.</p>
+          <p class="accept"><strong>Accept:</strong> build green; RM guard verified via DevTools emulation; budget recorded.</p>
+        </li>
+        <li>
+          <div class="ph-head"><h3>Phase 1 — Core juice pass</h3><span class="ph-dur">2–4 days</span></div>
+          <p>Button press + reserved-width states (Button.tsx:46-52); Radix enter/exit
+          everywhere; toast exit-pending store; AsyncStates shimmer slot; TabBar pill;
+          UnreadBadge pop + mention variant; presence token-ization; connection banner slide;
+          hover lifts. Demos 08–16 above.</p>
+          <p class="accept"><strong>Accept:</strong> every overlay animates in/out; RM parity; entry-chunk delta ≤ +5 kB gzip.</p>
+        </li>
+        <li>
+          <div class="ph-head"><h3>Phase 2 — Typing indicator + send choreography</h3><span class="ph-dur">1–2 weeks</span></div>
+          <p><strong>2a data layer first:</strong> TypingDTO + contract methods; subscribe
+          <code>m.typing</code> in sdk-event-bridge.ts:76-80 (REPLACE semantics); Tauri bridge +
+          InMemory in lockstep; throttled outbound typing from Composer.tsx:108-112 gated by a
+          <strong>"don't broadcast my typing" setting</strong> (+ <code>m.read.private</code>
+          receipts toggle — the loudest privacy ask on X). <strong>2b UI:</strong> demos 01,
+          06, 07, 10 above.</p>
+          <p class="accept"><strong>Accept:</strong> e2e on throwaway Synapse; privacy toggle stops the PUT (network-asserted); RM users get a static label; delta ≤ +25 kB gzip incl. Motion.</p>
+        </li>
+        <li>
+          <div class="ph-head"><h3>Phase 3 — AI presence primitives</h3><span class="ph-dur">3–5 days, lands with the AI feature</span></div>
+          <p>Shimmer status line + rotating verbs; streaming caret; "Thought for Xs" block
+          mirroring the SendStatus echo lifecycle (timeline.ts:46); tier-A CSS orb, WebGL orb
+          as an optional lazy upgrade after a WKWebView GPU spike. Demos 02–05 above.</p>
+          <p class="accept"><strong>Accept:</strong> one loading signal per surface; orb canvas never runs hidden; lazy chunk verified absent from the eager graph.</p>
+        </li>
+        <li>
+          <div class="ph-head"><h3>Phase 4 — Desktop shell</h3><span class="ph-dur">2–4 days, macOS first</span></div>
+          <p>Overlay titlebar + <code>trafficLightPosition</code> via <code>tauri.macos.conf.json</code>;
+          config-only <code>windowEffects</code> (sidebar material / Mica — Acrylic and Blur have
+          documented resize perf problems); dark-mode token layer + external theme-init.js;
+          selection discipline (<code>user-select: none</code> on chrome).</p>
+          <p class="accept"><strong>Accept:</strong> traffic lights inset over the rail; legible opaque timeline over vibrancy; zero theme flash on cold start.</p>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ================= ZEITGEIST ================= -->
+    <section id="zeitgeist" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">06 · X zeitgeist</p>
+        <h2>What the feed actually rewards</h2>
+        <p class="lede">From ~200 posts across 16 grok queries (findings/02). All of this is
+        <strong>sentiment, not spec</strong> — engagement numbers are unverified snapshots;
+        every load-bearing claim was separately verified against registries and docs.</p>
+      </div>
+      <div class="grid-2">
+        <div class="card quote-card">
+          <blockquote>that little 'typing…' flicker is pure serotonin… more intimate than most actual conversations</blockquote>
+          <cite><a href="https://x.com/cosmossomto/status/2082889148315185213">@cosmossomto</a> · 2026-07-30</cite>
+          <span class="sentiment-tag">sentiment, not spec</span>
+        </div>
+        <div class="card quote-card">
+          <blockquote>Discord tells u when someones typing… everyone can see me overthink</blockquote>
+          <cite>@J0RGEJOESTAR · 2026-07-30 — why "don't broadcast my typing" ships as a setting</cite>
+          <span class="sentiment-tag">sentiment, not spec</span>
+        </div>
+        <div class="card quote-card">
+          <blockquote>Claude's loading animation wins, no contest — loading is the screen you look at the most</blockquote>
+          <cite><a href="https://x.com/Allexa_AI/status/2081494886839361959">@Allexa_AI</a> · 2026-07-26</cite>
+          <span class="sentiment-tag">sentiment, not spec</span>
+        </div>
+        <div class="card quote-card">
+          <blockquote>Stop adding animations to everything… that's a Fiverr site. Premium motion should be invisible</blockquote>
+          <cite><a href="https://x.com/namyakhann/status/2031786913502531994">@namyakhann</a> · 2026-03-11</cite>
+          <span class="sentiment-tag">sentiment, not spec</span>
+        </div>
+        <div class="card quote-card">
+          <blockquote>Telegram has the smoothest, most satisfying animations of all social apps… a joy to use</blockquote>
+          <cite><a href="https://x.com/sondesix/status/1490686790109384708">@sondesix</a> · 2022-04-12 — the motion-quality benchmark</cite>
+          <span class="sentiment-tag">sentiment, not spec</span>
+        </div>
+        <div class="card quote-card">
+          <blockquote>we all copied the same shimmer loader… hard to see in light mode</blockquote>
+          <cite><a href="https://x.com/thdxr/status/1991751318629937432">@thdxr</a> · 2025-11-21 — why shimmer is reserved for AI states</cite>
+          <span class="sentiment-tag">sentiment, not spec</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= EVIDENCE ================= -->
+    <section id="evidence" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">07 · Evidence &amp; verification</p>
+        <h2>Wave-2 spot checks</h2>
+        <p class="lede">Every load-bearing claim re-verified by the orchestrator, independent
+        of the claiming agent (evidence-ledger.md, 2026-07-31).</p>
+      </div>
+      <div class="table-wrap card" style="padding: 0.4rem 0.6rem">
+        <table>
+          <thead><tr><th>Claim</th><th>Verified against</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><td><code>motion</code> 12.43.0, MIT, peer <code>^18‖^19</code></td><td>npm registry</td><td>✅ exact match</td></tr>
+            <tr><td><code>tw-animate-css</code> 1.4.0, MIT</td><td>npm registry</td><td>✅ exact match</td></tr>
+            <tr><td>GSAP license proprietary ("now MIT" X claim false)</td><td>npm license field</td><td>✅ confirmed proprietary</td></tr>
+            <tr><td><code>@paper-design/shaders</code> 0.0.78, Apache-2.0</td><td>npm registry</td><td>✅ exact match</td></tr>
+            <tr><td><code>ddoemonn/interior</code> MIT</td><td>GitHub API</td><td>✅ MIT, 257★</td></tr>
+            <tr><td><code>paper-design/shaders</code> Apache-2.0</td><td>GitHub API</td><td>✅ 3,233★</td></tr>
+            <tr><td><code>knadh/oat</code> MIT</td><td>GitHub API</td><td>✅ 5,439★</td></tr>
+            <tr><td>React <code>&lt;ViewTransition&gt;</code> Canary-only</td><td>react.dev markers</td><td>✅ Canary×7, Experimental×4</td></tr>
+            <tr><td>Tauri v2 config-only <code>windowEffects</code> exists</td><td>v2.tauri.app reference</td><td>✅ present</td></tr>
+            <tr><td>No typing indicator anywhere in repo</td><td>repo-wide grep, two agents</td><td>✅ zero matches</td></tr>
+            <tr><td>Motion inventory ≈ none</td><td>grep over <code>src/</code></td><td>✅ ~15 transition-colors, 1 transition-opacity, 0 keyframes</td></tr>
+            <tr><td>Bundle gate is structural, not bytes</td><td>startup-bundle.mjs read in full</td><td>✅ LAZY_ONLY = Excalidraw only</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top: 0.8rem">Contradictions register: C1 GSAP license
+      (X false) · C2 bubble vs status line — originally resolved context-dependent, then
+      <strong>superseded 2026-07-31 by the org-first stakeholder direction: status-line school
+      everywhere</strong> (the bubble evidence stays in findings/04 as research record) · C3
+      orbs praised vs mocked (ambient multi-state only, never inline) · C4 CSS vs JS springs
+      (hybrid: <code>linear()</code> one-shots, Motion where velocity transfer matters) · C5
+      shimmer loved vs abused (one signal per surface).</p>
+    </section>
+
+    <!-- ================= GAPS ================= -->
+    <section id="gaps" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">08 · Gaps &amp; inference</p>
+        <h2>What we don't actually know</h2>
+        <p class="lede">Carried from the ledger's weak-evidence list, labeled exactly as it
+        labels them. Honesty section — these shaped hedges in the roadmap, not decisions.</p>
+      </div>
+      <div class="card">
+        <ul class="tight">
+          <li>Product internals for ChatGPT/Claude/Cursor/Copilot in-app motion — secondary/[INFERENCE]; no public engineering sources exist.</li>
+          <li>WKWebView shader GPU/battery cost — <strong>unmeasured</strong>; paper-shaders perf claims are vendor marketing. A spike is required before phase 3's tier-D orb ships.</li>
+          <li><code>padding-left: 78px</code> traffic-light clearance — de-facto constant [INFERENCE]; <code>trafficLightPosition</code> removes the guesswork.</li>
+          <li>Day-divider / pull-to-refresh recommendations in findings/04 — [INFERENCE], no primary demo.</li>
+          <li>Fractal's in-room typing placement — GitLab auth-blocked; [INFERENCE].</li>
+          <li>Streaming's "55–70% perceived-wait reduction" — a single 2026 listicle; directionally consistent with NN/g, not a controlled study.</li>
+          <li>X engagement numbers throughout — grok-reported snapshots; treat as order-of-magnitude.</li>
+          <li>The dark oklch values used by this page (findings/06 §4) are a proposal calibrated for neutrality/contrast, [INFERENCE], not yet WCAG-tooled.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= SOURCES ================= -->
+    <section id="sources" class="reveal" data-io>
+      <div class="section-head">
+        <p class="kicker">09 · Sources</p>
+        <h2>Where every claim lives</h2>
+        <p class="lede">This page cites the campaign docs; full per-claim citations (URLs +
+        access dates) live in the findings files.</p>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Campaign documents</h3>
+          <ul class="tight">
+            <li><a href="../README.md">README</a> — campaign index</li>
+            <li><a href="../synthesis/design-direction.md">design-direction.md</a> — the decision</li>
+            <li><a href="../synthesis/adoption-roadmap.md">adoption-roadmap.md</a> — phases 0–4</li>
+            <li><a href="../synthesis/evidence-ledger.md">evidence-ledger.md</a> — verification</li>
+            <li><a href="../findings/01-reference-schools.md">01 reference schools</a> ·
+                <a href="../findings/02-x-pulse.md">02 X pulse</a> ·
+                <a href="../findings/03-ai-presence.md">03 AI presence</a> ·
+                <a href="../findings/04-chat-juice.md">04 chat juice</a></li>
+            <li><a href="../findings/05-motion-stack.md">05 motion stack</a> ·
+                <a href="../findings/06-desktop-polish.md">06 desktop polish</a> ·
+                <a href="../findings/07-surface-map.md">07 surface map</a></li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Key primary sources</h3>
+          <ul class="tight">
+            <li><a href="https://emilkowal.ski/ui/great-animations">animations.dev — the six laws</a> · <a href="https://interior.dev/">interior.dev</a> · <a href="https://transitions.dev/">transitions.dev</a></li>
+            <li><a href="https://github.com/paper-design/shaders">paper-design/shaders</a> (this page's backdrop &amp; orb) · <a href="https://oat.ink/">Oat</a></li>
+            <li><a href="https://spec.matrix.org/latest/client-server-api/#typing-notifications">Matrix m.typing</a> · <a href="https://spec.matrix.org/latest/client-server-api/#receipts">m.receipt / m.read.private</a> · <a href="https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/2677-reactions.md">MSC2677</a></li>
+            <li><a href="https://developer.adobe.com/commerce/admin-developer/pattern-library/feedback-to-user/progress-indicator">Adobe Spectrum — 500 ms spinner delay</a> · <a href="https://www.nngroup.com/videos/skeleton-screens-vs-progress-bars-vs-spinners/">NN/g — skeletons vs spinners</a></li>
+            <li><a href="https://v2.tauri.app/reference/config/">Tauri v2 config reference</a> · <a href="https://tailwindcss.com/docs/dark-mode">Tailwind v4 dark mode</a></li>
+            <li><a href="https://ui.shadcn.com/docs/utils/shimmer">shadcn/ui shimmer util</a> · <a href="https://codepen.io/jh3y/pen/Exqbaem">jh3yy shimmer recipe</a></li>
+            <li><a href="https://shadow.floriankiem.com/">shadow-plugin (smooth shadows)</a> — post-campaign addition, npm/GitHub-verified 2026-07-31</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    Design-research dossier for Chat · campaign 2026-07-31 · vanilla HTML/CSS/JS, no build
+    step · tokens verbatim from <code>src/styles/global.css</code>; dark layer from
+    findings/06 §4 · shader texture: vendored paper-shaders IIFE (Apache-2.0), masked with
+    the Startpage quiet mask, paused when hidden, static under reduced motion.
+  </footer>
+
+  <script src="assets/paper-shaders.js"></script>
+  <script>
+  (() => {
+    "use strict";
+    const $ = (s, c = document) => c.querySelector(s);
+    const $$ = (s, c = document) => Array.from(c.querySelectorAll(s));
+    const root = document.documentElement;
+    const rm = () => root.classList.contains("rm");
+    const hasWebGL2 = (() => {
+      try { return !!document.createElement("canvas").getContext("webgl2"); }
+      catch { return false; }
+    })();
+
+    /* ============ Reduced motion: media ∥ emulation → html.rm ============ */
+    const rmMedia = matchMedia("(prefers-reduced-motion: reduce)");
+    let rmEmulated = false;
+    function syncRM() {
+      root.classList.toggle("rm", rmMedia.matches || rmEmulated);
+      $$(".rm-toggle").forEach((b) => b.setAttribute("aria-pressed", String(rmEmulated)));
+      const note = $("#rm-note");
+      if (note) {
+        note.textContent = rmMedia.matches
+          ? "Your system already prefers reduced motion — the guard is active."
+          : rmEmulated ? "Reduced motion emulated: every demo still communicates its state." : "";
+      }
+      updateShaderMotion();
+    }
+    rmMedia.addEventListener("change", syncRM);
+    $$(".rm-toggle").forEach((b) =>
+      b.addEventListener("click", () => { rmEmulated = !rmEmulated; syncRM(); })
+    );
+
+    /* ============ Theme ============ */
+    function applyTheme(theme) {
+      root.dataset.theme = theme;
+      $('meta[name="theme-color"]').setAttribute("content", theme === "dark" ? "#1b1b1b" : "#fafafa");
+      localStorage.setItem("chat-report-theme", theme);
+      updateShaderColors();
+    }
+    function toggleTheme() { applyTheme(root.dataset.theme === "dark" ? "light" : "dark"); }
+    $("#theme-toggle").addEventListener("click", toggleTheme);
+    $("#theme-toggle-2").addEventListener("click", toggleTheme);
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
+      if (localStorage.getItem("chat-report-theme")) return;
+      applyTheme(e.matches ? "dark" : "light");
+    });
+
+    /* ============ Shader backdrop (dithering + quiet mask) ============
+       Hex values are approximations of the oklch tokens for WebGL uniforms
+       only (fg 18%/95%, alpha ~40%); all CSS uses the real tokens. */
+    const BACKDROP_SPEED = 0.1;
+    let backdropMount = null;
+    const backdropEl = $("#backdrop");
+    const dark = () => root.dataset.theme === "dark";
+    const backdropFront = () => (dark() ? "#e8e8e855" : "#17171766");
+
+    function mountBackdrop() {
+      const P = window.PaperShaders;
+      if (!P || !hasWebGL2) { backdropEl.classList.add("backdrop--fallback"); return; }
+      try {
+        backdropMount = new P.ShaderMount(
+          backdropEl,
+          P.ditheringFragmentShader,
+          {
+            u_colorBack: P.getShaderColorFromString("#00000000"),
+            u_colorFront: P.getShaderColorFromString(backdropFront()),
+            u_shape: P.DitheringShapes.simplex,
+            u_type: P.DitheringTypes["4x4"],
+            u_pxSize: 2,
+            u_fit: P.ShaderFitOptions.cover,
+            u_scale: 1, u_rotation: 0,
+            u_offsetX: 0, u_offsetY: 0,
+            u_originX: 0.5, u_originY: 0.5,
+            u_worldWidth: 0, u_worldHeight: 0,
+          },
+          undefined,
+          rm() ? 0 : BACKDROP_SPEED
+        );
+      } catch { backdropEl.classList.add("backdrop--fallback"); }
+    }
+
+    /* ============ WebGL orb (NeuroNoise, lazy via IntersectionObserver) ============ */
+    const ORB_STATES = {
+      idle:      { speed: 0.25, light: ["#2f6df6", "#9db9f7", "#dbe5fb"], dark: ["#7ea6f4", "#3e5fae", "#20293d"] },
+      thinking:  { speed: 1.0,  light: ["#2f6df6", "#7ea6f4", "#c8d8fa"], dark: ["#9dbcf8", "#5479c9", "#232e47"] },
+      streaming: { speed: 0.55, light: ["#2f6df6", "#8fb0f6", "#d3e0fb"], dark: ["#8baef6", "#48679f", "#212b42"] },
+      error:     { speed: 0.35, light: ["#e5484d", "#f2a3a6", "#fbe2e3"], dark: ["#ee6a6a", "#a04040", "#3a2323"] },
+    };
+    let orbMount = null, orbTried = false, orbState = "idle", orbLive = false;
+    const orbEl = $("#orb-webgl");
+
+    function orbUniforms() {
+      const P = window.PaperShaders;
+      const c = ORB_STATES[orbState][dark() ? "dark" : "light"];
+      return {
+        u_colorFront: P.getShaderColorFromString(c[0]),
+        u_colorMid: P.getShaderColorFromString(c[1]),
+        u_colorBack: P.getShaderColorFromString(c[2]),
+        u_brightness: 1.1,
+        u_contrast: 1.35,
+      };
+    }
+    function mountOrb() {
+      if (orbTried) return;
+      orbTried = true;
+      const P = window.PaperShaders;
+      if (!P || !hasWebGL2) {
+        const cell = $("#orb-webgl-caption");
+        orbEl.insertAdjacentHTML("beforeend", '<div class="orb-css" style="width:96px;height:96px"></div>');
+        if (cell) cell.innerHTML = "Tier D unavailable —<br/>WebGL2 missing, CSS fallback shown";
+        return;
+      }
+      try {
+        orbMount = new P.ShaderMount(orbEl, P.neuroNoiseFragmentShader, orbUniforms(), undefined, 0);
+        updateShaderMotion();
+      } catch {
+        orbEl.insertAdjacentHTML("beforeend", '<div class="orb-css" style="width:96px;height:96px"></div>');
+      }
+    }
+    function setOrbState(state) {
+      orbState = state;
+      $("#orb-stage").dataset.state = state;
+      $("#orb-state-label").textContent = "State: " + state;
+      $$(".orb-btn").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b.dataset.orbState === state))
+      );
+      if (orbMount && window.PaperShaders) orbMount.setUniforms(orbUniforms());
+      updateShaderMotion();
+    }
+    $$(".orb-btn").forEach((b) =>
+      b.addEventListener("click", () => setOrbState(b.dataset.orbState))
+    );
+
+    /* ============ Central motion gate for shaders ============ */
+    function updateShaderMotion() {
+      const still = rm() || document.hidden;
+      if (backdropMount) backdropMount.setSpeed(still ? 0 : BACKDROP_SPEED);
+      if (orbMount) orbMount.setSpeed(still || !orbLive ? 0 : ORB_STATES[orbState].speed);
+    }
+    function updateShaderColors() {
+      const P = window.PaperShaders;
+      if (!P) return;
+      if (backdropMount)
+        backdropMount.setUniforms({ u_colorFront: P.getShaderColorFromString(backdropFront()) });
+      if (orbMount) orbMount.setUniforms(orbUniforms());
+    }
+    document.addEventListener("visibilitychange", updateShaderMotion);
+
+    /* ============ IntersectionObserver: reveal + offscreen pause ============ */
+    let ioFired = false, ioDead = false;
+    const io = new IntersectionObserver(
+      (entries) => {
+        ioFired = true;
+        for (const e of entries) {
+          e.target.classList.toggle("live", e.isIntersecting);
+          if (e.isIntersecting) {
+            e.target.classList.add("in");
+            if (e.target.id === "demo-orb") { mountOrb(); orbLive = true; }
+          } else if (e.target.id === "demo-orb") {
+            orbLive = false;
+          }
+        }
+        updateShaderMotion();
+      },
+      { rootMargin: "48px", threshold: 0.04 }
+    );
+    $$("[data-io]").forEach((el) => io.observe(el));
+    // The spec delivers an initial observation for every observed element; if
+    // nothing arrives, IO is inert (some embedded/headless webviews) — reveal
+    // everything rather than gate content on a dead observer.
+    setTimeout(() => {
+      if (ioFired) return;
+      ioDead = true;
+      $$("[data-io]").forEach((el) => el.classList.add("in", "live"));
+      mountOrb();
+      orbLive = true;
+      updateShaderMotion();
+    }, 1200);
+    const liveCard = (id) => {
+      if (ioDead) return true;
+      const el = document.getElementById(id);
+      return !!el && el.classList.contains("live");
+    };
+
+    /* ============ org-style message row factory (Mattermost/Slack idiom) ============ */
+    function msgRow({ author, initials, time, body, cont, tools }) {
+      const row = document.createElement("div");
+      row.className = "msg msg-enter";
+      row.innerHTML =
+        (cont
+          ? '<span class="avspace" aria-hidden="true"></span>'
+          : '<span class="av" aria-hidden="true"></span>') +
+        "<div>" +
+        (cont ? "" : '<div class="msg-head"><span class="msg-author"></span><span class="msg-time"></span></div>') +
+        '<p class="msg-body"></p></div>';
+      if (!cont) {
+        row.querySelector(".av").textContent = initials;
+        row.querySelector(".msg-author").textContent = author;
+        row.querySelector(".msg-time").textContent = time;
+      }
+      row.querySelector(".msg-body").textContent = body;
+      if (tools) {
+        const t = document.createElement("div");
+        t.className = "msg-tools";
+        t.innerHTML =
+          '<button type="button" aria-label="Add reaction">👍</button>' +
+          '<button type="button" aria-label="Reply in thread">↩</button>' +
+          '<button type="button" aria-label="More actions">⋯</button>';
+        row.appendChild(t);
+      }
+      return row;
+    }
+
+    /* ============ 01 Typing status line ============ */
+    (() => {
+      const row = $("#typing-row"), log = $("#typing-log"), note = $("#typing-note");
+      const btnSend = $("#typing-send"), btnStop = $("#typing-stop");
+      let timers = [];
+      const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
+      const busy = (on) => { btnSend.disabled = on; btnStop.disabled = on; };
+      const trimLog = () => { while (log.children.length > 3) log.firstElementChild.remove(); };
+
+      btnSend.addEventListener("click", () => {
+        clearTimers(); busy(true);
+        row.classList.add("show");
+        note.textContent = "Alice is typing…";
+        timers.push(setTimeout(() => {
+          // The message arrives and the indicator clears in the same frame —
+          // Element Web's delayed-stop makes this coincidence the norm.
+          row.classList.remove("show");
+          log.appendChild(msgRow({
+            author: "Alice", initials: "A", time: "2:15 PM",
+            body: "Tier A CSS orb first, WebGL later.",
+          }));
+          trimLog();
+          note.textContent = "Line cleared coincident with the message — no jump.";
+          busy(false);
+        }, 2200));
+      });
+      btnStop.addEventListener("click", () => {
+        clearTimers(); busy(true);
+        row.classList.add("show");
+        note.textContent = "Alice is typing…";
+        timers.push(setTimeout(() => {
+          note.textContent = "Alice stopped — label lingers 5 s (delayed-stop timer)…";
+          timers.push(setTimeout(() => {
+            row.classList.remove("show");
+            note.textContent = "Linger elapsed with no message; indicator gone.";
+            busy(false);
+          }, 5000));
+        }, 1600));
+      });
+    })();
+
+    /* ============ 03 AI status line — rotating verbs ============ */
+    (() => {
+      const el = $("#verb-line");
+      const VERBS = ["Thinking…", "Reading #design-crit…", "Drafting…"];
+      let i = 0;
+      const style = document.createElement("style");
+      style.textContent =
+        "@keyframes verb-in { from { opacity: 0; filter: blur(2px) } to { opacity: 1; filter: none } }" +
+        ".verb-swap { animation: verb-in .25s var(--ease-out); }";
+      document.head.appendChild(style);
+      setInterval(() => {
+        if (!liveCard("demo-status") || document.hidden) return;
+        i = (i + 1) % VERBS.length;
+        el.classList.remove("verb-swap");
+        void el.offsetWidth;
+        el.textContent = VERBS[i];
+        if (!rm()) el.classList.add("verb-swap");
+      }, 2400);
+    })();
+
+    /* ============ 04 Streaming + Thought for Xs ============ */
+    (() => {
+      const out = $("#stream-out"), run = $("#stream-run");
+      const TOKENS = ("The typing indicator is the highest-value flagship: every competitor " +
+        "has one and this app has none. Ship the data layer first, then the status line " +
+        "above the composer with Element Web's five-second delayed-stop timer.").split(" ");
+      let running = false;
+      run.addEventListener("click", () => {
+        if (running) return;
+        running = true; run.disabled = true;
+        out.innerHTML = "";
+        const think = document.createElement("p");
+        think.style.margin = "0";
+        think.innerHTML = '<span class="shimmer">Thinking…</span> <span class="mono small muted" id="think-t">0.0s</span>';
+        out.appendChild(think);
+        const t0 = performance.now();
+        const tEl = () => $("#think-t");
+        const timer = setInterval(() => {
+          const el = tEl();
+          if (el) el.textContent = ((performance.now() - t0) / 1000).toFixed(1) + "s";
+        }, 100);
+
+        setTimeout(() => {
+          clearInterval(timer);
+          const thought = ((performance.now() - t0) / 1000).toFixed(1);
+          out.innerHTML =
+            '<details class="thought"><summary>Thought for ' + thought + "s</summary>" +
+            "<p>Weighed bubble vs status-line schools; the org-first direction settles it — " +
+            "status line above the composer at every room size. Height must be reserved.</p></details>" +
+            '<p style="margin:0" id="stream-p"><span id="stream-txt"></span><span class="caret" id="stream-caret"></span></p>';
+          const txt = $("#stream-txt");
+          let i = 0;
+          const tick = setInterval(() => {
+            if (document.hidden) return;             // paused while tab hidden
+            txt.textContent += (i ? " " : "") + TOKENS[i];
+            i += 1;
+            if (i >= TOKENS.length) {
+              clearInterval(tick);
+              const c = $("#stream-caret");
+              if (c) c.remove();                     // caret dies the frame the stream ends
+              running = false; run.disabled = false;
+            }
+          }, rm() ? 24 : 55);                        // RM parity: content still arrives
+        }, 1400);
+      });
+    })();
+
+    /* ============ 06 Send button ============ */
+    (() => {
+      const btn = $("#send-btn"), note = $("#send-note");
+      let busy = false;
+      btn.addEventListener("click", () => {
+        if (busy) return;
+        busy = true;
+        note.textContent = "Sending (500 ms show-delay running)…";
+        const delay = setTimeout(() => { btn.dataset.state = "sending"; }, 500);
+        setTimeout(() => {
+          clearTimeout(delay);
+          btn.dataset.state = "sent";
+          note.textContent = "Sent — spinner morphed into the drawn check.";
+          setTimeout(() => {
+            btn.dataset.state = "idle";
+            note.textContent = "This demo send takes 1.6 s, so the sending state appears at 500 ms.";
+            busy = false;
+          }, 1400);
+        }, 1600);
+      });
+    })();
+
+    /* ============ 07 Message rows: receive pop + toolbar + failed send ============ */
+    (() => {
+      const log = $("#recv-log");
+      const MSGS = ["Reduced-motion parity is non-negotiable.", "Enter-only in the timeline.",
+        "Keyed on event id, not props.", "No animation may delay the message."];
+      // Author cycle demonstrates consecutive-author grouping (continuations).
+      const AUTHORS = [["Mara", "MK"], ["Mara", "MK"], ["Jun", "JT"], ["Riley", "RB"]];
+      let i = 0;
+      let lastAuthor = "Jun"; // matches the seeded row
+      const trim = () => { while (log.children.length > 4) log.firstElementChild.remove(); };
+
+      // Toolbar 👍 quick-reacts on its own row: adds/increments a pill in place.
+      log.addEventListener("click", (e) => {
+        const btn = e.target.closest('[aria-label="Add reaction"]');
+        if (!btn) return;
+        const cell = btn.closest(".msg").children[1];
+        let pills = cell.querySelector(".rpills");
+        if (!pills) {
+          pills = document.createElement("div");
+          pills.className = "rpills";
+          cell.appendChild(pills);
+        }
+        let pill = pills.querySelector('[data-emoji="👍"]');
+        if (!pill) {
+          pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "rpill";
+          pill.dataset.emoji = "👍";
+          pill.setAttribute("aria-pressed", "true");
+          pill.innerHTML = '<span aria-hidden="true">👍</span><span class="c">1</span>';
+        } else {
+          const c = pill.querySelector(".c");
+          c.textContent = String(parseInt(c.textContent, 10) + 1);
+          c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump");
+        }
+        pills.appendChild(pill);
+        pill.classList.remove("pop"); void pill.offsetWidth; pill.classList.add("pop");
+      });
+
+      $("#recv-add").addEventListener("click", () => {
+        const [author, initials] = AUTHORS[i % AUTHORS.length];
+        const row = msgRow({
+          author, initials, time: "2:1" + ((i % 8) + 2) + " PM",
+          body: MSGS[i % MSGS.length],
+          cont: author === lastAuthor, // Mattermost grouping: no re-header
+          tools: true,
+        });
+        lastAuthor = author;
+        i += 1;
+        log.appendChild(row); trim();
+      });
+      $("#recv-fail").addEventListener("click", () => {
+        const row = msgRow({
+          author: "You", initials: "H", time: "2:20 PM",
+          body: "Can you review the PR?",
+        });
+        row.classList.add("failed");
+        const fail = document.createElement("div");
+        fail.className = "failline";
+        fail.innerHTML = '<span class="failbadge" aria-hidden="true">!</span>' +
+          "Couldn't send · <button class=\"retry-btn\" type=\"button\">Retry</button>";
+        row.children[1].appendChild(fail);
+        fail.querySelector(".retry-btn").addEventListener("click", () => {
+          fail.innerHTML = '<span class="spin" role="status" aria-label="Retrying"></span>';
+          setTimeout(() => { row.classList.remove("failed"); fail.remove(); }, 900);
+        });
+        lastAuthor = "You";
+        log.appendChild(row); trim();
+      });
+    })();
+
+    /* ============ 08 Toasts ============ */
+    (() => {
+      const rack = $("#toast-rack");
+      let n = 0;
+      function push(error) {
+        n += 1;
+        const t = document.createElement("div");
+        t.className = "toast" + (error ? " error" : "");
+        t.setAttribute("role", "status");
+        t.innerHTML =
+          "<span>" + (error ? "Couldn't join #room-" + n : "Invite sent (" + n + ")") + "</span>" +
+          '<button class="x" type="button" aria-label="Dismiss">×</button>';
+        const dismiss = () => {
+          if (t.classList.contains("exiting")) return;
+          t.classList.add("exiting");                    // exit-pending…
+          let removed = false;
+          const remove = () => { if (!removed) { removed = true; t.remove(); } };
+          t.addEventListener("transitionend", remove, { once: true });
+          setTimeout(remove, 400);                       // …then the real removal
+        };
+        t.querySelector(".x").addEventListener("click", dismiss);
+        rack.appendChild(t);
+        while (rack.children.length > 3) rack.firstElementChild.remove();
+        setTimeout(dismiss, 3200);
+      }
+      $("#toast-ok").addEventListener("click", () => push(false));
+      $("#toast-err").addEventListener("click", () => push(true));
+    })();
+
+    /* ============ 09 Unread badge ============ */
+    (() => {
+      const badge = $("#badge");
+      let count = 0, mention = false;
+      const pop = () => {
+        badge.classList.remove("pop", "collapse");
+        void badge.offsetWidth;
+        badge.classList.add("pop");
+      };
+      const render = () => {
+        badge.hidden = count === 0;
+        badge.dataset.variant = mention ? "mention" : "normal";
+        badge.textContent = (mention ? "@ " : "") + count;
+      };
+      $("#badge-inc").addEventListener("click", () => { count += 1; render(); pop(); });
+      $("#badge-mention").addEventListener("click", () => { count += 1; mention = true; render(); pop(); });
+      $("#badge-clear").addEventListener("click", () => {
+        if (count === 0) return;
+        badge.classList.add("collapse");
+        setTimeout(() => { count = 0; mention = false; render(); badge.classList.remove("collapse"); }, 140);
+      });
+    })();
+
+    /* ============ 10 Reaction pills ============ */
+    (() => {
+      const pills = $("#rpills"), bubble = $("#react-bubble");
+      function toggle(pill, forceOn) {
+        const on = pill.getAttribute("aria-pressed") === "true";
+        if (forceOn && on) return;
+        const c = pill.querySelector(".c");
+        const next = on ? -1 : 1;
+        pill.setAttribute("aria-pressed", String(!on));
+        c.textContent = String(parseInt(c.textContent, 10) + next);
+        pill.classList.remove("pop"); c.classList.remove("bump");
+        void pill.offsetWidth;
+        pill.classList.add("pop"); c.classList.add("bump");
+      }
+      $$(".rpill", pills).forEach((p) => p.addEventListener("click", () => toggle(p)));
+      bubble.addEventListener("dblclick", (e) => {
+        if (e.target.closest(".rpill")) return; // pills handle their own clicks
+        const thumb = $('.rpill[data-emoji="👍"]', pills);
+        if (thumb) toggle(thumb, true);
+      });
+    })();
+
+    /* ============ 11 Popover + dialog ============ */
+    (() => {
+      const btn = $("#pop-btn"), panel = $("#pop-panel");
+      let open = false;
+      function setOpen(next) {
+        if (next === open) return;
+        open = next;
+        btn.setAttribute("aria-expanded", String(open));
+        if (open) {
+          panel.hidden = false;
+          panel.classList.remove("closing");
+          panel.classList.add("open");
+          panel.querySelector("button").focus();
+        } else {
+          panel.classList.remove("open");
+          panel.classList.add("closing");
+          let done = false;
+          const hide = () => { if (!done) { done = true; panel.hidden = true; panel.classList.remove("closing"); } };
+          panel.addEventListener("animationend", hide, { once: true });
+          setTimeout(hide, 300);
+          btn.focus();
+        }
+      }
+      btn.addEventListener("click", () => setOpen(!open));
+      document.addEventListener("click", (e) => {
+        if (open && !panel.contains(e.target) && e.target !== btn) setOpen(false);
+      });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) setOpen(false); });
+      $$("button", panel).forEach((b) => b.addEventListener("click", () => setOpen(false)));
+
+      const dlg = $("#demo-dialog");
+      function closeDlg() {
+        if (dlg.classList.contains("closing")) return;
+        dlg.classList.add("closing");
+        let done = false;
+        const fin = () => { if (!done) { done = true; dlg.classList.remove("closing"); dlg.close(); } };
+        dlg.addEventListener("animationend", fin, { once: true });
+        setTimeout(fin, 300);
+      }
+      $("#dlg-btn").addEventListener("click", () => dlg.showModal());
+      $("#dlg-close").addEventListener("click", closeDlg);
+      $("#dlg-confirm").addEventListener("click", closeDlg);
+      dlg.addEventListener("cancel", (e) => { e.preventDefault(); closeDlg(); });
+    })();
+
+    /* ============ 12 TabBar pill ============ */
+    (() => {
+      const bar = $("#tabbar"), pill = $("#tab-pill");
+      const tabs = $$('[role="tab"]', bar);
+      function place(tab) {
+        pill.style.width = tab.offsetWidth + "px";
+        pill.style.transform = "translateX(" + (tab.offsetLeft - 3) + "px)";
+      }
+      function select(tab) {
+        tabs.forEach((t) => {
+          const sel = t === tab;
+          t.setAttribute("aria-selected", String(sel));
+          t.tabIndex = sel ? 0 : -1;
+        });
+        place(tab);
+      }
+      tabs.forEach((t, i) => {
+        t.addEventListener("click", () => select(t));
+        t.addEventListener("keydown", (e) => {
+          const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+          if (!d) return;
+          e.preventDefault();
+          const next = tabs[(i + d + tabs.length) % tabs.length];
+          next.focus(); select(next);
+        });
+      });
+      const init = () => place(tabs.find((t) => t.getAttribute("aria-selected") === "true"));
+      init();
+      let raf = 0;
+      addEventListener("resize", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(init); });
+    })();
+
+    /* ============ 14 Connection banner ============ */
+    (() => {
+      const wrap = $("#banner-wrap"), banner = $("#conn-banner"), btn = $("#conn-cycle");
+      const TONES = {
+        offline: "You're offline — messages will queue.",
+        reconnecting: "Reconnecting…",
+        online: "Back online.",
+      };
+      let state = "hidden", timers = [];
+      const clearAll = () => { timers.forEach(clearTimeout); timers = []; };
+      function show(tone) {
+        banner.dataset.tone = tone;
+        banner.textContent = TONES[tone];
+        wrap.classList.add("show");
+      }
+      btn.addEventListener("click", () => {
+        clearAll();
+        if (state === "hidden" || state === "online") {
+          state = "offline"; show("offline"); btn.textContent = "Reconnect";
+        } else {
+          state = "reconnecting"; show("reconnecting"); btn.disabled = true;
+          timers.push(setTimeout(() => {
+            state = "online"; show("online");
+            timers.push(setTimeout(() => {
+              wrap.classList.remove("show");
+              state = "hidden"; btn.disabled = false; btn.textContent = "Go offline";
+            }, 1300));
+          }, 1400));
+        }
+      });
+    })();
+
+    /* ============ 16 Spinner contract ============ */
+    (() => {
+      const note = $("#load-note");
+      let running = false;
+      function run(duration) {
+        if (running) return;
+        running = true;
+        let shown = false, shownAt = 0;
+        note.textContent = "Loading…";
+        const delay = setTimeout(() => {
+          shown = true; shownAt = Date.now();
+          note.innerHTML = '<span class="spin" aria-hidden="true"></span> Loading…';
+        }, 500);
+        setTimeout(() => {
+          clearTimeout(delay);
+          const finish = () => {
+            note.textContent = shown
+              ? "Done in " + duration + " ms — spinner appeared at 500 ms, held ≥ 1 s."
+              : "Done in " + duration + " ms — under 500 ms of visible wait, spinner never shown.";
+            running = false;
+          };
+          if (!shown) finish();
+          else setTimeout(finish, Math.max(0, shownAt + 1000 - Date.now()));
+        }, duration);
+      }
+      $("#load-fast").addEventListener("click", () => run(300));
+      $("#load-slow").addEventListener("click", () => run(2000));
+    })();
+
+    /* ============ boot ============ */
+    syncRM();
+    mountBackdrop();
+  })();
+  </script>
+</body>
+</html>
