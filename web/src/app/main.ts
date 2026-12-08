@@ -55,12 +55,6 @@ function sync(): void {
   if (session.phase !== 'starting') {
     const app = showApp();
     applyRoot(app ? 'app' : 'gate');
-    try {
-      if (app) localStorage.setItem('astronote-unlocked', '1');
-      else localStorage.removeItem('astronote-unlocked');
-    } catch {
-      // Only a hint for the next load.
-    }
   }
   renderGate();
   syncShell();

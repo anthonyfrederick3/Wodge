@@ -5,7 +5,7 @@
 // challenge with a key derived from it.
 
 import { ApiError, api, getToken, setToken, whenSealed, whenUnauthorized } from './api';
-import { type Bytes, b64, random } from './bytes';
+import { type Bytes, b64 } from './bytes';
 import {
   type AccountKeys,
   type DeviceKeys,
@@ -66,13 +66,11 @@ export interface Unlocked {
 export type Phase = 'starting' | 'offline' | 'setup' | 'sealed' | 'signed-out' | 'ready';
 
 export interface Prefs {
-  /** Keep this browser unlocked across reloads. */
-  stayUnlocked: boolean;
   /** Lock after this many idle minutes; 0 never locks. */
   autoLockMinutes: number;
 }
 
-const DEFAULT_PREFS: Prefs = { stayUnlocked: true, autoLockMinutes: 30 };
+const DEFAULT_PREFS: Prefs = { autoLockMinutes: 30 };
 
 export interface SessionState {
   phase: Phase;
@@ -118,16 +116,6 @@ let tabs: BroadcastChannel | null = null;
 
 export const getStorage = (): Storage => storage;
 
-interface UnlockCache {
-  v: 1;
-  me: Me;
-  token: string;
-  expires: number;
-  key: CryptoKey;
-  iv: Bytes;
-  sealed: Bytes;
-}
-
 // -------------------------------------------------------------- start-up
 
 export async function fetchHealth(): Promise<Health | null> {
@@ -156,10 +144,7 @@ export async function refreshHealth(): Promise<Health | null> {
 
 let booted: Promise<void> | null = null;
 
-/**
- * Start the app. If this browser holds an unlock cache the account is usable
- * before the first network answer arrives.
- */
+/** Start a signed-out web session. Account keys are unlocked only after sign-in. */
 export function boot(custom?: Storage): Promise<void> {
   booted ??= (async () => {
     storage = custom ?? (await openStorage());
@@ -168,18 +153,20 @@ export function boot(custom?: Storage): Promise<void> {
       storage.meta.get<Prefs>('prefs'),
       storage.meta.get<SessionState['remembered']>('account'),
     ]);
-    session.prefs = { ...DEFAULT_PREFS, ...prefs };
+    session.prefs = { autoLockMinutes: prefs?.autoLockMinutes ?? DEFAULT_PREFS.autoLockMinutes };
+    const legacy = await storage.meta.get<{ token?: unknown }>('unlock');
+    if (legacy) {
+      await storage.meta.del('unlock');
+      if (typeof legacy.token === 'string') {
+        void api('POST', '/auth/logout', {}, { token: legacy.token }).catch(() => {});
+      }
+    }
     session.remembered = remembered ?? null;
 
     if (typeof BroadcastChannel !== 'undefined' && !custom) {
       tabs = new BroadcastChannel('astronote-session');
       tabs.onmessage = (e) => {
         if (e.data === 'locked' && session.unlocked) void drop('This browser was locked in another tab.');
-        if (e.data === 'unlocked' && !session.unlocked) {
-          void resume().then((ok) => {
-            if (ok) void refreshHealth();
-          });
-        }
       };
     }
     whenUnauthorized(() => {
@@ -189,59 +176,11 @@ export function boot(custom?: Storage): Promise<void> {
       if (session.phase !== 'sealed') void refreshHealth();
     });
 
-    if (await resume()) {
-      session.phase = 'ready';
-      emit();
-      // Confirm in the background that the server still accepts this session.
-      void health.then((h) => {
-        session.health = h;
-        session.phase = phaseFor(h);
-        emit();
-        if (h && !h.sealed) void api('GET', '/me').catch(() => {});
-      });
-      return;
-    }
     session.health = await health;
     session.phase = phaseFor(session.health);
     emit();
   })();
   return booted;
-}
-
-async function resume(): Promise<boolean> {
-  try {
-    const cache = await storage.meta.get<UnlockCache>('unlock');
-    if (!cache || cache.v !== 1 || cache.expires <= Date.now()) return false;
-    const ak = new Uint8Array(
-      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: cache.iv as BufferSource }, cache.key, cache.sealed as BufferSource),
-    );
-    const keys = accountKeys(ak);
-    const store = new SealedStore(storage.kv, keys.localKey, cache.me.uid);
-    const device = await store.get<DeviceKeys>('device');
-    if (!device || device.id !== cache.me.deviceId) return false;
-    setToken(cache.token);
-    session.unlocked = { me: cache.me, keys, device, store, expires: cache.expires };
-    for (const fn of enterHooks) await fn(session.unlocked);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function saveUnlockCache(u: Unlocked, token: string): Promise<void> {
-  if (!session.prefs.stayUnlocked) {
-    await storage.meta.del('unlock');
-    return;
-  }
-  // A non-extractable key: the page can use it to decrypt the account key
-  // after a reload, but script cannot read the key itself out of the browser.
-  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  const iv = random(12);
-  const sealed = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, u.keys.ak as BufferSource),
-  );
-  const cache: UnlockCache = { v: 1, me: u.me, token, expires: u.expires, key, iv, sealed };
-  await storage.meta.set('unlock', cache);
 }
 
 // ------------------------------------------------------------ signing in
@@ -291,13 +230,26 @@ export function passphraseStrength(p: string): { score: 0 | 1 | 2 | 3 | 4; hint:
   if (/[A-Z]/.test(p)) pool += 26;
   if (/[0-9]/.test(p)) pool += 10;
   if (/[^a-zA-Z0-9]/.test(p)) pool += 32;
-  const unique = new Set(p).size;
-  const bits = Math.log2(Math.max(pool, 2)) * Math.min(p.length, unique * 2.5);
+  const characters = [...p];
+  const unique = new Set(characters).size;
+  const bits = Math.log2(Math.max(pool, 2)) * Math.min(characters.length, unique * 2.5);
   const words = p.trim().split(/\s+/).length;
-  if (p.length < 10) return { score: 1, hint: 'Too short. Use at least 10 characters.' };
+  if (characters.length < 12) return { score: 1, hint: 'Use at least 12 characters.' };
   if (bits < 50) return { score: 2, hint: 'Weak. Add a few more words.' };
   if (bits < 70) return { score: 3, hint: words >= 3 ? 'Good.' : 'Good. A sentence you can remember is even better.' };
   return { score: 4, hint: 'Strong.' };
+}
+
+/** Apply the same rule anywhere the browser creates a new passphrase. */
+export function passphraseProblem(value: string): string | null {
+  if ([...value].length < 12) return 'Use at least 12 characters.';
+  if (passphraseStrength(value).score < 4) return 'Use a strong passphrase. Add a few more unrelated words.';
+  return null;
+}
+
+function requireStrongPassphrase(value: string): void {
+  const problem = passphraseProblem(value);
+  if (problem) throw new CryptoError(problem);
 }
 
 async function enter(
@@ -318,14 +270,12 @@ async function enter(
   session.remembered = { username: me.username, displayName: me.displayName };
   session.notice = null;
   await Promise.all([
-    saveUnlockCache(session.unlocked, res.token),
     storage.meta.set('account', session.remembered),
     rememberDevice(me.username, device.id),
   ]);
   for (const fn of enterHooks) await fn(session.unlocked);
   session.phase = 'ready';
   emit();
-  tabs?.postMessage('unlocked');
 }
 
 async function rememberDevice(username: string, deviceId: string | null): Promise<void> {
@@ -343,6 +293,7 @@ export interface SignUpInput {
 
 /** Create an account. Returns the recovery key, which is shown exactly once. */
 export async function signUp(input: SignUpInput): Promise<{ recoveryKey: string }> {
+  requireStrongPassphrase(input.passphrase);
   const username = normalizeUsername(input.username);
   const kdf = newKdfParams();
   const unlock = unlockKeys(await stretch(input.passphrase, kdf));
@@ -469,6 +420,7 @@ export async function signIn(usernameRaw: string, passphrase: string): Promise<v
  * does not change, so everything stored stays readable.
  */
 export async function recover(usernameRaw: string, recoveryKey: string, newPassphrase: string): Promise<void> {
+  requireStrongPassphrase(newPassphrase);
   const username = normalizeUsername(usernameRaw);
   const recovery = recoveryUnlockKeys(recoveryKey);
   const { res, keys } = await authenticate(username, 'recovery', async () => recovery);
@@ -491,12 +443,12 @@ async function reauthenticate(passphrase: string): Promise<Unlocked> {
   const { res } = await authenticate(u.me.username, 'passphrase', async (kdf) => unlockKeys(await stretch(passphrase, kdf)));
   setToken(res.token);
   u.expires = res.expires;
-  await saveUnlockCache(u, res.token);
   if (old) void api('POST', '/auth/logout', {}, { token: old }).catch(() => {});
   return u;
 }
 
 export async function changePassphrase(current: string, next: string): Promise<void> {
+  requireStrongPassphrase(next);
   const u = await reauthenticate(current);
   const kdf = newKdfParams();
   const unlock = unlockKeys(await stretch(next, kdf));
@@ -541,7 +493,6 @@ async function drop(notice: string | null): Promise<void> {
 export async function lock(notice: string | null = null): Promise<void> {
   if (!session.unlocked) return;
   const token = getToken();
-  await storage.meta.del('unlock');
   await drop(notice);
   tabs?.postMessage('locked');
   if (token) void api('POST', '/auth/logout', {}, { token }).catch(() => {});
@@ -557,7 +508,6 @@ export async function forgetThisBrowser(): Promise<void> {
     // Offline: the device stays listed, and can be removed from another browser.
     if (!(e instanceof ApiError)) throw e;
   }
-  await storage.meta.del('unlock');
   await drop(null);
   await Promise.all([u.store.clear(), storage.meta.del('account'), rememberDevice(u.me.username, null)]);
   session.remembered = null;
@@ -568,10 +518,6 @@ export async function forgetThisBrowser(): Promise<void> {
 export async function setPrefs(change: Partial<Prefs>): Promise<void> {
   session.prefs = { ...session.prefs, ...change };
   await storage.meta.set('prefs', session.prefs);
-  if (session.unlocked) {
-    const token = getToken();
-    if (token) await saveUnlockCache(session.unlocked, token);
-  }
   emit();
 }
 

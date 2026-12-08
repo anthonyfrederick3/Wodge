@@ -2,19 +2,17 @@
 
 import { defineCustomElement as defineOption } from '@astrouxds/astro-web-components/components/rux-option.js';
 import { defineCustomElement as defineSelect } from '@astrouxds/astro-web-components/components/rux-select.js';
-import { defineCustomElement as defineSwitch } from '@astrouxds/astro-web-components/components/rux-switch.js';
 import { type TemplateResult, html, nothing, render } from 'lit-html';
 import { ApiError, api, explain } from '../../lib/api';
 import { hex, utf8 } from '../../lib/bytes';
 import { digest } from '../../lib/crypto/primitives';
-import { changePassphrase, forgetThisBrowser, passphraseStrength, refreshHealth, replaceRecoveryKey, session, setPrefs } from '../../lib/session';
+import { changePassphrase, forgetThisBrowser, passphraseProblem, refreshHealth, replaceRecoveryKey, session, setPrefs } from '../../lib/session';
 import { onDevicesChanged, services } from '../services';
 import { type ThemeChoice, setTheme, themeChoice } from '../shell';
 import { batched, confirm, copy, fail, fmtAgo, fmtFull, openDialog, saveText, toast, valueOf } from '../ui';
 
 defineOption();
 defineSelect();
-defineSwitch();
 
 interface Device {
   id: string;
@@ -112,8 +110,9 @@ export function mount(root: HTMLElement): () => void {
   }
 
   async function submitPassphrase(): Promise<void> {
-    if (passphraseStrength(st.next).score < 2) {
-      st.error = 'The new passphrase needs at least 10 characters.';
+    const problem = passphraseProblem(st.next);
+    if (problem) {
+      st.error = problem;
       return draw();
     }
     st.busy = true;
@@ -273,17 +272,6 @@ export function mount(root: HTMLElement): () => void {
     const prefs = session.prefs;
     return html`<section class="pane" aria-label="This browser">
       <div class="section-title"><h2>This browser</h2></div>
-      <div class="setting">
-        <div class="about">
-          <span>Stay unlocked after a reload</span>
-          <p>Keeps a key the page can use but cannot read out. Turn it off on a shared computer.</p>
-        </div>
-        <rux-switch
-          aria-label="Stay unlocked after a reload"
-          ?checked=${prefs.stayUnlocked}
-          @ruxchange=${(e: Event) => void setPrefs({ stayUnlocked: (e.target as HTMLInputElement).checked })}
-        ></rux-switch>
-      </div>
       <div class="setting">
         <div class="about"><span>Lock when idle</span><p>Drops the keys after this long without a click or key press.</p></div>
         <rux-select

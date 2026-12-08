@@ -3,7 +3,7 @@
 // Two IndexedDB object stores:
 //
 //   meta   small plain values that are needed before anything is unlocked:
-//          which account was last used here, and the unlock cache
+//          which account was last used here and browser preferences
 //   kv     everything else, as opaque bytes. Callers seal values before they
 //          get here (see sealed.ts), so this store only ever sees ciphertext.
 //

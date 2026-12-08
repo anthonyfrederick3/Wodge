@@ -290,7 +290,7 @@ web/src/
   lib/          client library, no UI
     crypto/     primitives, key hierarchy, Double Ratchet, file encryption, KDF worker
     store/      IndexedDB storage and the sealed (encrypted) local store
-    session.ts  sign-up, sign-in, recovery, lock, unlock cache
+    session.ts  sign-up, sign-in, recovery, lock
     vault.ts    vault items, sync, history, password generator
     files.ts    upload and download pipeline, worker pool, share links
     messaging.ts  contacts, sessions, fan-out, receipts, live connection

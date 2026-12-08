@@ -8,6 +8,7 @@ import { warmKdf } from '../lib/crypto/keys';
 import { CryptoError } from '../lib/crypto/primitives';
 import {
   TooManyDevices,
+  passphraseProblem,
   passphraseStrength,
   recover,
   refreshHealth,
@@ -119,10 +120,9 @@ function submitSignIn(): void {
 }
 
 function submitSignUp(): void {
-  const strength = passphraseStrength(state.passphrase);
   state.errors = {
     username: usernameProblem(state.username) ?? undefined,
-    passphrase: strength.score < 2 ? 'Use at least 10 characters. A sentence works well.' : undefined,
+    passphrase: passphraseProblem(state.passphrase) ?? undefined,
   };
   if (state.errors.username || state.errors.passphrase) return update();
   void run('Creating your keys…', 'signup', async () => {
@@ -141,11 +141,10 @@ function submitSignUp(): void {
 }
 
 function submitRecover(): void {
-  const strength = passphraseStrength(state.passphrase);
   state.errors = {
     username: state.username.trim() ? undefined : 'Enter your username.',
     recoveryKey: state.recoveryKey.replace(/[^a-z0-9]/gi, '').length >= 32 ? undefined : 'A recovery key has 8 groups of 4 characters.',
-    passphrase: strength.score < 2 ? 'Use at least 10 characters. A sentence works well.' : undefined,
+    passphrase: passphraseProblem(state.passphrase) ?? undefined,
   };
   if (Object.values(state.errors).some(Boolean)) return update();
   void run('Recovering…', 'recover', () => recover(state.username, state.recoveryKey, state.passphrase));
