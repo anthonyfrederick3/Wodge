@@ -43,7 +43,9 @@ impl Config {
             addr: var("ASTRONOTE_ADDR")
                 .unwrap_or_else(|| "127.0.0.1:8787".into())
                 .parse()?,
-            data_dir: var("ASTRONOTE_DATA").unwrap_or_else(|| "data".into()).into(),
+            data_dir: var("ASTRONOTE_DATA")
+                .unwrap_or_else(|| "data".into())
+                .into(),
             web_dir: var("ASTRONOTE_WEB")
                 .unwrap_or_else(|| "web/dist".into())
                 .into(),

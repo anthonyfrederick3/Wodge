@@ -40,11 +40,7 @@ impl Tx<'_> {
     }
 
     pub fn put(&self, path: &str, value: &[u8]) -> ApiResult<()> {
-        Ok(kv_put(
-            self.conn,
-            path,
-            &self.keyring.encrypt(path, value),
-        )?)
+        Ok(kv_put(self.conn, path, &self.keyring.encrypt(path, value))?)
     }
 
     pub fn get_json<T: DeserializeOwned>(&self, path: &str) -> ApiResult<Option<T>> {

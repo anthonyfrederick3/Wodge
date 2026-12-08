@@ -34,7 +34,12 @@ impl Harness {
     async fn ready() -> (Self, Value) {
         let h = Self::sealed();
         let (status, init) = h
-            .json("POST", "/v1/sys/init", None, json!({ "shares": 3, "threshold": 2 }))
+            .json(
+                "POST",
+                "/v1/sys/init",
+                None,
+                json!({ "shares": 3, "threshold": 2 }),
+            )
             .await;
         assert_eq!(status, 200, "{init}");
         (h, init)
@@ -71,7 +76,9 @@ impl Harness {
     }
 
     async fn get(&self, path: &str, token: Option<&str>) -> (StatusCode, Value) {
-        let req = Self::request("GET", path, token).body(Body::empty()).unwrap();
+        let req = Self::request("GET", path, token)
+            .body(Body::empty())
+            .unwrap();
         let (status, raw) = self.send(req).await;
         (status, serde_json::from_slice(&raw).unwrap_or(Value::Null))
     }
@@ -199,13 +206,23 @@ async fn a_sealed_server_answers_only_health_and_unseal() {
     assert_eq!(health["initialized"], false);
     assert_eq!(health["sealed"], true);
     let (status, body) = h
-        .json("POST", "/v1/auth/start", None, json!({ "username": "alice" }))
+        .json(
+            "POST",
+            "/v1/auth/start",
+            None,
+            json!({ "username": "alice" }),
+        )
         .await;
     assert_eq!(status, 503);
     assert_eq!(body["error"], "sealed");
 
     let (_, init) = h
-        .json("POST", "/v1/sys/init", None, json!({ "shares": 3, "threshold": 2 }))
+        .json(
+            "POST",
+            "/v1/sys/init",
+            None,
+            json!({ "shares": 3, "threshold": 2 }),
+        )
         .await;
     let shares: Vec<String> = init["shares"]
         .as_array()
@@ -224,9 +241,13 @@ async fn a_sealed_server_answers_only_health_and_unseal() {
     assert_eq!(status, 200);
 
     // Only the operator can seal.
-    let (status, _) = h.json("POST", "/v1/sys/seal", Some(&alice.token), json!({})).await;
+    let (status, _) = h
+        .json("POST", "/v1/sys/seal", Some(&alice.token), json!({}))
+        .await;
     assert_eq!(status, 403);
-    let (status, _) = h.json("POST", "/v1/sys/seal", Some(operator), json!({})).await;
+    let (status, _) = h
+        .json("POST", "/v1/sys/seal", Some(operator), json!({}))
+        .await;
     assert_eq!(status, 200);
 
     // Sealed: a valid token gets nothing, and the token cache is gone.
@@ -235,12 +256,22 @@ async fn a_sealed_server_answers_only_health_and_unseal() {
     assert!(h.st.sessions.is_empty());
 
     let (_, step) = h
-        .json("POST", "/v1/sys/unseal", None, json!({ "share": shares[2] }))
+        .json(
+            "POST",
+            "/v1/sys/unseal",
+            None,
+            json!({ "share": shares[2] }),
+        )
         .await;
     assert_eq!(step["sealed"], true);
     assert_eq!(step["progress"], 1);
     let (_, step) = h
-        .json("POST", "/v1/sys/unseal", None, json!({ "share": shares[0] }))
+        .json(
+            "POST",
+            "/v1/sys/unseal",
+            None,
+            json!({ "share": shares[0] }),
+        )
         .await;
     assert_eq!(step["sealed"], false);
 
@@ -250,7 +281,9 @@ async fn a_sealed_server_answers_only_health_and_unseal() {
     assert_eq!(me["user"]["username"], "alice");
 
     // Rotation adds a term and keeps old records readable.
-    let (status, rotated) = h.json("POST", "/v1/sys/rotate", Some(operator), json!({})).await;
+    let (status, rotated) = h
+        .json("POST", "/v1/sys/rotate", Some(operator), json!({}))
+        .await;
     assert_eq!(status, 200);
     assert_eq!(rotated["term"], 2);
     let (status, _) = h.get("/v1/me", Some(&alice.token)).await;
@@ -267,7 +300,10 @@ async fn a_sealed_server_answers_only_health_and_unseal() {
                 .to_string()
         })
         .collect();
-    assert_eq!(kinds, ["initialized", "sealed", "unsealed", "keyring_rotated"]);
+    assert_eq!(
+        kinds,
+        ["initialized", "sealed", "unsealed", "keyring_rotated"]
+    );
 }
 
 #[tokio::test]
@@ -308,7 +344,12 @@ async fn sign_in_proves_the_key_and_cannot_be_replayed() {
 
     // A captured sign-in request cannot be sent twice.
     let (_, start) = h
-        .json("POST", "/v1/auth/start", None, json!({ "username": "alice" }))
+        .json(
+            "POST",
+            "/v1/auth/start",
+            None,
+            json!({ "username": "alice" }),
+        )
         .await;
     let challenge = start["challenge"].as_str().unwrap();
     let msg = format!("airlock-auth-v1\npassphrase\nalice\n{challenge}");
@@ -317,16 +358,28 @@ async fn sign_in_proves_the_key_and_cannot_be_replayed() {
         "challenge": challenge,
         "signature": b64(alice.auth.sign(msg.as_bytes()).to_bytes()),
     });
-    let (first, _) = h.json("POST", "/v1/auth/finish", None, finish.clone()).await;
+    let (first, _) = h
+        .json("POST", "/v1/auth/finish", None, finish.clone())
+        .await;
     let (second, _) = h.json("POST", "/v1/auth/finish", None, finish).await;
     assert_eq!((first, second), (StatusCode::OK, StatusCode::UNAUTHORIZED));
 
     // An unknown name gets the same kind of answer, with a stable decoy salt.
     let (s1, a) = h
-        .json("POST", "/v1/auth/start", None, json!({ "username": "nobody" }))
+        .json(
+            "POST",
+            "/v1/auth/start",
+            None,
+            json!({ "username": "nobody" }),
+        )
         .await;
     let (_, b) = h
-        .json("POST", "/v1/auth/start", None, json!({ "username": "nobody" }))
+        .json(
+            "POST",
+            "/v1/auth/start",
+            None,
+            json!({ "username": "nobody" }),
+        )
         .await;
     assert_eq!(s1, 200);
     assert_eq!(a["kdf"]["salt"], b["kdf"]["salt"]);
@@ -334,7 +387,9 @@ async fn sign_in_proves_the_key_and_cannot_be_replayed() {
 
     // Signing out ends the token.
     let token = ok["token"].as_str().unwrap();
-    let (status, _) = h.json("POST", "/v1/auth/logout", Some(token), json!({})).await;
+    let (status, _) = h
+        .json("POST", "/v1/auth/logout", Some(token), json!({}))
+        .await;
     assert_eq!(status, 200);
     let (status, _) = h.get("/v1/me", Some(token)).await;
     assert_eq!(status, 401);
@@ -420,17 +475,23 @@ async fn vault_versions_check_and_set_and_trash() {
     let t = Some(alice.token.as_str());
     let path = "/v1/vault/items/item-0001";
 
-    let (status, v1) = h.json("PUT", path, t, json!({ "cas": 0, "data": b64(b"first") })).await;
+    let (status, v1) = h
+        .json("PUT", path, t, json!({ "cas": 0, "data": b64(b"first") }))
+        .await;
     assert_eq!(status, 200, "{v1}");
     assert_eq!(v1["version"], 1);
 
     // A second "create" loses instead of overwriting.
-    let (status, conflict) = h.json("PUT", path, t, json!({ "cas": 0, "data": b64(b"x") })).await;
+    let (status, conflict) = h
+        .json("PUT", path, t, json!({ "cas": 0, "data": b64(b"x") }))
+        .await;
     assert_eq!(status, 409);
     assert_eq!(conflict["error"], "version_conflict");
     assert_eq!(conflict["detail"]["current"], 1);
 
-    let (_, v2) = h.json("PUT", path, t, json!({ "cas": 1, "data": b64(b"second") })).await;
+    let (_, v2) = h
+        .json("PUT", path, t, json!({ "cas": 1, "data": b64(b"second") }))
+        .await;
     assert_eq!(v2["version"], 2);
 
     let (_, all) = h.get("/v1/vault/items?since=0", t).await;
@@ -448,7 +509,12 @@ async fn vault_versions_check_and_set_and_trash() {
     assert_eq!(old["data"], b64(b"first"));
     for v in 2..12 {
         let (status, _) = h
-            .json("PUT", path, t, json!({ "cas": v, "data": b64(format!("v{}", v + 1)) }))
+            .json(
+                "PUT",
+                path,
+                t,
+                json!({ "cas": v, "data": b64(format!("v{}", v + 1)) }),
+            )
             .await;
         assert_eq!(status, 200);
     }
@@ -462,7 +528,9 @@ async fn vault_versions_check_and_set_and_trash() {
     // Another account sees nothing and cannot touch it.
     let (_, theirs) = h.get("/v1/vault/items", Some(&bob.token)).await;
     assert!(theirs["items"].as_array().unwrap().is_empty());
-    let (status, _) = h.get(&format!("{path}/versions/12"), Some(&bob.token)).await;
+    let (status, _) = h
+        .get(&format!("{path}/versions/12"), Some(&bob.token))
+        .await;
     assert_eq!(status, 404);
 
     // Trash, restore, destroy.
@@ -471,14 +539,20 @@ async fn vault_versions_check_and_set_and_trash() {
     let (_, trashed) = h.get(&format!("/v1/vault/items?since={rev}"), t).await;
     assert_eq!(trashed["items"][0]["deleted"], true);
     assert_eq!(trashed["items"][0]["data"], b64(b"v12"));
-    let (status, _) = h.json("POST", &format!("{path}/undelete"), t, json!({})).await;
+    let (status, _) = h
+        .json("POST", &format!("{path}/undelete"), t, json!({}))
+        .await;
     assert_eq!(status, 200);
-    let (status, _) = h.json("POST", &format!("{path}/destroy"), t, json!({})).await;
+    let (status, _) = h
+        .json("POST", &format!("{path}/destroy"), t, json!({}))
+        .await;
     assert_eq!(status, 200);
     let (_, gone) = h.get("/v1/vault/items", t).await;
     assert_eq!(gone["items"][0]["destroyed"], true);
     assert_eq!(gone["items"][0]["data"], Value::Null);
-    let (status, body) = h.json("PUT", path, t, json!({ "cas": 12, "data": b64(b"z") })).await;
+    let (status, body) = h
+        .json("PUT", path, t, json!({ "cas": 12, "data": b64(b"z") }))
+        .await;
     assert_eq!(status, 409);
     assert_eq!(body["error"], "destroyed");
 }
@@ -519,20 +593,39 @@ async fn files_upload_in_any_order_and_download_by_capability() {
     let (_, st) = h.get(&format!("/v1/files/{id}/status"), t).await;
     assert_eq!(st["present"], json!([1]));
     let (status, missing) = h
-        .json("POST", &format!("/v1/files/{id}/complete"), t, json!({ "chunks": 2 }))
+        .json(
+            "POST",
+            &format!("/v1/files/{id}/complete"),
+            t,
+            json!({ "chunks": 2 }),
+        )
         .await;
     assert_eq!(status, 409);
     assert_eq!(missing["detail"]["present"], json!([1]));
     // Nobody else can add chunks to it.
     assert_eq!(h.send(put(0, &bob.token, first.clone())).await.0, 404);
     // Nor download it before it is complete.
-    assert_eq!(h.send(Harness::request("GET", &chunk(1), t).body(Body::empty()).unwrap()).await.0, 404);
+    assert_eq!(
+        h.send(
+            Harness::request("GET", &chunk(1), t)
+                .body(Body::empty())
+                .unwrap()
+        )
+        .await
+        .0,
+        404
+    );
 
     assert_eq!(h.send(put(0, &alice.token, first.clone())).await.0, 200);
     // Re-sending a chunk is harmless.
     assert_eq!(h.send(put(0, &alice.token, first.clone())).await.0, 200);
     let (status, done) = h
-        .json("POST", &format!("/v1/files/{id}/complete"), t, json!({ "chunks": 2 }))
+        .json(
+            "POST",
+            &format!("/v1/files/{id}/complete"),
+            t,
+            json!({ "chunks": 2 }),
+        )
         .await;
     assert_eq!(status, 200, "{done}");
     assert_eq!(done["state"], "ready");
@@ -541,7 +634,11 @@ async fn files_upload_in_any_order_and_download_by_capability() {
 
     // The owner reads without a capability.
     let (status, got) = h
-        .send(Harness::request("GET", &chunk(0), t).body(Body::empty()).unwrap())
+        .send(
+            Harness::request("GET", &chunk(0), t)
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await;
     assert_eq!((status, got), (StatusCode::OK, first.clone()));
 
@@ -568,9 +665,17 @@ async fn files_upload_in_any_order_and_download_by_capability() {
 
     // Link sharing: once the owner switches it on, the capability is enough.
     let link = format!("/v1/files/{id}/link");
-    assert_eq!(h.json("POST", &link, Some(&bob.token), json!({ "enabled": true })).await.0, 404);
+    assert_eq!(
+        h.json("POST", &link, Some(&bob.token), json!({ "enabled": true }))
+            .await
+            .0,
+        404
+    );
     let (status, linked) = h.json("POST", &link, t, json!({ "enabled": true })).await;
-    assert_eq!((status, linked["link"].as_bool()), (StatusCode::OK, Some(true)));
+    assert_eq!(
+        (status, linked["link"].as_bool()),
+        (StatusCode::OK, Some(true))
+    );
     let (status, got) = h.send(anon(&cap)).await;
     assert_eq!((status, got), (StatusCode::OK, second.clone()));
     assert_eq!(h.send(anon(&[0u8; 32])).await.0, 401);
@@ -585,7 +690,12 @@ async fn files_upload_in_any_order_and_download_by_capability() {
     assert_eq!(meta["wrapped_key"], "");
     assert_eq!(meta["chunks"], 2);
     // Switching it off works at once.
-    assert_eq!(h.json("POST", &link, t, json!({ "enabled": false })).await.0, 200);
+    assert_eq!(
+        h.json("POST", &link, t, json!({ "enabled": false }))
+            .await
+            .0,
+        200
+    );
     assert_eq!(h.send(anon(&cap)).await.0, 401);
 
     // Listing shows only the owner's files.
@@ -605,10 +715,17 @@ async fn files_upload_in_any_order_and_download_by_capability() {
         .await;
     let sent_id = sent["id"].as_str().unwrap().to_string();
     let sent_chunk = format!("/v1/files/{sent_id}/chunks/0");
-    let req = Harness::request("PUT", &sent_chunk, t).body(Body::from(vec![9u8; 64])).unwrap();
+    let req = Harness::request("PUT", &sent_chunk, t)
+        .body(Body::from(vec![9u8; 64]))
+        .unwrap();
     assert_eq!(h.send(req).await.0, 200);
     let (_, done) = h
-        .json("POST", &format!("/v1/files/{sent_id}/complete"), t, json!({ "chunks": 1 }))
+        .json(
+            "POST",
+            &format!("/v1/files/{sent_id}/complete"),
+            t,
+            json!({ "chunks": 1 }),
+        )
         .await;
     assert!(done["expires"].as_u64().unwrap() > crate::util::now_ms());
     let anon_sent = || {
@@ -628,7 +745,16 @@ async fn files_upload_in_any_order_and_download_by_capability() {
     })
     .unwrap();
     assert_eq!(h.send(anon_sent()).await.0, 401);
-    assert_eq!(h.send(Harness::request("GET", &sent_chunk, t).body(Body::empty()).unwrap()).await.0, 404);
+    assert_eq!(
+        h.send(
+            Harness::request("GET", &sent_chunk, t)
+                .body(Body::empty())
+                .unwrap()
+        )
+        .await
+        .0,
+        404
+    );
     let (_, mine) = h.get("/v1/files", t).await;
     assert_eq!(mine["files"].as_array().unwrap().len(), 1);
     assert_eq!(crate::files::sweep_stale_uploads(&h.st).await.unwrap(), 1);
@@ -636,7 +762,12 @@ async fn files_upload_in_any_order_and_download_by_capability() {
 
     // Limits and odd ids.
     let (_, big) = h
-        .json("POST", "/v1/files", t, json!({ "meta": "", "cap_hash": hex::encode(sha256(&cap)) }))
+        .json(
+            "POST",
+            "/v1/files",
+            t,
+            json!({ "meta": "", "cap_hash": hex::encode(sha256(&cap)) }),
+        )
         .await;
     let big_id = big["id"].as_str().unwrap();
     let req = Harness::request("PUT", &format!("/v1/files/{big_id}/chunks/0"), t)
@@ -646,8 +777,23 @@ async fn files_upload_in_any_order_and_download_by_capability() {
     assert_eq!(h.get("/v1/files/..%2F..%2Fetc/status", t).await.0, 404);
 
     // Only the owner deletes; afterwards the chunks are gone from disk.
-    assert_eq!(h.json("DELETE", &format!("/v1/files/{id}"), Some(&bob.token), json!({})).await.0, 404);
-    assert_eq!(h.json("DELETE", &format!("/v1/files/{id}"), t, json!({})).await.0, 200);
+    assert_eq!(
+        h.json(
+            "DELETE",
+            &format!("/v1/files/{id}"),
+            Some(&bob.token),
+            json!({})
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        h.json("DELETE", &format!("/v1/files/{id}"), t, json!({}))
+            .await
+            .0,
+        200
+    );
     assert_eq!(h.send(as_bob(Some(&cap))).await.0, 404);
     assert!(!h.st.blobs.dir(&id).exists());
 }
@@ -664,11 +810,21 @@ async fn messages_need_every_device_and_wait_in_the_queue() {
     let bob2 = device_id();
     // A certificate from someone else's account key is refused.
     let (status, _) = h
-        .json("POST", "/v1/devices", Some(&unbound), json!({ "device": device_req(&alice.account, &bob2) }))
+        .json(
+            "POST",
+            "/v1/devices",
+            Some(&unbound),
+            json!({ "device": device_req(&alice.account, &bob2) }),
+        )
         .await;
     assert_eq!(status, 400);
     let (status, added) = h
-        .json("POST", "/v1/devices", Some(&unbound), json!({ "device": device_req(&bob.account, &bob2) }))
+        .json(
+            "POST",
+            "/v1/devices",
+            Some(&unbound),
+            json!({ "device": device_req(&bob.account, &bob2) }),
+        )
         .await;
     assert_eq!(status, 200, "{added}");
     let bob2_token = added["token"].as_str().unwrap().to_string();
@@ -689,7 +845,8 @@ async fn messages_need_every_device_and_wait_in_the_queue() {
     assert_eq!(status, 412);
     assert_eq!(body["detail"]["missing"][&bob.uid], json!([bob2]));
     // So is addressing a device that does not exist.
-    let (status, body) = send(json!({ &bob.uid: { &bob.did: "Y3Q", &bob2: "Y3Q", "ghost-device": "Y3Q" } })).await;
+    let (status, body) =
+        send(json!({ &bob.uid: { &bob.did: "Y3Q", &bob2: "Y3Q", "ghost-device": "Y3Q" } })).await;
     assert_eq!(status, 412);
     assert_eq!(body["detail"]["deleted"][&bob.uid], json!(["ghost-device"]));
 
@@ -719,7 +876,12 @@ async fn messages_need_every_device_and_wait_in_the_queue() {
 
     // Bob revokes the second browser: its token, keys and queue go.
     let (status, _) = h
-        .json("DELETE", &format!("/v1/devices/{bob2}"), Some(&bob.token), json!({}))
+        .json(
+            "DELETE",
+            &format!("/v1/devices/{bob2}"),
+            Some(&bob.token),
+            json!({}),
+        )
         .await;
     assert_eq!(status, 200);
     assert_eq!(h.get("/v1/me", Some(&bob2_token)).await.0, 401);
@@ -731,7 +893,12 @@ async fn messages_need_every_device_and_wait_in_the_queue() {
 
     // Alice cannot revoke Bob's device.
     let (status, _) = h
-        .json("DELETE", &format!("/v1/devices/{}", bob.did), Some(&alice.token), json!({}))
+        .json(
+            "DELETE",
+            &format!("/v1/devices/{}", bob.did),
+            Some(&alice.token),
+            json!({}),
+        )
         .await;
     assert_eq!(status, 404);
 }
@@ -750,7 +917,8 @@ async fn stored_records_are_ciphertext_and_the_audit_chain_verifies() {
     .await;
 
     // Look at the database the way someone holding a copy of the disk would.
-    let contains = |haystack: &[u8], needle: &[u8]| haystack.windows(needle.len()).any(|w| w == needle);
+    let contains =
+        |haystack: &[u8], needle: &[u8]| haystack.windows(needle.len()).any(|w| w == needle);
     {
         let conn = h.st.store.lock();
         let mut stmt = conn.prepare("SELECT path, value FROM kv").unwrap();
@@ -761,8 +929,16 @@ async fn stored_records_are_ciphertext_and_the_audit_chain_verifies() {
             .collect();
         assert!(rows.len() > 8);
         for (path, value) in &rows {
-            for needle in [&b"alice-in-chains"[..], &b"ALICE-IN-CHAINS"[..], secret, alice.token.as_bytes()] {
-                assert!(!contains(path.as_bytes(), needle), "plaintext in path {path}");
+            for needle in [
+                &b"alice-in-chains"[..],
+                &b"ALICE-IN-CHAINS"[..],
+                secret,
+                alice.token.as_bytes(),
+            ] {
+                assert!(
+                    !contains(path.as_bytes(), needle),
+                    "plaintext in path {path}"
+                );
                 assert!(!contains(value, needle), "plaintext in value at {path}");
             }
         }
@@ -786,14 +962,27 @@ async fn stored_records_are_ciphertext_and_the_audit_chain_verifies() {
 
     // Lookups find people by exact name only.
     let (status, found) = h
-        .json("POST", "/v1/users/lookup", Some(&alice.token), json!({ "username": "Alice-In-Chains" }))
+        .json(
+            "POST",
+            "/v1/users/lookup",
+            Some(&alice.token),
+            json!({ "username": "Alice-In-Chains" }),
+        )
         .await;
     assert_eq!(status, 200);
     assert_eq!(found["id"], alice.uid);
     assert!(found.get("wrapped_ak").is_none());
-    assert_eq!(unb64(found["account_pub"].as_str().unwrap()).unwrap().len(), 32);
+    assert_eq!(
+        unb64(found["account_pub"].as_str().unwrap()).unwrap().len(),
+        32
+    );
     let (status, _) = h
-        .json("POST", "/v1/users/lookup", Some(&alice.token), json!({ "username": "alice" }))
+        .json(
+            "POST",
+            "/v1/users/lookup",
+            Some(&alice.token),
+            json!({ "username": "alice" }),
+        )
         .await;
     assert_eq!(status, 404);
 }
