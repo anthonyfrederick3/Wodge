@@ -309,8 +309,8 @@ pub async fn room_to_dto(room: &Room) -> RoomDto {
         topic: room.topic(),
         avatar_mxc: room.avatar_url().map(|u| u.to_string()),
         member_count: room.joined_members_count(),
-        // Unread counts. These read `read_receipts.num_*`, populated once the event cache is
-        // subscribed (login_password does this) — so they're real now, not stubbed.
+        // Unread counts. These read `read_receipts.num_*`, populated by the event cache,
+        // which matrix-sdk always enables — so they're real, not stubbed.
         unread: UnreadDto {
             total: room.num_unread_messages(),
             highlight: room.num_unread_mentions(),
@@ -321,9 +321,8 @@ pub async fn room_to_dto(room: &Room) -> RoomDto {
         join_rule: join_rule_str(room.join_rule()),
         encryption,
         power_level,
-        // Timestamp of the room's latest event — real now that the event cache is subscribed
-        // (spike-verified 2026-07-05: `latest_event_timestamp()` went None → Some once the cache
-        // was subscribed + synced). Drives the room-list activity "5m ago" recency + sort.
+        // Timestamp of the room's latest event — populated by the event cache, which
+        // matrix-sdk always enables. Drives the room-list activity "5m ago" recency + sort.
         // NB: RoomDto has NO lastMessage field on purpose — a message-body preview in the list is
         // a CUI content-minimization tradeoff parked for a stakeholder call (docs/ROADMAP.md →
         // "Potential UX"), not an unfinished slice.
@@ -967,20 +966,16 @@ pub fn timeline_item_to_dto(
     } else {
         return None; // other state / non-message items don't render as a bubble
     };
-    let reactions = content
+    let reactions = ev
         .reactions()
-        .map(|by_key| {
-            by_key
-                .iter()
-                .map(|(emoji, senders)| ReactionDto {
-                    emoji: emoji.clone(),
-                    count: senders.len() as u64,
-                    user_ids: senders.keys().map(|u| u.to_string()).collect(),
-                    reacted_by_me: senders.keys().any(|u| u == own),
-                })
-                .collect()
+        .iter()
+        .map(|(emoji, senders)| ReactionDto {
+            emoji: emoji.clone(),
+            count: senders.len() as u64,
+            user_ids: senders.keys().map(|u| u.to_string()).collect(),
+            reacted_by_me: senders.keys().any(|u| u == own),
         })
-        .unwrap_or_default();
+        .collect();
     Some(EventDto {
         id: event_id,
         room_id: room_id.to_string(),

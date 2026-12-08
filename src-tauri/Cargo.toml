@@ -17,15 +17,15 @@ tauri = { version = "2", features = [] }
 # The native data-layer engine — same rust core as the web build's WASM crypto.
 # `bundled-sqlite`: a PERSISTENT crypto store (device keys + Megolm sessions survive
 # logout/restart) with sqlite compiled in (no system libsqlite dependency).
-matrix-sdk = { version = "0.17", features = ["e2e-encryption", "bundled-sqlite"] }
+matrix-sdk = { version = "0.20", features = ["e2e-encryption", "bundled-sqlite"] }
 # The aggregating Timeline (reactions folded + edits applied) — backs get_timeline so reactions
 # and edits DISPLAY, which unblocks addReaction/removeReaction/editMessage. Must match matrix-sdk
 # (e2e-encryption rides the matrix-sdk dep above; matrix-sdk-ui exposes no such feature).
-matrix-sdk-ui = "0.17"
+matrix-sdk-ui = "0.20"
 # Already transitive via matrix-sdk; named directly only so we can match its `Error::InsufficientData`
 # variant (the "Local cache doesn't contain all necessary data" a fresh room throws before sync),
 # which matrix-sdk folds into an opaque `UnknownError` and so can't be matched via the top-level type.
-matrix-sdk-base = "0.17"
+matrix-sdk-base = "0.20"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 futures-util = "0.3" # join_all: map rooms → DTOs concurrently instead of N sequential store reads
 serde = { version = "1", features = ["derive"] }

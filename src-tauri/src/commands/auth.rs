@@ -172,11 +172,7 @@ pub(crate) async fn spawn_session_install(
             }
             return;
         }
-        // Subscribe the event cache BEFORE the first sync (activity/unread), sync LAZILY (member
-        // counts). Best-effort.
-        if let Err(e) = client.event_cache().subscribe() {
-            eprintln!("[chat] event cache subscribe failed (activity/unread stubbed): {e}");
-        }
+        // Sync LAZILY (member counts). Best-effort.
         client
             .sync_once(crate::bridge::lazy_sync_settings())
             .await
@@ -507,9 +503,6 @@ pub async fn current_session(
                     let _ = app_bg.emit(crate::bridge::MX_EVENT, session_state_event());
                 }
                 return;
-            }
-            if let Err(e) = client.event_cache().subscribe() {
-                eprintln!("[chat] event cache subscribe failed on restore: {e}");
             }
             // Atomic, generation-checked install — a no-op (and the sync is aborted) if superseded.
             // For a relaunch restore the PERSISTED auth type is the only source, so it's what
