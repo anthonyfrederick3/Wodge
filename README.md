@@ -310,3 +310,7 @@ web/tests/      crypto, ratchet and end-to-end tests
 deploy/         Dockerfile, compose file and a Caddyfile for HTTPS on a local network
 scripts/dev.sh  build everything and run in development mode
 ```
+
+## Architecture decisions
+
+- [Group encryption, browser storage, administration, and deployment isolation](docs/architecture/0001-chat-trust-and-storage.md)
